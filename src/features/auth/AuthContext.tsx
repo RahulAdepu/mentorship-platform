@@ -1,0 +1,150 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import { detectUserTimezone } from '@/lib/timezone';
+import { apiClient } from '@/services/apiClient';
+import type { ApiResult, RequestOtpResponse } from '@/services/contract';
+import type { SessionDTO, UserDTO } from '@/types/domain';
+
+const SESSION_KEY = 'miop_session_token_v1';
+
+interface AuthContextValue {
+  user: UserDTO | null;
+  token: string | null;
+  isLoading: boolean;
+  isAuthenticated: boolean;
+  requestOtp: (email: string) => Promise<ApiResult<RequestOtpResponse>>;
+  verifyOtp: (email: string, code: string) => Promise<ApiResult<SessionDTO>>;
+  refreshSession: () => Promise<void>;
+  updateLocalUser: (updated: UserDTO) => void;
+  logout: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+function readStoredToken(): string | null {
+  try {
+    return sessionStorage.getItem(SESSION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredToken(token: string | null): void {
+  try {
+    if (token) {
+      sessionStorage.setItem(SESSION_KEY, token);
+    } else {
+      sessionStorage.removeItem(SESSION_KEY);
+    }
+  } catch {
+    // Ignore storage failures in restricted browsing modes.
+  }
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<UserDTO | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    const stored = readStoredToken();
+
+    if (!stored) {
+      setIsLoading(false);
+      return;
+    }
+
+    apiClient.getSession(stored).then((result) => {
+      if (!active) return;
+      if (result.ok) {
+        setToken(stored);
+        setUser(result.data);
+      } else {
+        writeStoredToken(null);
+        setToken(null);
+        setUser(null);
+      }
+      setIsLoading(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const requestOtp = useCallback((email: string) => {
+    return apiClient.requestOtp({ email });
+  }, []);
+
+  const verifyOtp = useCallback(async (email: string, code: string) => {
+    const result = await apiClient.verifyOtp({
+      email,
+      code,
+      timezone: detectUserTimezone(),
+    });
+    if (result.ok) {
+      writeStoredToken(result.data.token);
+      setToken(result.data.token);
+      setUser(result.data.user);
+    }
+    return result;
+  }, []);
+
+  const refreshSession = useCallback(async () => {
+    if (!token) return;
+    const result = await apiClient.getSession(token);
+    if (result.ok) {
+      setUser(result.data);
+    } else {
+      writeStoredToken(null);
+      setToken(null);
+      setUser(null);
+    }
+  }, [token]);
+
+  const updateLocalUser = useCallback((updated: UserDTO) => {
+    setUser(updated);
+  }, []);
+
+  const logout = useCallback(async () => {
+    if (token) {
+      await apiClient.logout(token);
+    }
+    writeStoredToken(null);
+    setToken(null);
+    setUser(null);
+  }, [token]);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      token,
+      isLoading,
+      isAuthenticated: Boolean(user && token),
+      requestOtp,
+      verifyOtp,
+      refreshSession,
+      updateLocalUser,
+      logout,
+    }),
+    [user, token, isLoading, requestOtp, verifyOtp, refreshSession, updateLocalUser, logout],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error('useAuth must be used inside AuthProvider');
+  }
+  return ctx;
+}

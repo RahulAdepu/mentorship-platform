@@ -1,0 +1,466 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Award, ListOrdered, Repeat2, RefreshCw } from 'lucide-react';
+import { Alert } from '@/components/ui/Alert';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card, CardHeader } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Input } from '@/components/ui/Input';
+import { Select } from '@/components/ui/Select';
+import { ErrorState, LoadingState } from '@/components/feedback/States';
+import { useAuth } from '@/features/auth/AuthContext';
+import { getUpcomingSaturdaysIst } from '@/lib/scheduling';
+import { detectUserTimezone, formatDualTime } from '@/lib/timezone';
+import { apiClient } from '@/services/apiClient';
+import type {
+  BookingDTO,
+  PublishedEvaluationDTO,
+  SlotDTO,
+  SlotSwitchRequestDTO,
+  WaitlistDTO,
+} from '@/types/domain';
+
+type ActiveTab = 'history' | 'switch' | 'waitlist';
+
+export function CandidateHistoryPage() {
+  const { token, user } = useAuth();
+  const userTz = user?.timezone || detectUserTimezone();
+  const saturdays = getUpcomingSaturdaysIst(4);
+
+  const [tab, setTab] = useState<ActiveTab>('history');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+
+  const [bookings, setBookings] = useState<BookingDTO[]>([]);
+  const [results, setResults] = useState<PublishedEvaluationDTO[]>([]);
+  const [waitlists, setWaitlists] = useState<WaitlistDTO[]>([]);
+  const [switches, setSwitches] = useState<SlotSwitchRequestDTO[]>([]);
+  const [availableSlots, setAvailableSlots] = useState<SlotDTO[]>([]);
+
+  // Waitlist form
+  const [waitlistDate, setWaitlistDate] = useState<string>(saturdays[1] ?? saturdays[0] ?? '');
+  const [submitting, setSubmitting] = useState(false);
+
+  // Switch request form
+  const [switchTargetSlotId, setSwitchTargetSlotId] = useState('');
+  const [switchReason, setSwitchReason] = useState('');
+
+  const loadAll = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    setLoadError(null);
+    const [bRes, rRes, wRes, swRes, slRes] = await Promise.all([
+      apiClient.listMyBookings(token),
+      apiClient.listMyPublishedResults(token),
+      apiClient.listMyWaitlists(token),
+      apiClient.listMySwitchRequests(token),
+      apiClient.listSlots(token),
+    ]);
+    setLoading(false);
+
+    if (!bRes.ok || !rRes.ok || !wRes.ok || !swRes.ok || !slRes.ok) {
+      setLoadError('Could not load history and requests. Please retry.');
+      return;
+    }
+
+    setBookings(bRes.data);
+    setResults(rRes.data);
+    setWaitlists(wRes.data);
+    setSwitches(swRes.data);
+    setAvailableSlots(slRes.data.filter((s) => s.slotType === 'INTERVIEW'));
+  }, [token]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const activeBooking = bookings.find((b) => b.status === 'CONFIRMED') ?? null;
+  const switchCandidateSlots = availableSlots.filter(
+    (s) => s.id !== activeBooking?.slotId && s.status !== 'CANCELLED' && s.status !== 'BLOCKED',
+  );
+
+  async function handleJoinWaitlist(e: FormEvent) {
+    e.preventDefault();
+    if (!token) return;
+    setActionError(null);
+    setActionSuccess(null);
+    setSubmitting(true);
+    const res = await apiClient.joinWaitlist(token, { targetDateIst: waitlistDate });
+    setSubmitting(false);
+    if (!res.ok) {
+      setActionError(res.error.message);
+      return;
+    }
+    setActionSuccess(`Joined waitlist for ${res.data.targetDateIst} at position #${res.data.position}.`);
+    await loadAll();
+  }
+
+  async function handleLeaveWaitlist(id: string) {
+    if (!token) return;
+    setActionError(null);
+    setActionSuccess(null);
+    const res = await apiClient.leaveWaitlist(token, id);
+    if (!res.ok) {
+      setActionError(res.error.message);
+      return;
+    }
+    setActionSuccess('Removed from waiting list.');
+    await loadAll();
+  }
+
+  async function handleCreateSwitch(e: FormEvent) {
+    e.preventDefault();
+    if (!token || !activeBooking) return;
+    setActionError(null);
+    setActionSuccess(null);
+    if (!switchTargetSlotId) {
+      setActionError('Select a preferred target slot.');
+      return;
+    }
+    setSubmitting(true);
+    const res = await apiClient.createSwitchRequest(token, {
+      requesterBookingId: activeBooking.id,
+      targetSlotId: switchTargetSlotId,
+      reason: switchReason,
+    });
+    setSubmitting(false);
+    if (!res.ok) {
+      setActionError(res.error.message);
+      return;
+    }
+    setSwitchReason('');
+    setSwitchTargetSlotId('');
+    setActionSuccess('Slot-switch request submitted for review.');
+    await loadAll();
+  }
+
+  async function handleCancelSwitch(id: string) {
+    if (!token) return;
+    setActionError(null);
+    setActionSuccess(null);
+    const res = await apiClient.cancelSwitchRequest(token, id);
+    if (!res.ok) {
+      setActionError(res.error.message);
+      return;
+    }
+    setActionSuccess('Slot-switch request cancelled.');
+    await loadAll();
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">
+            History, Results &amp; Requests
+          </h1>
+          <p className="mt-1 text-sm text-ink-muted">
+            View past interviews, published scorecards, slot-switch requests, and waiting lists.
+          </p>
+        </div>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => void loadAll()}
+          leftIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
+        >
+          Refresh
+        </Button>
+      </div>
+
+      {actionError && <Alert tone="error">{actionError}</Alert>}
+      {actionSuccess && <Alert tone="success">{actionSuccess}</Alert>}
+
+      {/* Tabs */}
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Candidate history sections">
+        {(
+          [
+            { key: 'history', label: 'History & Results', icon: Award },
+            { key: 'switch', label: 'Slot Switches', icon: Repeat2 },
+            { key: 'waitlist', label: 'Waiting List', icon: ListOrdered },
+          ] as const
+        ).map(({ key, label, icon: Icon }) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            onClick={() => setTab(key)}
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
+              tab === key
+                ? 'border-brand-600 bg-brand-600 text-white'
+                : 'border-border bg-surface-elevated text-ink hover:bg-surface-muted'
+            }`}
+          >
+            <Icon className="h-4 w-4" aria-hidden="true" />
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <LoadingState label="Loading your records..." />
+      ) : loadError ? (
+        <ErrorState message={loadError} onRetry={() => void loadAll()} />
+      ) : tab === 'history' ? (
+        <div className="space-y-6">
+          {/* Published Results */}
+          <Card>
+            <CardHeader
+              title="Published Ratings & Feedback"
+              description="Private internal interviewer notes and unpublished drafts are strictly excluded."
+            />
+            {results.length === 0 ? (
+              <p className="text-sm text-ink-muted">No evaluations have been published yet.</p>
+            ) : (
+              <div className="space-y-4">
+                {results.map((r) => (
+                  <div
+                    key={r.id}
+                    className="rounded-xl border border-border bg-surface p-4 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-ink">
+                          {r.slotDateIst} · {r.slotLabel}
+                        </p>
+                        <p className="text-xs text-ink-muted">
+                          Published {new Date(r.publishedAt).toLocaleDateString()}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge tone="brand">Overall: {r.overallScore.toFixed(1)} / 5</Badge>
+                        <Badge tone="success">{r.outcome.replace('_', ' ')}</Badge>
+                      </div>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {r.criteriaScores.map((c) => (
+                        <div
+                          key={c.criterionId}
+                          className="flex items-center justify-between rounded-lg border border-border bg-surface-elevated px-3 py-2 text-xs"
+                        >
+                          <span className="text-ink">{c.label}</span>
+                          <span className="font-semibold text-brand-700 dark:text-brand-300">
+                            {c.score} / {c.maxScore}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="text-sm text-ink">{r.candidateFeedback}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          {/* Booking History */}
+          <Card>
+            <CardHeader title="Interview Booking History" description="All your past and active bookings." />
+            {bookings.length === 0 ? (
+              <EmptyState
+                title="No bookings yet"
+                description="Once you book a Saturday interview slot, it will appear here."
+              />
+            ) : (
+              <ul className="divide-y divide-border">
+                {bookings.map((b) => {
+                  const dual = formatDualTime(b.slotStartUtc, userTz);
+                  return (
+                    <li key={b.id} className="flex flex-wrap items-start justify-between gap-3 py-3 text-sm">
+                      <div>
+                        <p className="font-semibold text-ink">
+                          {b.slotDateIst} · {b.slotLabel}
+                        </p>
+                        <p className="text-xs text-ink-muted">{dual.ist}</p>
+                        {b.topicNote && <p className="mt-0.5 text-xs text-ink-muted">Topic: {b.topicNote}</p>}
+                        {b.cancelReason && (
+                          <p className="mt-0.5 text-xs text-red-600 dark:text-red-400">
+                            Reason: {b.cancelReason}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <Badge
+                          tone={
+                            b.status === 'CONFIRMED' || b.status === 'COMPLETED'
+                              ? 'success'
+                              : b.status === 'CANCELLED' || b.status === 'NO_SHOW'
+                                ? 'danger'
+                                : 'neutral'
+                          }
+                        >
+                          {b.status}
+                        </Badge>
+                        {b.attendance !== 'PENDING' && (
+                          <Badge tone="neutral">{b.attendance}</Badge>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
+        </div>
+      ) : tab === 'switch' ? (
+        <div className="space-y-6">
+          <Card>
+            <CardHeader
+              title="Request a Slot Switch"
+              description="Submit a preferred Saturday slot if you need to swap your confirmed booking."
+            />
+            {!activeBooking ? (
+              <Alert tone="info">
+                You need an active confirmed booking before submitting a slot-switch request.
+              </Alert>
+            ) : (
+              <form onSubmit={handleCreateSwitch} className="space-y-4">
+                <p className="text-sm text-ink">
+                  Current booking:{' '}
+                  <strong>
+                    {activeBooking.slotDateIst} · {activeBooking.slotLabel}
+                  </strong>
+                </p>
+                <Select
+                  label="Preferred target slot"
+                  value={switchTargetSlotId}
+                  onChange={(e) => setSwitchTargetSlotId(e.target.value)}
+                  options={[
+                    { value: '', label: 'Select a slot...' },
+                    ...switchCandidateSlots.map((s) => ({
+                      value: s.id,
+                      label: `${s.dateIst} · ${s.label} (${s.status})`,
+                    })),
+                  ]}
+                  required
+                />
+                <Input
+                  label="Reason"
+                  placeholder="e.g. Exam clash during morning window"
+                  value={switchReason}
+                  onChange={(e) => setSwitchReason(e.target.value)}
+                  required
+                />
+                <div className="flex justify-end">
+                  <Button type="submit" isLoading={submitting}>
+                    Submit switch request
+                  </Button>
+                </div>
+              </form>
+            )}
+          </Card>
+
+          <Card>
+            <CardHeader title="My Slot-Switch Requests" />
+            {switches.length === 0 ? (
+              <p className="text-sm text-ink-muted">No slot-switch requests submitted.</p>
+            ) : (
+              <ul className="divide-y divide-border text-sm">
+                {switches.map((req) => (
+                  <li key={req.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                    <div>
+                      <p className="font-medium text-ink">
+                        {req.currentSlotLabel} → {req.targetSlotLabel ?? 'Any available'}
+                      </p>
+                      <p className="text-xs text-ink-muted">Reason: {req.reason}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge
+                        tone={
+                          req.status === 'APPROVED'
+                            ? 'success'
+                            : req.status === 'REJECTED' || req.status === 'CANCELLED'
+                              ? 'danger'
+                              : 'warning'
+                        }
+                      >
+                        {req.status}
+                      </Badge>
+                      {(req.status === 'PENDING' || req.status === 'COUNTERPARTY_ACCEPTED') && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => void handleCancelSwitch(req.id)}
+                        >
+                          Cancel
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+      ) : (
+        <div className="space-y-6">
+          <Card>
+            <CardHeader
+              title="Join Saturday Waiting List"
+              description="Get queued in FIFO order when your preferred Saturday reaches capacity."
+            />
+            <form onSubmit={handleJoinWaitlist} className="flex flex-wrap items-end gap-3">
+              <div className="min-w-[220px] flex-1">
+                <Select
+                  label="Target Saturday (IST)"
+                  value={waitlistDate}
+                  onChange={(e) => setWaitlistDate(e.target.value)}
+                  options={saturdays.map((d) => ({ value: d, label: `Saturday, ${d}` }))}
+                />
+              </div>
+              <Button type="submit" isLoading={submitting}>
+                Join waiting list
+              </Button>
+            </form>
+          </Card>
+
+          <Card>
+            <CardHeader title="My Waitlist Entries" />
+            {waitlists.length === 0 ? (
+              <p className="text-sm text-ink-muted">You are not on any waiting list.</p>
+            ) : (
+              <ul className="divide-y divide-border text-sm">
+                {waitlists.map((w) => (
+                  <li key={w.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                    <div>
+                      <p className="font-medium text-ink">
+                        Saturday, {w.targetDateIst} · Queue #{w.position}
+                      </p>
+                      <p className="text-xs text-ink-muted">
+                        Joined {new Date(w.createdAt).toLocaleDateString()}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge
+                        tone={
+                          w.status === 'CONVERTED'
+                            ? 'success'
+                            : w.status === 'CANCELLED' || w.status === 'EXPIRED'
+                              ? 'neutral'
+                              : 'warning'
+                        }
+                      >
+                        {w.status}
+                      </Badge>
+                      {(w.status === 'WAITING' || w.status === 'OFFERED') && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => void handleLeaveWaitlist(w.id)}
+                        >
+                          Leave
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+}

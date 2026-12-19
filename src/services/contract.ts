@@ -1,0 +1,232 @@
+import type {
+  AuditEventDTO,
+  BookingDTO,
+  HealthDTO,
+  PlatformSettings,
+  PublishedEvaluationDTO,
+  Role,
+  SessionDTO,
+  SlotDTO,
+  SlotStatus,
+  SlotSwitchRequestDTO,
+  UserDTO,
+  UserStatus,
+  WaitlistDTO,
+  WaitlistStatus,
+} from '@/types/domain';
+
+export type ApiErrorCode =
+  | 'UNAUTHORIZED'
+  | 'FORBIDDEN'
+  | 'NOT_FOUND'
+  | 'VALIDATION_ERROR'
+  | 'CONFLICT'
+  | 'DUPLICATE_BOOKING'
+  | 'SLOT_FULL'
+  | 'CUTOFF_PASSED'
+  | 'RATE_LIMITED'
+  | 'BUSY_RETRY'
+  | 'INTEGRATION_FAILED'
+  | 'INTERNAL_ERROR';
+
+export interface ApiError {
+  code: ApiErrorCode;
+  message: string;
+}
+
+export type ApiResult<T> =
+  | { ok: true; requestId: string; data: T }
+  | { ok: false; requestId: string; error: ApiError };
+
+export interface RequestOtpPayload {
+  email: string;
+}
+
+export interface RequestOtpResponse {
+  sent: boolean;
+  expiresInSeconds: number;
+  /**
+   * Populated ONLY by the explicitly labeled Local Dev Adapter.
+   * Production GAS never returns OTP codes to the client.
+   */
+  devPreviewCode?: string;
+}
+
+export interface VerifyOtpPayload {
+  email: string;
+  code: string;
+  timezone: string;
+}
+
+export interface ListUsersFilters {
+  role?: Role | 'ALL';
+  status?: UserStatus | 'ALL';
+  search?: string;
+}
+
+export interface InviteUserPayload {
+  email: string;
+  fullName: string;
+  role: Role;
+  timezone?: string;
+}
+
+export interface UpdateUserRolePayload {
+  userId: string;
+  role: Role;
+}
+
+export interface UpdateUserStatusPayload {
+  userId: string;
+  status: Extract<UserStatus, 'ACTIVE' | 'SUSPENDED'>;
+}
+
+export interface TransferOwnershipPayload {
+  targetUserId: string;
+  confirmEmail: string;
+}
+
+export interface UpdateSelfProfilePayload {
+  fullName: string;
+  timezone: string;
+}
+
+export interface GenerateSaturdaySlotsPayload {
+  dateIst: string;
+  replaceOpenUnbooked?: boolean;
+}
+
+export interface UpdateSlotPayload {
+  slotId: string;
+  status?: Extract<SlotStatus, 'OPEN' | 'BLOCKED' | 'CANCELLED'>;
+  capacity?: number;
+  label?: string;
+}
+
+export interface CreateBookingPayload {
+  slotId: string;
+  topicNote?: string;
+  idempotencyKey: string;
+}
+
+export interface CancelBookingPayload {
+  bookingId: string;
+  reason: string;
+}
+
+export interface RescheduleBookingPayload {
+  bookingId: string;
+  newSlotId: string;
+  reason: string;
+  idempotencyKey: string;
+}
+
+export interface JoinWaitlistPayload {
+  targetDateIst: string;
+  preferredSlotId?: string | null;
+}
+
+export interface CreateSwitchRequestPayload {
+  requesterBookingId: string;
+  targetSlotId: string;
+  reason: string;
+}
+
+export interface ManualBookingPayload {
+  candidateId: string;
+  slotId: string;
+  topicNote?: string;
+}
+
+export interface AssignInterviewerPayload {
+  bookingId: string;
+  interviewerId: string | null;
+}
+
+export interface UpdateWaitlistStatusPayload {
+  waitlistId: string;
+  status: Extract<WaitlistStatus, 'OFFERED' | 'CONVERTED' | 'EXPIRED' | 'CANCELLED'>;
+}
+
+export interface ReviewSwitchRequestPayload {
+  switchRequestId: string;
+  decision: 'APPROVE' | 'REJECT';
+  reviewNote?: string;
+}
+
+export interface ApiAdapter {
+  readonly mode: 'local' | 'gas';
+  health(): Promise<ApiResult<HealthDTO>>;
+  requestOtp(payload: RequestOtpPayload): Promise<ApiResult<RequestOtpResponse>>;
+  verifyOtp(payload: VerifyOtpPayload): Promise<ApiResult<SessionDTO>>;
+  getSession(token: string): Promise<ApiResult<UserDTO>>;
+  logout(token: string): Promise<ApiResult<{ revoked: boolean }>>;
+
+  // Phase 2 — Identity & RBAC
+  listUsers(token: string, filters?: ListUsersFilters): Promise<ApiResult<UserDTO[]>>;
+  inviteUser(token: string, payload: InviteUserPayload): Promise<ApiResult<UserDTO>>;
+  updateUserRole(token: string, payload: UpdateUserRolePayload): Promise<ApiResult<UserDTO>>;
+  updateUserStatus(token: string, payload: UpdateUserStatusPayload): Promise<ApiResult<UserDTO>>;
+  transferOwnership(
+    token: string,
+    payload: TransferOwnershipPayload,
+  ): Promise<ApiResult<{ previousOwner: UserDTO; newOwner: UserDTO }>>;
+  updateSelfProfile(token: string, payload: UpdateSelfProfilePayload): Promise<ApiResult<UserDTO>>;
+  listIdentityAudit(token: string): Promise<ApiResult<AuditEventDTO[]>>;
+
+  // Phase 4 — Interview Booking & Schedule Controls
+  getSettings(token: string): Promise<ApiResult<PlatformSettings>>;
+  updateSettings(
+    token: string,
+    patch: Partial<PlatformSettings>,
+  ): Promise<ApiResult<PlatformSettings>>;
+  listSlots(token: string, dateIst?: string): Promise<ApiResult<SlotDTO[]>>;
+  generateSaturdaySlots(
+    token: string,
+    payload: GenerateSaturdaySlotsPayload,
+  ): Promise<ApiResult<SlotDTO[]>>;
+  updateSlot(token: string, payload: UpdateSlotPayload): Promise<ApiResult<SlotDTO>>;
+  createBooking(token: string, payload: CreateBookingPayload): Promise<ApiResult<BookingDTO>>;
+  cancelBooking(token: string, payload: CancelBookingPayload): Promise<ApiResult<BookingDTO>>;
+  rescheduleBooking(
+    token: string,
+    payload: RescheduleBookingPayload,
+  ): Promise<ApiResult<BookingDTO>>;
+  listMyBookings(token: string): Promise<ApiResult<BookingDTO[]>>;
+  listAllBookings(token: string, dateIst?: string): Promise<ApiResult<BookingDTO[]>>;
+
+  // Phase 5 — Candidate Portal (published results, waitlist, slot-switch requests)
+  listMyPublishedResults(token: string): Promise<ApiResult<PublishedEvaluationDTO[]>>;
+  listMyWaitlists(token: string): Promise<ApiResult<WaitlistDTO[]>>;
+  joinWaitlist(token: string, payload: JoinWaitlistPayload): Promise<ApiResult<WaitlistDTO>>;
+  leaveWaitlist(token: string, waitlistId: string): Promise<ApiResult<WaitlistDTO>>;
+  listMySwitchRequests(token: string): Promise<ApiResult<SlotSwitchRequestDTO[]>>;
+  createSwitchRequest(
+    token: string,
+    payload: CreateSwitchRequestPayload,
+  ): Promise<ApiResult<SlotSwitchRequestDTO>>;
+  cancelSwitchRequest(
+    token: string,
+    requestId: string,
+  ): Promise<ApiResult<SlotSwitchRequestDTO>>;
+
+  // Phase 6 — Admin Portal controls
+  createManualBooking(
+    token: string,
+    payload: ManualBookingPayload,
+  ): Promise<ApiResult<BookingDTO>>;
+  assignInterviewer(
+    token: string,
+    payload: AssignInterviewerPayload,
+  ): Promise<ApiResult<BookingDTO>>;
+  listAllWaitlists(token: string): Promise<ApiResult<WaitlistDTO[]>>;
+  updateWaitlistStatus(
+    token: string,
+    payload: UpdateWaitlistStatusPayload,
+  ): Promise<ApiResult<WaitlistDTO>>;
+  listAllSwitchRequests(token: string): Promise<ApiResult<SlotSwitchRequestDTO[]>>;
+  reviewSwitchRequest(
+    token: string,
+    payload: ReviewSwitchRequestPayload,
+  ): Promise<ApiResult<SlotSwitchRequestDTO>>;
+}
