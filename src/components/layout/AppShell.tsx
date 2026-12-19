@@ -72,7 +72,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{item.label}</span>
                   </span>
-                  {item.phaseBadge && <Badge tone="neutral">{item.phaseBadge}</Badge>}
                 </NavLink>
               );
             })}
@@ -171,7 +170,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                         <Icon className="h-4 w-4" aria-hidden="true" />
                         <span>{item.label}</span>
                       </span>
-                      {item.phaseBadge && <Badge tone="neutral">{item.phaseBadge}</Badge>}
                     </NavLink>
                   );
                 })}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, CalendarCheck2, Clock, History, ListChecks } from 'lucide-react';
+import { ArrowRight, CalendarCheck2, CalendarPlus, Clock, History, ListChecks } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -8,6 +8,8 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
+import { isUpcoming } from '@/features/shared/format';
+import { downloadIcs } from '@/lib/ics';
 import { detectUserTimezone, formatDualTime } from '@/lib/timezone';
 import { apiClient } from '@/services/apiClient';
 import type {
@@ -66,7 +68,7 @@ export function CandidateDashboardPage() {
   if (loading) return <LoadingState label="Loading your dashboard..." />;
   if (error) return <ErrorState message={error} onRetry={() => void loadDashboard()} />;
 
-  const activeBooking = bookings.find((b) => b.status === 'CONFIRMED') ?? null;
+  const activeBooking = bookings.find(isUpcoming) ?? null;
   const completedCount = bookings.filter((b) => b.status === 'COMPLETED').length;
   const activeWaitlists = waitlists.filter((w) => w.status === 'WAITING' || w.status === 'OFFERED');
   const pendingSwitches = switches.filter(
@@ -158,6 +160,22 @@ export function CandidateDashboardPage() {
                     leftIcon={<ListChecks className="h-4 w-4" aria-hidden="true" />}
                   >
                     Request slot switch
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() =>
+                      downloadIcs(`interview-${activeBooking.slotDateIst}.ics`, {
+                        uid: activeBooking.id,
+                        title: 'Mentorship interview',
+                        startUtc: activeBooking.slotStartUtc,
+                        endUtc: activeBooking.slotEndUtc,
+                        description: activeBooking.topicNote ? `Topic: ${activeBooking.topicNote}` : undefined,
+                      })
+                    }
+                    leftIcon={<CalendarPlus className="h-4 w-4" aria-hidden="true" />}
+                  >
+                    Add to calendar
                   </Button>
                 </div>
               </div>

@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
+import { isUpcoming } from '@/features/shared/format';
 import { getUpcomingSaturdaysIst } from '@/lib/scheduling';
 import { detectUserTimezone, formatDualTime } from '@/lib/timezone';
 import { createRequestId } from '@/lib/validators';
@@ -75,7 +76,7 @@ export function CandidateBookingPage() {
     void loadData();
   }, [loadData]);
 
-  const activeBooking = myBookings.find((b) => b.status === 'CONFIRMED') ?? null;
+  const activeBooking = myBookings.find(isUpcoming) ?? null;
 
   function openBookModal(slot: SlotDTO) {
     setActionError(null);

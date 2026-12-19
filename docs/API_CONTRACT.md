@@ -89,4 +89,52 @@ Error:
 | `switchRequests.create` | `FOUNDER`, `CO_FOUNDER`, `CANDIDATE` | Must own confirmed booking, no duplicate pending request |
 | `switchRequests.cancel` | Own / Admin | Cancels pending switch request |
 
-Additional endpoints will be added phase by phase starting in Phase 2.
+## Phase 6 Endpoints (Admin Portal)
+
+All are `FOUNDER` / `CO_FOUNDER` only.
+
+| Action | Rule |
+| :--- | :--- |
+| `admin.manualBooking` | Candidate account, open seat, slot not started. Skips the deadline and the closed flag, keeps the active-booking limit |
+| `bookings.assignInterviewer` | Confirmed bookings only; refuses overlapping interviews; `null` unassigns |
+| `waitlist.listAll` | With candidate names and live queue positions |
+| `waitlist.updateStatus` | `WAITING` → `OFFERED` / `EXPIRED` / `CANCELLED`; `OFFERED` → `CONVERTED` / `EXPIRED` / `CANCELLED`. Offers last 24 hours and do not hold a seat |
+| `switchRequests.listAll` | With requester names |
+| `switchRequests.review` | Approving moves the booking; rejecting needs a note |
+
+## Phase 7 Endpoints (Interviewer Portal)
+
+| Action | Allowed Roles | Rule |
+| :--- | :--- | :--- |
+| `bookings.listAssigned` | Admins, `INTERVIEWER` | Interviewers see only their own |
+| `bookings.markAttendance` | Admins, assigned interviewer | From 15 minutes before the start; not a no-show once scored |
+| `evaluations.list` | Admins, `INTERVIEWER` | Interviewers see only their own; includes `privateNotes` |
+| `evaluations.save` | Admins, assigned interviewer | Scores checked against the rubric in settings; locked while published |
+| `evaluations.publish` | Admins | Needs candidate feedback; can be withdrawn |
+
+## Phase 8 Endpoints (Technical Operations)
+
+| Action | Allowed Roles | Rule |
+| :--- | :--- | :--- |
+| `changeRequests.list` / `create` / `update` | Admins | Status changes follow `CHANGE_REQUEST_TRANSITIONS` |
+| `demos.list` | Admins, `INTERVIEWER` | Interviewers see demos they present or attend |
+| `demos.create` / `demos.update` | Admins | Future start, `http(s)` meeting link |
+
+## Phase 9 Endpoints (Integrations)
+
+| Action | Allowed Roles | Rule |
+| :--- | :--- | :--- |
+| `notifications.list` | Admins | Latest 200 |
+| `notifications.retry` | Admins | `FAILED` or `DEAD_LETTER` only |
+| `notifications.process` | Admins | Delivers now. Local mode returns `INTEGRATION_FAILED`, as it never sends anything |
+
+## Phase 10 Endpoints (Reporting)
+
+| Action | Allowed Roles | Rule |
+| :--- | :--- | :--- |
+| `reports.get` | Admins | IST date range |
+| `reports.export` | Admins | `bookings`, `evaluations` or `interviewers`; audited; never includes `privateNotes` |
+
+## Rate Limits
+
+120 requests per minute per session, 3 sign-in codes per email per 5 minutes, and 20 self sign-up codes per hour across the platform.

@@ -13,7 +13,8 @@ A unit test (`tests/unit/schema.test.ts`) verifies **column-for-column parity** 
 - **IDs:** Immutable prefixed UUID substrings (`usr_`, `slt_`, `bkg_`, `evl_`, `wtl_`, `swr_`, `crq_`, `dmo_`, `ntf_`, `aud_`, `otp_`).
 - **Timestamps:** UTC ISO-8601 strings (`createdAt`, `updatedAt`, `timestampUtc`).
 - **Concurrency:** `version` integer checked inside `LockService.getScriptLock()` (`CONFLICT` on mismatch).
-- **Safety:** Untrusted string writes pass through `Security.safeSheetCell()` to neutralize spreadsheet formula injection (`=`, `+`, `-`, `@`, `\t`, `\r`).
+- **Safety:** `Security.safeSheetCell()` stores every string as plain text. This blocks formula injection and stops Sheets turning values such as `2026-12-26` or `false` into dates and booleans.
+- **Meeting links:** Put an interviewer's link in `interviewers.meetingLink` (with their user id in `userId`) to add it to calendar invites. There is no screen for this yet.
 - **Immutability:** `audit_logs` is strictly append-only; secrets/tokens are redacted before serialization.
 
 ## 15 Normalized Tabs

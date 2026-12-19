@@ -1,4 +1,4 @@
-import { useEffect, useId, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 
@@ -17,6 +17,17 @@ export function Modal({
 }) {
   const titleId = useId();
   const descId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  // Move focus into the dialog, and hand it back on close.
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement;
+    panelRef.current?.focus();
+    return () => {
+      if (previous instanceof HTMLElement) previous.focus();
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -38,11 +49,13 @@ export function Modal({
       }}
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descId : undefined}
-        className="w-full max-w-md rounded-xl border border-border bg-surface-elevated p-5 shadow-xl"
+        className="max-h-full w-full max-w-md overflow-y-auto rounded-xl border border-border bg-surface-elevated p-5 shadow-xl focus:outline-none"
       >
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>

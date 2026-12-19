@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
+import { isUpcoming } from '@/features/shared/format';
 import { getUpcomingSaturdaysIst } from '@/lib/scheduling';
 import { detectUserTimezone, formatDualTime } from '@/lib/timezone';
 import { apiClient } from '@/services/apiClient';
@@ -76,7 +77,7 @@ export function CandidateHistoryPage() {
     void loadAll();
   }, [loadAll]);
 
-  const activeBooking = bookings.find((b) => b.status === 'CONFIRMED') ?? null;
+  const activeBooking = bookings.find(isUpcoming) ?? null;
   const switchCandidateSlots = availableSlots.filter(
     (s) => s.id !== activeBooking?.slotId && s.status !== 'CANCELLED' && s.status !== 'BLOCKED',
   );

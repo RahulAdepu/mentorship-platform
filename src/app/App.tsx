@@ -1,21 +1,46 @@
+import type { ReactNode } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ErrorBoundary } from '@/components/feedback/ErrorBoundary';
 import { LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
+import { AdminDashboardPage } from '@/features/admin/AdminDashboardPage';
+import { BookingsPage } from '@/features/admin/BookingsPage';
+import { SettingsPage } from '@/features/admin/SettingsPage';
+import { UsersPage } from '@/features/admin/UsersPage';
 import { AuthProvider, useAuth } from '@/features/auth/AuthContext';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute';
-import { UsersPage } from '@/features/admin/UsersPage';
-import { CandidateDashboardPage } from '@/features/candidate/CandidateDashboardPage';
-import { CandidateHistoryPage } from '@/features/candidate/CandidateHistoryPage';
 import { CandidateBookingPage } from '@/features/booking/CandidateBookingPage';
 import { ScheduleManagerPage } from '@/features/booking/ScheduleManagerPage';
-import {
-  PortalHome,
-  SecurityOverviewPage,
-  UpcomingModulePage,
-} from '@/features/portals/PortalOverview';
+import { CandidateDashboardPage } from '@/features/candidate/CandidateDashboardPage';
+import { CandidateHistoryPage } from '@/features/candidate/CandidateHistoryPage';
+import { EvaluationsPage } from '@/features/interviewer/EvaluationsPage';
+import { InterviewerSchedulePage } from '@/features/interviewer/InterviewerSchedulePage';
+import { OpsPage } from '@/features/ops/OpsPage';
+import { SecurityOverviewPage } from '@/features/portals/SecurityOverviewPage';
+import { ReportsPage } from '@/features/reports/ReportsPage';
 import { getHomeRouteForRole } from '@/lib/rbac';
+import type { Role } from '@/types/domain';
+
+const ADMINS: Role[] = ['FOUNDER', 'CO_FOUNDER'];
+const STAFF: Role[] = [...ADMINS, 'INTERVIEWER'];
+const CANDIDATES: Role[] = [...ADMINS, 'CANDIDATE'];
+
+const PAGES: Array<{ path: string; element: ReactNode; roles?: Role[] }> = [
+  { path: '/admin', element: <AdminDashboardPage />, roles: ADMINS },
+  { path: '/admin/bookings', element: <BookingsPage />, roles: ADMINS },
+  { path: '/admin/schedule', element: <ScheduleManagerPage />, roles: ADMINS },
+  { path: '/admin/users', element: <UsersPage />, roles: ADMINS },
+  { path: '/admin/settings', element: <SettingsPage />, roles: ADMINS },
+  { path: '/ops', element: <OpsPage />, roles: ADMINS },
+  { path: '/reports', element: <ReportsPage />, roles: ADMINS },
+  { path: '/interviewer', element: <InterviewerSchedulePage />, roles: STAFF },
+  { path: '/interviewer/evaluations', element: <EvaluationsPage />, roles: STAFF },
+  { path: '/candidate', element: <CandidateDashboardPage />, roles: CANDIDATES },
+  { path: '/candidate/slots', element: <CandidateBookingPage />, roles: CANDIDATES },
+  { path: '/candidate/history', element: <CandidateHistoryPage />, roles: CANDIDATES },
+  { path: '/security', element: <SecurityOverviewPage /> },
+];
 
 function HomeRedirect() {
   const { user, isLoading, isAuthenticated } = useAuth();
@@ -28,171 +53,21 @@ export function App() {
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <HashRouter>
           <Routes>
             <Route path="/" element={<HomeRedirect />} />
             <Route path="/login" element={<LoginPage />} />
-
-            <Route
-              path="/admin"
-              element={
-                <ProtectedRoute allowedRoles={['FOUNDER', 'CO_FOUNDER']}>
-                  <AppShell>
-                    <PortalHome
-                      title="Admin & Operations Portal"
-                      subtitle="Platform administration, scheduling controls, and oversight."
-                      nextPhase="Phase 2 — Identity & RBAC"
-                      plannedModules={[
-                        'Booking stats & controls',
-                        'Slot & capacity manager',
-                        'User & interviewer management',
-                        'Reports & CSV exports',
-                      ]}
-                    />
-                  </AppShell>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin/schedule"
-              element={
-                <ProtectedRoute allowedRoles={['FOUNDER', 'CO_FOUNDER']}>
-                  <AppShell>
-                    <ScheduleManagerPage />
-                  </AppShell>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin/users"
-              element={
-                <ProtectedRoute allowedRoles={['FOUNDER', 'CO_FOUNDER']}>
-                  <AppShell>
-                    <UsersPage />
-                  </AppShell>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin/settings"
-              element={
-                <ProtectedRoute allowedRoles={['FOUNDER', 'CO_FOUNDER']}>
-                  <AppShell>
-                    <UpcomingModulePage
-                      title="System Settings"
-                      phase="Phase 6"
-                      description="Configure booking open/close status, slot durations, buffers, cutoffs, and registration mode."
-                    />
-                  </AppShell>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/ops"
-              element={
-                <ProtectedRoute allowedRoles={['FOUNDER', 'CO_FOUNDER']}>
-                  <AppShell>
-                    <UpcomingModulePage
-                      title="Technical Operations"
-                      phase="Phase 8"
-                      description="Change Request (CR) lifecycle, technical demos, dev/QA notes, and audit trail."
-                    />
-                  </AppShell>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/reports"
-              element={
-                <ProtectedRoute allowedRoles={['FOUNDER', 'CO_FOUNDER']}>
-                  <AppShell>
-                    <UpcomingModulePage
-                      title="Reports & Analytics"
-                      phase="Phase 10"
-                      description="Booking metrics, attendance, outcomes, interviewer activity, and formula-safe CSV exports."
-                    />
-                  </AppShell>
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/interviewer"
-              element={
-                <ProtectedRoute allowedRoles={['INTERVIEWER', 'FOUNDER', 'CO_FOUNDER']}>
-                  <AppShell>
-                    <PortalHome
-                      title="Interviewer Portal"
-                      subtitle="Your assigned Saturday mentorship interviews and evaluations."
-                      nextPhase="Phase 7 — Interviewer Portal"
-                      plannedModules={[
-                        'Assigned schedule',
-                        'Candidate brief',
-                        'Attendance tracking',
-                        'Structured scorecards',
-                      ]}
-                    />
-                  </AppShell>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/interviewer/evaluations"
-              element={
-                <ProtectedRoute allowedRoles={['INTERVIEWER', 'FOUNDER', 'CO_FOUNDER']}>
-                  <AppShell>
-                    <UpcomingModulePage
-                      title="Evaluations & Scorecards"
-                      phase="Phase 7"
-                      description="Submit structured ratings, private interviewer notes, and candidate-safe feedback."
-                    />
-                  </AppShell>
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/candidate"
-              element={
-                <ProtectedRoute allowedRoles={['CANDIDATE', 'FOUNDER', 'CO_FOUNDER']}>
-                  <AppShell>
-                    <CandidateDashboardPage />
-                  </AppShell>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/candidate/slots"
-              element={
-                <ProtectedRoute allowedRoles={['CANDIDATE', 'FOUNDER', 'CO_FOUNDER']}>
-                  <AppShell>
-                    <CandidateBookingPage />
-                  </AppShell>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/candidate/history"
-              element={
-                <ProtectedRoute allowedRoles={['CANDIDATE', 'FOUNDER', 'CO_FOUNDER']}>
-                  <AppShell>
-                    <CandidateHistoryPage />
-                  </AppShell>
-                </ProtectedRoute>
-              }
-            />
-
-            <Route
-              path="/security"
-              element={
-                <ProtectedRoute>
-                  <AppShell>
-                    <SecurityOverviewPage />
-                  </AppShell>
-                </ProtectedRoute>
-              }
-            />
-
+            {PAGES.map(({ path, element, roles }) => (
+              <Route
+                key={path}
+                path={path}
+                element={
+                  <ProtectedRoute allowedRoles={roles}>
+                    <AppShell>{element}</AppShell>
+                  </ProtectedRoute>
+                }
+              />
+            ))}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </HashRouter>

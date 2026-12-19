@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/validators';
 
-type BadgeTone = 'neutral' | 'brand' | 'success' | 'warning' | 'danger';
+export type BadgeTone = 'neutral' | 'brand' | 'success' | 'warning' | 'danger';
 
 const TONE_CLASSES: Record<BadgeTone, string> = {
   neutral: 'bg-surface-muted text-ink-muted border-border',

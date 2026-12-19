@@ -13,8 +13,16 @@
 2. **Client Utilities (`src/lib/`):** Pure TypeScript validators, UTC ↔ IST + browser IANA timezone formatting, RBAC UX helpers (never authoritative), and later ICS/CSV generators.
 3. **API Boundary (`src/services/`):** Single typed `ApiClient` backed by either:
    - `gasAdapter.ts`: HTTPS `POST` with `Content-Type: text/plain` JSON body to GAS Web App `/exec` (avoids CORS preflight failures on GAS).
-   - `localDevAdapter.ts`: Explicitly flagged in-browser adapter for local dev/testing.
-4. **Backend (`backend/gas/`, phased in Phases 2–9):** `Code.gs` router → `Security.gs` auth/session/rate-limit → `Rbac.gs` policy guard → `Services.gs` business rules → `SheetsRepo.gs` locked CRUD → `Integrations.gs` Gmail/Calendar queue.
+   - `localDevAdapter.ts` (on top of `localCoreAdapter.ts`): Explicitly flagged in-browser adapter for local dev/testing.
+4. **Backend (`backend/gas/`):** `Code.gs` (auth, users, route table) → `Security.gs` / `Rbac.gs` guards → business rules in `BookingService`, `AdminService`, `EvaluationService`, `OpsService` and `ReportService` → `SheetsRepo.gs` locked storage. `NotificationService.gs` delivers queued email and calendar events; `Setup.gs` creates the tabs and triggers.
+
+Service handlers take `(actor, payload)`, return plain data, and refuse with `Security.fail(code, message)`. They validate everything before the first write, because Sheets has no transactions.
+
+`localDevAdapter.ts` follows the same rules as the backend. `tests/integration/contract.test.ts` runs one suite against both, so change them together.
+
+## Notification Delivery
+
+Business actions only add rows to `notifications`. A trigger delivers them every 5 minutes, up to 20 per run. Failures retry after 5, 15, 60 and 240 minutes, then become `DEAD_LETTER`; admins can requeue them under Tech Ops. Delivery is at-least-once: if a run dies between sending and recording, that message is sent again. The last 15 emails of the daily quota are kept for sign-in codes.
 
 ## Assumptions & Explicit Constraints
 

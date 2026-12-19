@@ -1,14 +1,13 @@
 import { useState, type FormEvent } from 'react';
-import { CheckCircle2, Clock, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
-import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
 import { useAuth } from '@/features/auth/AuthContext';
 import { hasPermission, ROLE_LABELS } from '@/lib/rbac';
-import { CANONICAL_TIMEZONE, detectUserTimezone } from '@/lib/timezone';
+import { CANONICAL_TIMEZONE } from '@/lib/timezone';
 import { apiClient } from '@/services/apiClient';
 import type { Permission } from '@/types/domain';
 
@@ -23,79 +22,6 @@ const KEY_PERMISSIONS: Array<{ key: Permission; label: string }> = [
   { key: 'reports.export', label: 'Reports & CSV export' },
   { key: 'audit.view', label: 'Audit log access' },
 ];
-
-export function PortalHome({
-  title,
-  subtitle,
-  nextPhase,
-  plannedModules,
-}: {
-  title: string;
-  subtitle: string;
-  nextPhase: string;
-  plannedModules: string[];
-}) {
-  const { user } = useAuth();
-  if (!user) return null;
-
-  const detectedTz = detectUserTimezone();
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">{title}</h1>
-          <p className="mt-1 text-sm text-ink-muted">{subtitle}</p>
-        </div>
-        <Badge tone="brand">{ROLE_LABELS[user.role]} Portal</Badge>
-      </div>
-
-      <Alert tone="info" title="Phase 1 Foundation Active">
-        Authentication, responsive navigation, design system, and role-gated routing are ready.
-        Full domain workflows will be enabled sequentially starting with <strong>{nextPhase}</strong>.
-      </Alert>
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Card>
-          <CardHeader title="Session Identity" description="Verified email account" />
-          <p className="text-sm font-semibold text-ink">{user.fullName}</p>
-          <p className="mt-0.5 truncate text-sm text-ink-muted">{user.email}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Badge tone="success">
-              <CheckCircle2 className="mr-1 h-3 w-3" aria-hidden="true" />
-              Verified
-            </Badge>
-            <Badge tone="neutral">{ROLE_LABELS[user.role]}</Badge>
-          </div>
-        </Card>
-
-        <Card>
-          <CardHeader title="Timezone Context" description="Canonical + detected local" />
-          <div className="space-y-1.5 text-sm">
-            <p className="flex items-center gap-2 text-ink">
-              <Clock className="h-4 w-4 text-brand-600" aria-hidden="true" />
-              <span>Canonical: {CANONICAL_TIMEZONE} (IST)</span>
-            </p>
-            <p className="text-ink-muted">Detected browser TZ: {detectedTz}</p>
-          </div>
-        </Card>
-
-        <Card className="sm:col-span-2 lg:col-span-1">
-          <CardHeader title="Scheduling Window" description="Default policy" />
-          <p className="text-sm font-medium text-ink">Saturdays · 9:00 AM – 8:00 PM IST</p>
-          <p className="mt-1 text-xs text-ink-muted">
-            45/60-min configurable slots with mandatory buffer time. Activated in Phase 4.
-          </p>
-        </Card>
-      </div>
-
-      <EmptyState
-        title={`${nextPhase} modules queued`}
-        description={`Upcoming features for this portal: ${plannedModules.join(' · ')}.`}
-      />
-    </div>
-  );
-}
 
 export function SecurityOverviewPage() {
   const { user, token, updateLocalUser } = useAuth();
@@ -185,26 +111,6 @@ export function SecurityOverviewPage() {
           })}
         </div>
       </Card>
-    </div>
-  );
-}
-
-export function UpcomingModulePage({
-  title,
-  phase,
-  description,
-}: {
-  title: string;
-  phase: string;
-  description: string;
-}) {
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-2xl font-bold tracking-tight text-ink">{title}</h1>
-        <Badge tone="neutral">{phase}</Badge>
-      </div>
-      <EmptyState title={`Scheduled for ${phase}`} description={description} />
     </div>
   );
 }

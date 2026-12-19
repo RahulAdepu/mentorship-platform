@@ -12,10 +12,8 @@ describe('Apps Script backend: storage, delivery and limits', () => {
   let gas: Gas;
   let founder: string;
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const call = (action: string, payload: object = {}, token: string | null = founder): any =>
     gas.post({ action, token, requestId: 'r1', payload });
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const ok = (action: string, payload: object = {}, token: string | null = founder): any => {
     const res = call(action, payload, token);
     if (!res.ok) throw new Error(`${action}: ${res.error.code} ${res.error.message}`);

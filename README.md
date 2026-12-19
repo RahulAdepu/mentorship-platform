@@ -4,8 +4,10 @@ Lightweight, mobile-first web application for managing Saturday mentorship inter
 
 ## Current Status
 
-- **Phase 1 — Foundation:** In progress (scaffold, design system, responsive shell, auth foundation, typed API boundary, and documentation).
-- Upcoming phases follow the 12-phase roadmap in [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
+- **Phases 1–11 are built** in the frontend, the local adapter and the Apps Script backend.
+- **Phase 12 (production deployment) has not been done.** It needs the owner's Google and hosting accounts: see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+- The Apps Script code is tested against in-memory stand-ins for Google's services. It has not yet run against real Sheets, Gmail or Calendar.
+- What was checked in each phase is in [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
 
 ## Architectural Decisions & Assumptions
 
