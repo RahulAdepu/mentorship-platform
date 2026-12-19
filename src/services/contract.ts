@@ -1,14 +1,26 @@
 import type {
+  AttendanceStatus,
   AuditEventDTO,
   BookingDTO,
+  ChangeRequestDTO,
+  ChangeRequestPriority,
+  ChangeRequestStatus,
+  DemoStatus,
+  EvaluationDTO,
+  EvaluationOutcome,
+  ExportDTO,
+  ExportKind,
   HealthDTO,
+  NotificationDTO,
   PlatformSettings,
   PublishedEvaluationDTO,
+  ReportDTO,
   Role,
   SessionDTO,
   SlotDTO,
   SlotStatus,
   SlotSwitchRequestDTO,
+  TechnicalDemoDTO,
   UserDTO,
   UserStatus,
   WaitlistDTO,
@@ -154,6 +166,65 @@ export interface ReviewSwitchRequestPayload {
   reviewNote?: string;
 }
 
+export interface MarkAttendancePayload {
+  bookingId: string;
+  attendance: Exclude<AttendanceStatus, 'PENDING'>;
+}
+
+export interface SaveEvaluationPayload {
+  bookingId: string;
+  /** One score per criterion in the current rubric; labels and maximums come from the server. */
+  scores: Array<{ criterionId: string; score: number }>;
+  outcome: EvaluationOutcome;
+  privateNotes: string;
+  candidateFeedback: string;
+}
+
+export interface PublishEvaluationPayload {
+  evaluationId: string;
+  publish: boolean;
+}
+
+export interface CreateChangeRequestPayload {
+  title: string;
+  description: string;
+  category: string;
+  priority: ChangeRequestPriority;
+}
+
+export interface UpdateChangeRequestPayload {
+  changeRequestId: string;
+  status?: ChangeRequestStatus;
+  priority?: ChangeRequestPriority;
+  assignedTo?: string | null;
+  devNotes?: string;
+  qaNotes?: string;
+}
+
+export interface CreateDemoPayload {
+  title: string;
+  presenterId: string;
+  startUtc: string;
+  endUtc: string;
+  meetingLink: string;
+  attendeeIds: string[];
+}
+
+export interface UpdateDemoPayload {
+  demoId: string;
+  status?: Extract<DemoStatus, 'COMPLETED' | 'CANCELLED'>;
+  summaryNotes?: string;
+}
+
+export interface ReportRangePayload {
+  fromDateIst: string;
+  toDateIst: string;
+}
+
+export interface ExportReportPayload extends ReportRangePayload {
+  kind: ExportKind;
+}
+
 export interface ApiAdapter {
   readonly mode: 'local' | 'gas';
   health(): Promise<ApiResult<HealthDTO>>;
@@ -229,4 +300,37 @@ export interface ApiAdapter {
     token: string,
     payload: ReviewSwitchRequestPayload,
   ): Promise<ApiResult<SlotSwitchRequestDTO>>;
+
+  // Phase 7 — Interviewer Portal
+  listAssignedBookings(token: string): Promise<ApiResult<BookingDTO[]>>;
+  markAttendance(token: string, payload: MarkAttendancePayload): Promise<ApiResult<BookingDTO>>;
+  listEvaluations(token: string): Promise<ApiResult<EvaluationDTO[]>>;
+  saveEvaluation(token: string, payload: SaveEvaluationPayload): Promise<ApiResult<EvaluationDTO>>;
+  publishEvaluation(
+    token: string,
+    payload: PublishEvaluationPayload,
+  ): Promise<ApiResult<EvaluationDTO>>;
+
+  // Phase 8 — Technical Operations
+  listChangeRequests(token: string): Promise<ApiResult<ChangeRequestDTO[]>>;
+  createChangeRequest(
+    token: string,
+    payload: CreateChangeRequestPayload,
+  ): Promise<ApiResult<ChangeRequestDTO>>;
+  updateChangeRequest(
+    token: string,
+    payload: UpdateChangeRequestPayload,
+  ): Promise<ApiResult<ChangeRequestDTO>>;
+  listDemos(token: string): Promise<ApiResult<TechnicalDemoDTO[]>>;
+  createDemo(token: string, payload: CreateDemoPayload): Promise<ApiResult<TechnicalDemoDTO>>;
+  updateDemo(token: string, payload: UpdateDemoPayload): Promise<ApiResult<TechnicalDemoDTO>>;
+
+  // Phase 9 — Integrations
+  listNotifications(token: string): Promise<ApiResult<NotificationDTO[]>>;
+  retryNotification(token: string, notificationId: string): Promise<ApiResult<NotificationDTO>>;
+  processNotifications(token: string): Promise<ApiResult<{ sent: number; failed: number }>>;
+
+  // Phase 10 — Reporting
+  getReport(token: string, payload: ReportRangePayload): Promise<ApiResult<ReportDTO>>;
+  exportReport(token: string, payload: ExportReportPayload): Promise<ApiResult<ExportDTO>>;
 }

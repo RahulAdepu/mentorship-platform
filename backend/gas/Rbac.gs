@@ -53,6 +53,16 @@ var Rbac = (function () {
     return { allowed: true };
   }
 
+  /** Same check, as a guard that throws. */
+  function authorize(actor, permission) {
+    var check = requirePermission(actor, permission);
+    if (!check.allowed) Security.fail(check.code, check.message);
+  }
+
+  function isAdmin(actor) {
+    return actor.role === 'FOUNDER' || actor.role === 'CO_FOUNDER';
+  }
+
   /**
    * Enforces primary-ownership protection when inviting, changing roles, or suspending users.
    */
@@ -125,6 +135,8 @@ var Rbac = (function () {
     isValidRole: isValidRole,
     isValidStatus: isValidStatus,
     requirePermission: requirePermission,
+    authorize: authorize,
+    isAdmin: isAdmin,
     canModifyTargetUser: canModifyTargetUser,
     canTransferOwnership: canTransferOwnership,
   };

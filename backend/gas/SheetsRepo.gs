@@ -143,6 +143,8 @@ var SheetsRepo = (function () {
     try {
       return fn();
     } finally {
+      // Commit buffered writes before anyone else can read, or they would see stale rows.
+      SpreadsheetApp.flush();
       lock.releaseLock();
     }
   }
@@ -155,11 +157,19 @@ var SheetsRepo = (function () {
     return new Date().toISOString();
   }
 
+  /** Cells typed or edited by hand can still arrive as Date objects. */
+  function normalizeCell(header, val) {
+    if (val === undefined || val === null) return '';
+    if (Object.prototype.toString.call(val) !== '[object Date]') return val;
+    return /dateIst$/i.test(header)
+      ? Utilities.formatDate(val, getSpreadsheet().getSpreadsheetTimeZone(), 'yyyy-MM-dd')
+      : val.toISOString();
+  }
+
   function rowToObject(headers, values) {
     var obj = {};
     for (var i = 0; i < headers.length; i++) {
-      var val = values[i];
-      obj[headers[i]] = val === undefined ? '' : val;
+      obj[headers[i]] = normalizeCell(headers[i], values[i]);
     }
     return obj;
   }
@@ -232,6 +242,33 @@ var SheetsRepo = (function () {
     return updated;
   }
 
+  /** Deletes matching rows from the bottom up, so earlier row numbers stay valid. */
+  function deleteWhere(tableName, predicate) {
+    var ref = getSheetAndSchema(tableName);
+    if (ref.schema.appendOnly) {
+      throw new Error('Table is append-only: ' + tableName);
+    }
+    var rows = listAll(tableName);
+    var deleted = 0;
+    for (var i = rows.length - 1; i >= 0; i--) {
+      if (predicate(rows[i])) {
+        ref.sheet.deleteRow(i + 2);
+        deleted += 1;
+      }
+    }
+    return deleted;
+  }
+
+  /** Every row of a table keyed by primary key. */
+  function indexByPk(tableName) {
+    var pk = SCHEMAS[tableName].pk;
+    var out = {};
+    listAll(tableName).forEach(function (row) {
+      out[String(row[pk])] = row;
+    });
+    return out;
+  }
+
   function appendAudit(actor, action, entityType, entityId, summary, diffObj) {
     return insert('audit_logs', {
       id: nextId('aud'),
@@ -246,14 +283,21 @@ var SheetsRepo = (function () {
     });
   }
 
-  function getSetting(key, fallbackValue) {
-    var found = findByPk('system_settings', key);
-    if (!found || !found.record.valueJson) return fallbackValue;
-    try {
-      return JSON.parse(found.record.valueJson);
-    } catch (_e) {
-      return fallbackValue;
-    }
+  /** All settings in one read. A stored false or 0 is a real value, not a missing one. */
+  function getSettings(defaults) {
+    var rows = indexByPk('system_settings');
+    var out = {};
+    Object.keys(defaults).forEach(function (key) {
+      out[key] = defaults[key];
+      var raw = rows[key] ? rows[key].valueJson : '';
+      if (raw === '') return;
+      try {
+        out[key] = JSON.parse(String(raw).toLowerCase() === 'false' ? 'false' : raw);
+      } catch (_e) {
+        console.error('Unreadable setting, using default: ' + key);
+      }
+    });
+    return out;
   }
 
   return {
@@ -266,6 +310,8 @@ var SheetsRepo = (function () {
     insert: insert,
     updateByPk: updateByPk,
     appendAudit: appendAudit,
-    getSetting: getSetting,
+    getSettings: getSettings,
+    deleteWhere: deleteWhere,
+    indexByPk: indexByPk,
   };
 })();

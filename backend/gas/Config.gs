@@ -11,7 +11,11 @@ var APP_CONFIG = (function () {
     SESSION_TTL_USER_HOURS: 168,
     MAX_LOCK_WAIT_MS: 10000,
     RATE_LIMIT_WINDOW_SECONDS: 60,
-    RATE_LIMIT_MAX_REQUESTS: 30,
+    RATE_LIMIT_MAX_REQUESTS: 120,
+    SELF_SIGNUPS_PER_HOUR: 20,
+    NOTIFICATION_MAX_ATTEMPTS: 5,
+    NOTIFICATION_BATCH_SIZE: 20,
+    EMAIL_QUOTA_RESERVE: 15, // kept back so sign-in codes still go out on a busy day
     DEFAULT_REGISTRATION_MODE: 'INVITE_ONLY',
     CANONICAL_TIMEZONE: 'Asia/Kolkata',
   };
@@ -38,12 +42,11 @@ var APP_CONFIG = (function () {
     getAppEnv: function () {
       return getProp('APP_ENV', false) || 'production';
     },
-    getBackupFolderId: function () {
-      return getProp('BACKUP_FOLDER_ID', false);
+    getAppUrl: function () {
+      return getProp('APP_URL', false);
     },
-    getAllowedOrigins: function () {
-      var raw = getProp('ALLOWED_ORIGINS', false);
-      return raw ? raw.split(',').map(function (s) { return s.trim(); }).filter(Boolean) : [];
+    getCalendarId: function () {
+      return getProp('CALENDAR_ID', false);
     },
   };
 })();

@@ -341,6 +341,99 @@ export interface PlatformSettings {
   defaultRubric: Array<{ id: string; label: string; maxScore: number }>;
 }
 
+/** Staff-only evaluation view. Contains privateNotes: NEVER return to candidates. */
+export interface EvaluationDTO {
+  id: string;
+  bookingId: string;
+  candidateName: string;
+  slotDateIst: string;
+  slotLabel: string;
+  interviewerId: string;
+  interviewerName: string;
+  criteriaScores: CriterionScore[];
+  overallScore: number;
+  outcome: EvaluationOutcome;
+  privateNotes: string;
+  candidateFeedback: string;
+  isPublished: boolean;
+  publishedAt: string | null;
+  updatedAt: string;
+}
+
+export interface ChangeRequestDTO {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  priority: ChangeRequestPriority;
+  status: ChangeRequestStatus;
+  requestedByName: string;
+  assignedTo: string | null;
+  assignedToName: string | null;
+  devNotes: string;
+  qaNotes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TechnicalDemoDTO {
+  id: string;
+  title: string;
+  presenterId: string;
+  presenterName: string;
+  startUtc: string;
+  endUtc: string;
+  meetingLink: string;
+  attendeeIds: string[];
+  attendeeNames: string[];
+  status: DemoStatus;
+  summaryNotes: string;
+  calendarSyncStatus: CalendarSyncStatus;
+}
+
+export interface NotificationDTO {
+  id: string;
+  channel: NotificationChannel;
+  recipientEmail: string;
+  template: string;
+  status: NotificationStatus;
+  attempts: number;
+  lastError: string;
+  nextRetryAt: string | null;
+  sentAt: string | null;
+  createdAt: string;
+}
+
+export interface InterviewerActivity {
+  interviewerId: string;
+  name: string;
+  assigned: number;
+  completed: number;
+  evaluated: number;
+  averageScore: number | null;
+}
+
+export interface ReportDTO {
+  fromDateIst: string;
+  toDateIst: string;
+  totalBookings: number;
+  bookingsByStatus: Record<BookingStatus, number>;
+  attendance: Record<AttendanceStatus, number>;
+  outcomes: Record<EvaluationOutcome, number>;
+  seatsOffered: number;
+  seatsBooked: number;
+  averageScore: number | null;
+  interviewers: InterviewerActivity[];
+}
+
+export type ExportKind = 'bookings' | 'evaluations' | 'interviewers';
+
+export interface ExportDTO {
+  filename: string;
+  headers: string[];
+  rows: Array<Array<string | number>>;
+}
+
 export interface SessionDTO {
   token: string;
   expiresAt: string;

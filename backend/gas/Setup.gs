@@ -36,29 +36,7 @@ function initializeDatabase() {
   });
 
   // Bootstrap default system_settings safely (insert only if absent).
-  var defaultSettings = {
-    bookingsOpen: true,
-    registrationMode: APP_CONFIG.DEFAULTS.DEFAULT_REGISTRATION_MODE,
-    defaultDurationMin: 60,
-    bufferMinutes: 15,
-    windowStartHourIst: 9,
-    windowEndHourIst: 20,
-    cancelCutoffHours: 12,
-    bookingDeadlineHours: 24,
-    maxActiveBookingsPerCandidate: 1,
-    defaultCapacityPerSlot: 2,
-    defaultBreaks: [
-      { id: 'brk_morning', label: 'Morning Tea Break', startMinuteIst: 660, endMinuteIst: 675 },
-      { id: 'brk_lunch', label: 'Lunch Break', startMinuteIst: 780, endMinuteIst: 840 },
-      { id: 'brk_evening', label: 'Evening Break', startMinuteIst: 1020, endMinuteIst: 1035 },
-    ],
-    defaultRubric: [
-      { id: 'problem_solving', label: 'Problem Solving & Approach', maxScore: 5 },
-      { id: 'fundamentals', label: 'Core Fundamentals', maxScore: 5 },
-      { id: 'communication', label: 'Communication & Clarity', maxScore: 5 },
-      { id: 'ownership', label: 'Mindset & Ownership', maxScore: 5 },
-    ],
-  };
+  var defaultSettings = BookingService.defaultSettings();
 
   Object.keys(defaultSettings).forEach(function (key) {
     if (!SheetsRepo.findByPk('system_settings', key)) {
@@ -100,5 +78,36 @@ function initializeDatabase() {
     });
   }
 
+  installTriggers();
   return { ok: true, tables: tableNames.length };
+}
+
+/** Schedules the notification queue and the daily cleanup. Safe to run more than once. */
+function installTriggers() {
+  var wanted = ['processNotificationQueue', 'dailyMaintenance'];
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (wanted.indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('processNotificationQueue').timeBased().everyMinutes(5).create();
+  ScriptApp.newTrigger('dailyMaintenance').timeBased().everyDays(1).atHour(3).create();
+}
+
+/** Trigger entry point: delivers queued email and calendar events. */
+function processNotificationQueue() {
+  return NotificationService.processQueue();
+}
+
+/** Trigger entry point: removes sign-in codes and sessions that can no longer be used. */
+function dailyMaintenance() {
+  var now = Date.now();
+  return SheetsRepo.withScriptLock(function () {
+    return {
+      challenges: SheetsRepo.deleteWhere('auth_challenges', function (c) {
+        return new Date(c.expiresAt).getTime() < now;
+      }),
+      sessions: SheetsRepo.deleteWhere('sessions', function (s) {
+        return Boolean(s.revokedAt) || new Date(s.expiresAt).getTime() < now;
+      }),
+    };
+  });
 }

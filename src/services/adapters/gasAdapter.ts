@@ -2,12 +2,18 @@ import { createRequestId } from '@/lib/validators';
 import type {
   AuditEventDTO,
   BookingDTO,
+  ChangeRequestDTO,
+  EvaluationDTO,
+  ExportDTO,
   HealthDTO,
+  NotificationDTO,
   PlatformSettings,
   PublishedEvaluationDTO,
+  ReportDTO,
   SessionDTO,
   SlotDTO,
   SlotSwitchRequestDTO,
+  TechnicalDemoDTO,
   UserDTO,
   WaitlistDTO,
 } from '@/types/domain';
@@ -17,17 +23,26 @@ import type {
   AssignInterviewerPayload,
   CancelBookingPayload,
   CreateBookingPayload,
+  CreateChangeRequestPayload,
+  CreateDemoPayload,
   CreateSwitchRequestPayload,
+  ExportReportPayload,
   GenerateSaturdaySlotsPayload,
   InviteUserPayload,
   JoinWaitlistPayload,
   ListUsersFilters,
   ManualBookingPayload,
+  MarkAttendancePayload,
+  PublishEvaluationPayload,
+  ReportRangePayload,
   RequestOtpPayload,
   RequestOtpResponse,
   RescheduleBookingPayload,
   ReviewSwitchRequestPayload,
+  SaveEvaluationPayload,
   TransferOwnershipPayload,
+  UpdateChangeRequestPayload,
+  UpdateDemoPayload,
   UpdateSelfProfilePayload,
   UpdateSlotPayload,
   UpdateUserRolePayload,
@@ -296,5 +311,69 @@ export class GasApiAdapter implements ApiAdapter {
     payload: ReviewSwitchRequestPayload,
   ): Promise<ApiResult<SlotSwitchRequestDTO>> {
     return this.post<SlotSwitchRequestDTO>('switchRequests.review', { ...payload }, token);
+  }
+
+  listAssignedBookings(token: string): Promise<ApiResult<BookingDTO[]>> {
+    return this.post<BookingDTO[]>('bookings.listAssigned', {}, token);
+  }
+
+  markAttendance(token: string, payload: MarkAttendancePayload): Promise<ApiResult<BookingDTO>> {
+    return this.post<BookingDTO>('bookings.markAttendance', { ...payload }, token);
+  }
+
+  listEvaluations(token: string): Promise<ApiResult<EvaluationDTO[]>> {
+    return this.post<EvaluationDTO[]>('evaluations.list', {}, token);
+  }
+
+  saveEvaluation(token: string, payload: SaveEvaluationPayload): Promise<ApiResult<EvaluationDTO>> {
+    return this.post<EvaluationDTO>('evaluations.save', { ...payload }, token);
+  }
+
+  publishEvaluation(token: string, payload: PublishEvaluationPayload): Promise<ApiResult<EvaluationDTO>> {
+    return this.post<EvaluationDTO>('evaluations.publish', { ...payload }, token);
+  }
+
+  listChangeRequests(token: string): Promise<ApiResult<ChangeRequestDTO[]>> {
+    return this.post<ChangeRequestDTO[]>('changeRequests.list', {}, token);
+  }
+
+  createChangeRequest(token: string, payload: CreateChangeRequestPayload): Promise<ApiResult<ChangeRequestDTO>> {
+    return this.post<ChangeRequestDTO>('changeRequests.create', { ...payload }, token);
+  }
+
+  updateChangeRequest(token: string, payload: UpdateChangeRequestPayload): Promise<ApiResult<ChangeRequestDTO>> {
+    return this.post<ChangeRequestDTO>('changeRequests.update', { ...payload }, token);
+  }
+
+  listDemos(token: string): Promise<ApiResult<TechnicalDemoDTO[]>> {
+    return this.post<TechnicalDemoDTO[]>('demos.list', {}, token);
+  }
+
+  createDemo(token: string, payload: CreateDemoPayload): Promise<ApiResult<TechnicalDemoDTO>> {
+    return this.post<TechnicalDemoDTO>('demos.create', { ...payload }, token);
+  }
+
+  updateDemo(token: string, payload: UpdateDemoPayload): Promise<ApiResult<TechnicalDemoDTO>> {
+    return this.post<TechnicalDemoDTO>('demos.update', { ...payload }, token);
+  }
+
+  listNotifications(token: string): Promise<ApiResult<NotificationDTO[]>> {
+    return this.post<NotificationDTO[]>('notifications.list', {}, token);
+  }
+
+  retryNotification(token: string, notificationId: string): Promise<ApiResult<NotificationDTO>> {
+    return this.post<NotificationDTO>('notifications.retry', { notificationId }, token);
+  }
+
+  processNotifications(token: string): Promise<ApiResult<{ sent: number; failed: number }>> {
+    return this.post<{ sent: number; failed: number }>('notifications.process', {}, token);
+  }
+
+  getReport(token: string, payload: ReportRangePayload): Promise<ApiResult<ReportDTO>> {
+    return this.post<ReportDTO>('reports.get', { ...payload }, token);
+  }
+
+  exportReport(token: string, payload: ExportReportPayload): Promise<ApiResult<ExportDTO>> {
+    return this.post<ExportDTO>('reports.export', { ...payload }, token);
   }
 }

@@ -35,7 +35,11 @@ function doPost(e) {
     var result = routeAction(action, token, payload, requestId);
     return jsonOutput(result);
   } catch (err) {
-    var code = err && err.code ? String(err.code) : 'INTERNAL_ERROR';
+    if (err && err.safe) {
+      return jsonOutput(Security.errResponse(requestId, err.code, err.message));
+    }
+    var known = ['BUSY_RETRY', 'CONFLICT', 'NOT_FOUND'];
+    var code = err && known.indexOf(err.code) >= 0 ? err.code : 'INTERNAL_ERROR';
     var safeMsg =
       code === 'BUSY_RETRY'
         ? 'The server is busy processing another request. Please retry shortly.'
@@ -82,6 +86,56 @@ function findUserByEmail(email) {
   return null;
 }
 
+/** Built per request because Apps Script does not guarantee file load order. */
+function serviceRoutes() {
+  return {
+    'settings.get': function () { return BookingService.loadSettings(); },
+    'settings.update': BookingService.updateSettings,
+    'slots.list': BookingService.listSlots,
+    'slots.generateSaturday': BookingService.generateSaturdaySlots,
+    'slots.update': BookingService.updateSlot,
+    'bookings.create': BookingService.createBooking,
+    'bookings.cancel': BookingService.cancelBooking,
+    'bookings.reschedule': BookingService.rescheduleBooking,
+    'bookings.listMine': BookingService.listMyBookings,
+    'bookings.listAll': BookingService.listAllBookings,
+    'results.listMine': BookingService.listMyPublishedResults,
+    'waitlist.listMine': BookingService.listMyWaitlists,
+    'waitlist.join': BookingService.joinWaitlist,
+    'waitlist.leave': BookingService.leaveWaitlist,
+    'switchRequests.listMine': BookingService.listMySwitchRequests,
+    'switchRequests.create': BookingService.createSwitchRequest,
+    'switchRequests.cancel': BookingService.cancelSwitchRequest,
+
+    'admin.manualBooking': AdminService.createManualBooking,
+    'bookings.assignInterviewer': AdminService.assignInterviewer,
+    'waitlist.listAll': AdminService.listAllWaitlists,
+    'waitlist.updateStatus': AdminService.updateWaitlistStatus,
+    'switchRequests.listAll': AdminService.listAllSwitchRequests,
+    'switchRequests.review': AdminService.reviewSwitchRequest,
+
+    'bookings.listAssigned': EvaluationService.listAssignedBookings,
+    'bookings.markAttendance': EvaluationService.markAttendance,
+    'evaluations.list': EvaluationService.listEvaluations,
+    'evaluations.save': EvaluationService.saveEvaluation,
+    'evaluations.publish': EvaluationService.publishEvaluation,
+
+    'changeRequests.list': OpsService.listChangeRequests,
+    'changeRequests.create': OpsService.createChangeRequest,
+    'changeRequests.update': OpsService.updateChangeRequest,
+    'demos.list': OpsService.listDemos,
+    'demos.create': OpsService.createDemo,
+    'demos.update': OpsService.updateDemo,
+
+    'notifications.list': NotificationService.listNotifications,
+    'notifications.retry': NotificationService.retryNotification,
+    'notifications.process': NotificationService.processNow,
+
+    'reports.get': ReportService.getReport,
+    'reports.export': ReportService.exportReport,
+  };
+}
+
 function routeAction(action, token, payload, requestId) {
   if (action === 'system.health') {
     return Security.okResponse(requestId, {
@@ -109,8 +163,15 @@ function routeAction(action, token, payload, requestId) {
     });
 
     var existing = findUserByEmail(email);
-    if (!existing || existing.status === 'SUSPENDED') {
+    if (existing && existing.status === 'SUSPENDED') {
       return genericOk;
+    }
+    if (!existing) {
+      // Open sign-up lets strangers trigger email, so the whole platform shares one hourly cap.
+      var open = BookingService.loadSettings().registrationMode === 'OPEN_SELF_SIGNUP';
+      if (!open || !Security.checkRateLimit('self_signup', APP_CONFIG.DEFAULTS.SELF_SIGNUPS_PER_HOUR, 3600)) {
+        return genericOk;
+      }
     }
 
     var otpCode = Security.generateSixDigitOtp();
@@ -172,6 +233,22 @@ function routeAction(action, token, payload, requestId) {
       }
 
       var user = findUserByEmail(vEmail);
+      if (!user && BookingService.loadSettings().registrationMode === 'OPEN_SELF_SIGNUP') {
+        var signupTs = SheetsRepo.nowIso();
+        user = SheetsRepo.insert('users', {
+          id: SheetsRepo.nextId('usr'),
+          email: vEmail,
+          fullName: Security.sanitizeText(vEmail.split('@')[0], 100),
+          role: 'CANDIDATE',
+          emailVerified: true,
+          status: 'ACTIVE',
+          timezone: APP_CONFIG.DEFAULTS.CANONICAL_TIMEZONE,
+          lastLoginAt: '',
+          createdAt: signupTs,
+          updatedAt: signupTs,
+          version: 1,
+        });
+      }
       if (!user || user.status === 'SUSPENDED') {
         return Security.errResponse(requestId, 'FORBIDDEN', 'Account is not active.');
       }
@@ -212,6 +289,9 @@ function routeAction(action, token, payload, requestId) {
   }
 
   // --- Authenticated Routes ---
+  if (token && !Security.checkRateLimit('token_' + token, APP_CONFIG.DEFAULTS.RATE_LIMIT_MAX_REQUESTS, APP_CONFIG.DEFAULTS.RATE_LIMIT_WINDOW_SECONDS)) {
+    return Security.errResponse(requestId, 'RATE_LIMITED', 'Too many requests. Please wait a minute.');
+  }
   var actor = resolveSessionActor(token);
   if (!actor) {
     return Security.errResponse(requestId, 'UNAUTHORIZED', 'Session expired or invalid. Please sign in.');
@@ -305,6 +385,9 @@ function routeAction(action, token, payload, requestId) {
         email: invEmail,
         role: invRole,
       });
+      NotificationService.enqueue([
+        { channel: 'EMAIL', template: 'user.invited', entityId: created.id, email: invEmail },
+      ]);
       return Security.okResponse(requestId, Security.toUserDTO(created));
     });
   }
@@ -395,66 +478,26 @@ function routeAction(action, token, payload, requestId) {
     var auditCheck = Rbac.requirePermission(actor, 'audit.view');
     if (!auditCheck.allowed) return Security.errResponse(requestId, auditCheck.code, auditCheck.message);
 
-    var events = SheetsRepo.listAll('audit_logs').slice(-50).reverse();
+    var events = SheetsRepo.listAll('audit_logs').slice(-200).reverse().map(function (e) {
+      return {
+        id: String(e.id),
+        timestampUtc: String(e.timestampUtc),
+        actorId: String(e.actorId),
+        actorRole: String(e.actorRole),
+        action: String(e.action),
+        entityType: String(e.entityType),
+        entityId: String(e.entityId),
+        summary: String(e.summary),
+      };
+    });
     return Security.okResponse(requestId, events);
   }
 
-  // --- Phase 4: Scheduling & Booking Routes ---
-  if (action === 'settings.get') {
-    return Security.okResponse(requestId, BookingService.loadSettings());
-  }
-  if (action === 'settings.update') {
-    return BookingService.updateSettings(actor, payload, requestId);
-  }
-  if (action === 'slots.list') {
-    var dateFilter = payload.dateIst ? Security.sanitizeText(payload.dateIst, 10) : null;
-    var slots = SheetsRepo.listAll('interview_slots')
-      .filter(function (s) { return !dateFilter || String(s.dateIst) === dateFilter; })
-      .sort(function (a, b) { return String(a.startUtc).localeCompare(String(b.startUtc)); })
-      .map(BookingService.toSlotDTO);
-    return Security.okResponse(requestId, slots);
-  }
-  if (action === 'slots.generateSaturday') {
-    return BookingService.generateSaturdaySlots(actor, payload, requestId);
-  }
-  if (action === 'slots.update') {
-    return BookingService.updateSlot(actor, payload, requestId);
-  }
-  if (action === 'bookings.create') {
-    return BookingService.createBooking(actor, payload, requestId);
-  }
-  if (action === 'bookings.cancel') {
-    return BookingService.cancelBooking(actor, payload, requestId);
-  }
-  if (action === 'bookings.reschedule') {
-    return BookingService.rescheduleBooking(actor, payload, requestId);
-  }
-  if (action === 'results.listMine') {
-    return BookingService.listMyPublishedResults(actor, requestId);
-  }
-  if (action === 'waitlist.join') {
-    return BookingService.joinWaitlist(actor, payload, requestId);
-  }
-  if (action === 'bookings.listMine') {
-    var slotMap = {};
-    SheetsRepo.listAll('interview_slots').forEach(function (s) { slotMap[s.id] = s; });
-    var mine = SheetsRepo.listAll('bookings')
-      .filter(function (b) { return String(b.candidateId) === String(actor.id); })
-      .map(function (b) { return BookingService.toBookingDTO(b, slotMap[b.slotId], actor, false); });
-    return Security.okResponse(requestId, mine);
-  }
-  if (action === 'bookings.listAll') {
-    var listBkgCheck = Rbac.requirePermission(actor, 'bookings.manage_all');
-    if (!listBkgCheck.allowed) return Security.errResponse(requestId, listBkgCheck.code, listBkgCheck.message);
-    var bDate = payload.dateIst ? Security.sanitizeText(payload.dateIst, 10) : null;
-    var sMap = {};
-    SheetsRepo.listAll('interview_slots').forEach(function (s) { sMap[s.id] = s; });
-    var uMap = {};
-    SheetsRepo.listAll('users').forEach(function (u) { uMap[u.id] = u; });
-    var allB = SheetsRepo.listAll('bookings')
-      .filter(function (b) { return !bDate || (sMap[b.slotId] && String(sMap[b.slotId].dateIst) === bDate); })
-      .map(function (b) { return BookingService.toBookingDTO(b, sMap[b.slotId], uMap[b.candidateId], true); });
-    return Security.okResponse(requestId, allB);
+  // --- Service Routes: each handler authorizes, throws Security.fail on refusal, and returns data ---
+  var routes = serviceRoutes();
+  // Own properties only, so "constructor" and friends are not callable actions.
+  if (Object.prototype.hasOwnProperty.call(routes, action)) {
+    return Security.okResponse(requestId, routes[action](actor, payload));
   }
 
   return Security.errResponse(requestId, 'VALIDATION_ERROR', 'Unknown API action.');

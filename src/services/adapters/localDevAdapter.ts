@@ -1,1703 +1,835 @@
-import { createRequestId, isValidEmail, isValidOtp, normalizeEmail } from '@/lib/validators';
-import { CANONICAL_TIMEZONE, detectUserTimezone } from '@/lib/timezone';
 import { hasPermission, isAdminRole } from '@/lib/rbac';
-import {
-  generateSaturdayTemplateSlots,
-  getUpcomingSaturdaysIst,
-  isSaturdayIst,
-} from '@/lib/scheduling';
-import { DEFAULT_PLATFORM_SETTINGS } from '@/services/schema';
-import type {
-  AuditEventDTO,
-  BookingDTO,
-  EvaluationRecord,
-  HealthDTO,
-  InterviewSlotRecord,
-  PlatformSettings,
-  PublishedEvaluationDTO,
-  Role,
-  SessionDTO,
-  SlotDTO,
-  SlotSwitchRequestRecord,
-  SlotSwitchRequestDTO,
-  UserDTO,
-  UserStatus,
-  WaitlistDTO,
-  WaitlistRecord,
-} from '@/types/domain';
+import { isValidDateIst } from '@/lib/scheduling';
+import { createRequestId, isSafeHttpUrl } from '@/lib/validators';
+import { CHANGE_REQUEST_TRANSITIONS, OUTCOME_LABELS, overallScore } from '@/lib/evaluations';
+import { LocalCoreAdapter, sanitizeName, type LocalBookingRecord } from './localCoreAdapter';
 import type {
   ApiAdapter,
+  ApiErrorCode,
   ApiResult,
-  CancelBookingPayload,
-  CreateBookingPayload,
-  CreateSwitchRequestPayload,
-  GenerateSaturdaySlotsPayload,
-  InviteUserPayload,
-  JoinWaitlistPayload,
-  ListUsersFilters,
-  RequestOtpPayload,
-  RequestOtpResponse,
-  RescheduleBookingPayload,
-  TransferOwnershipPayload,
-  UpdateSelfProfilePayload,
-  UpdateSlotPayload,
-  UpdateUserRolePayload,
-  UpdateUserStatusPayload,
-  VerifyOtpPayload,
+  AssignInterviewerPayload,
+  CreateChangeRequestPayload,
+  CreateDemoPayload,
+  ExportReportPayload,
+  ManualBookingPayload,
+  MarkAttendancePayload,
+  PublishEvaluationPayload,
+  ReportRangePayload,
+  ReviewSwitchRequestPayload,
+  SaveEvaluationPayload,
+  UpdateChangeRequestPayload,
+  UpdateDemoPayload,
+  UpdateWaitlistStatusPayload,
 } from '@/services/contract';
+import type {
+  BookingDTO,
+  ChangeRequestDTO,
+  ChangeRequestRecord,
+  CriterionScore,
+  EvaluationDTO,
+  EvaluationRecord,
+  ExportDTO,
+  InterviewSlotRecord,
+  NotificationDTO,
+  NotificationRecord,
+  Permission,
+  ReportDTO,
+  SlotSwitchRequestDTO,
+  TechnicalDemoDTO,
+  TechnicalDemoRecord,
+  UserDTO,
+  WaitlistDTO,
+} from '@/types/domain';
 
-interface StoredChallenge {
-  email: string;
-  code: string;
-  expiresAt: number;
-  attempts: number;
-}
+export { DEMO_ACCOUNTS } from './localCoreAdapter';
 
-interface StoredSession {
-  token: string;
-  userId: string;
-  expiresAt: number;
-}
+const OFFER_TTL_MS = 24 * 3600 * 1000;
+const EARLY_START_MS = 15 * 60 * 1000;
+const PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
+const ATTENDANCE = ['PRESENT', 'LATE', 'NO_SHOW', 'EXCUSED'];
 
-const OTP_TTL_MS = 10 * 60 * 1000;
-const SESSION_TTL_ADMIN_MS = 24 * 60 * 60 * 1000;
-const SESSION_TTL_USER_MS = 7 * 24 * 60 * 60 * 1000;
-const MAX_OTP_ATTEMPTS = 5;
-const VALID_ROLES: readonly Role[] = ['FOUNDER', 'CO_FOUNDER', 'INTERVIEWER', 'CANDIDATE'];
+class ApiFailure extends Error {
+  readonly code: ApiErrorCode;
 
-const SEED_USERS: UserDTO[] = [
-  {
-    id: 'usr_founder_01',
-    email: 'founder@example.com',
-    fullName: 'Aarav Mehta',
-    role: 'FOUNDER',
-    emailVerified: true,
-    status: 'ACTIVE',
-    timezone: 'Asia/Kolkata',
-    lastLoginAt: null,
-  },
-  {
-    id: 'usr_cofounder_01',
-    email: 'cofounder@example.com',
-    fullName: 'Priya Nair',
-    role: 'CO_FOUNDER',
-    emailVerified: true,
-    status: 'ACTIVE',
-    timezone: 'Asia/Kolkata',
-    lastLoginAt: null,
-  },
-  {
-    id: 'usr_interviewer_01',
-    email: 'interviewer@example.com',
-    fullName: 'Rohan Kulkarni',
-    role: 'INTERVIEWER',
-    emailVerified: true,
-    status: 'ACTIVE',
-    timezone: 'Asia/Kolkata',
-    lastLoginAt: null,
-  },
-  {
-    id: 'usr_candidate_01',
-    email: 'candidate@example.com',
-    fullName: 'Ananya Verma',
-    role: 'CANDIDATE',
-    emailVerified: true,
-    status: 'ACTIVE',
-    timezone: 'America/New_York',
-    lastLoginAt: null,
-  },
-  {
-    id: 'usr_candidate_02',
-    email: 'dev.patel@example.com',
-    fullName: 'Dev Patel',
-    role: 'CANDIDATE',
-    emailVerified: false,
-    status: 'INVITED',
-    timezone: 'Europe/London',
-    lastLoginAt: null,
-  },
-];
-
-function generateSixDigitCode(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-    const buf = new Uint32Array(1);
-    crypto.getRandomValues(buf);
-    return String((buf[0] ?? 0) % 1_000_000).padStart(6, '0');
+  constructor(code: ApiErrorCode, message: string) {
+    super(message);
+    this.code = code;
   }
-  return String(Math.floor(Math.random() * 1_000_000)).padStart(6, '0');
 }
 
-function generateSessionToken(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-    const bytes = new Uint8Array(24);
-    crypto.getRandomValues(bytes);
-    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  }
-  return `tok_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+function fail(code: ApiErrorCode, message: string): never {
+  throw new ApiFailure(code, message);
 }
 
-function sanitizeName(raw: string): string {
-  return String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 100);
-}
+/** Multi-line text: trimmed and capped, line breaks kept. */
+const longText = (raw: unknown, max = 4000) => String(raw ?? '').trim().slice(0, max);
+const newId = (prefix: string) => `${prefix}_${createRequestId().slice(0, 8)}`;
+const newest = <T extends { createdAt: string }>(a: T, b: T) => b.createdAt.localeCompare(a.createdAt);
+const average = (values: number[]) =>
+  values.length ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10 : null;
 
 /**
- * In-memory Local Dev Adapter used ONLY when VITE_API_MODE=local.
- * Mirrors backend/gas/Rbac.gs and Security.gs enforcement rules for local testing.
- * Clearly flagged in the UI; does NOT send real Gmail or Calendar requests.
+ * Phases 6–10 on top of the Phase 1–5 core: admin controls, evaluations,
+ * technical operations, the notification queue and reports.
+ * Rules mirror AdminService, EvaluationService, OpsService and ReportService in backend/gas.
  */
-interface LocalBookingRecord {
-  id: string;
-  slotId: string;
-  candidateId: string;
-  status: BookingDTO['status'];
-  attendance: BookingDTO['attendance'];
-  topicNote: string;
-  cancelReason: string;
-  calendarSyncStatus: BookingDTO['calendarSyncStatus'];
-  rescheduledFromId: string | null;
-  idempotencyKey: string;
-  createdAt: string;
-  updatedAt: string;
-  version: number;
-}
+export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
+  private changeRequests = new Map<string, ChangeRequestRecord>();
+  private demos = new Map<string, TechnicalDemoRecord>();
 
-export class LocalDevAdapter implements ApiAdapter {
-  readonly mode = 'local' as const;
-  private users = new Map<string, UserDTO>(SEED_USERS.map((u) => [u.id, { ...u }]));
-  private challenges = new Map<string, StoredChallenge>();
-  private sessions = new Map<string, StoredSession>();
-  private lastOtpRequest = new Map<string, number>();
-  private auditEvents: AuditEventDTO[] = [];
-  private settings: PlatformSettings = {
-    ...DEFAULT_PLATFORM_SETTINGS,
-    defaultBreaks: DEFAULT_PLATFORM_SETTINGS.defaultBreaks.map((b) => ({ ...b })),
-    defaultRubric: DEFAULT_PLATFORM_SETTINGS.defaultRubric.map((r) => ({ ...r })),
-  };
-  private slots = new Map<string, InterviewSlotRecord>();
-  private bookings = new Map<string, LocalBookingRecord>();
-  private evaluations = new Map<string, EvaluationRecord>();
-  private waitlists = new Map<string, WaitlistRecord>();
-  private switchRequests = new Map<string, SlotSwitchRequestRecord>();
-
-  constructor() {
-    // Seed the next upcoming Saturday (at least 48h out so booking deadlines are open in dev!)
-    const nextSats = getUpcomingSaturdaysIst(2);
-    const defaultSat = nextSats[1] ?? nextSats[0];
-    if (defaultSat) {
-      this.seedSaturdaySlotsInternal(defaultSat);
+  private async guarded<T>(
+    token: string,
+    permission: Permission,
+    fn: (actor: UserDTO) => T,
+  ): Promise<ApiResult<T>> {
+    const requestId = createRequestId();
+    try {
+      const actor = this.resolveActor(token);
+      if (!actor) return fail('UNAUTHORIZED', 'Authentication required.');
+      if (!hasPermission(actor.role, permission)) {
+        fail('FORBIDDEN', 'You do not have permission for this action.');
+      }
+      return { ok: true, requestId, data: fn(actor) };
+    } catch (err) {
+      if (err instanceof ApiFailure) {
+        return { ok: false, requestId, error: { code: err.code, message: err.message } };
+      }
+      throw err;
     }
-    this.seedCandidateHistorySample();
   }
 
-  private seedCandidateHistorySample(): void {
-    const pastSlotId = 'slt_past_sample_01';
-    const ts = '2026-12-12T04:30:00.000Z';
-    this.slots.set(pastSlotId, {
-      id: pastSlotId,
-      dateIst: '2026-12-12',
-      startUtc: ts,
-      endUtc: '2026-12-12T05:30:00.000Z',
-      durationMin: 60,
-      bufferMin: 15,
-      capacity: 2,
-      bookedCount: 1,
-      assignedInterviewerIds: ['usr_interviewer_01'],
-      slotType: 'INTERVIEW',
-      label: 'Slot 1 (Prior Round)',
-      status: 'COMPLETED' as unknown as InterviewSlotRecord['status'],
-      bookingDeadlineUtc: '2026-12-11T04:30:00.000Z',
-      createdAt: ts,
-      updatedAt: ts,
-      version: 1,
-    });
+  private nameOf(userId: string | null): string {
+    return (userId && this.users.get(userId)?.fullName) || 'Unknown user';
+  }
 
-    const pastBookingId = 'bkg_past_sample_01';
-    this.bookings.set(pastBookingId, {
-      id: pastBookingId,
-      slotId: pastSlotId,
-      candidateId: 'usr_candidate_01',
-      status: 'COMPLETED',
-      attendance: 'PRESENT',
-      topicNote: 'DSA & Frontend Fundamentals',
-      cancelReason: '',
-      calendarSyncStatus: 'SYNCED',
-      rescheduledFromId: null,
-      idempotencyKey: 'seed_past_01',
-      createdAt: ts,
-      updatedAt: ts,
-      version: 1,
-    });
+  private bookingWithSlot(bookingId: string): { booking: LocalBookingRecord; slot: InterviewSlotRecord } {
+    const booking = this.bookings.get(bookingId);
+    const slot = booking && this.slots.get(booking.slotId);
+    if (!booking || !slot) return fail('NOT_FOUND', 'Booking not found.');
+    return { booking, slot };
+  }
 
-    // Seed ONE published evaluation (candidate-visible, privateNotes stripped!)
-    this.evaluations.set('evl_pub_sample_01', {
-      id: 'evl_pub_sample_01',
-      bookingId: pastBookingId,
-      interviewerId: 'usr_interviewer_01',
-      criteriaScores: [
-        { criterionId: 'problem_solving', label: 'Problem Solving & Approach', score: 4, maxScore: 5 },
-        { criterionId: 'fundamentals', label: 'Core Fundamentals', score: 4, maxScore: 5 },
-        { criterionId: 'communication', label: 'Communication & Clarity', score: 5, maxScore: 5 },
-        { criterionId: 'ownership', label: 'Mindset & Ownership', score: 4, maxScore: 5 },
-      ],
-      overallScore: 4.3,
-      outcome: 'YES',
-      privateNotes: 'CONFIDENTIAL_INTERNAL_NOTE_MUST_NEVER_LEAK',
-      candidateFeedback: 'Strong structured communication and clear decomposition of edge cases. Practice dynamic programming patterns before the next round.',
-      isPublished: true,
-      publishedAt: '2026-12-13T08:00:00.000Z',
-      publishedBy: 'usr_founder_01',
-      createdAt: '2026-12-12T06:00:00.000Z',
-      updatedAt: '2026-12-13T08:00:00.000Z',
-      version: 1,
-    });
+  private bookableSlot(slotId: string): InterviewSlotRecord {
+    const slot = this.slots.get(slotId);
+    if (!slot) return fail('NOT_FOUND', 'Slot not found.');
+    if (slot.slotType === 'BREAK' || slot.status !== 'OPEN' || slot.bookedCount >= slot.capacity) {
+      fail('SLOT_FULL', 'This slot is unavailable for booking.');
+    }
+    if (Date.parse(slot.startUtc) <= Date.now()) fail('CUTOFF_PASSED', 'This slot has already started.');
+    return slot;
+  }
 
-    // Seed ONE unpublished draft evaluation (MUST NEVER appear in candidate results!)
-    this.evaluations.set('evl_draft_sample_01', {
-      id: 'evl_draft_sample_01',
-      bookingId: pastBookingId,
-      interviewerId: 'usr_interviewer_01',
-      criteriaScores: [
-        { criterionId: 'problem_solving', label: 'Problem Solving & Approach', score: 2, maxScore: 5 },
-      ],
-      overallScore: 2,
-      outcome: 'NEEDS_FOLLOWUP',
-      privateNotes: 'UNPUBLISHED_DRAFT_SECRET_DO_NOT_EXPOSE',
-      candidateFeedback: 'Draft feedback not yet reviewed by admin.',
-      isPublished: false,
-      publishedAt: null,
-      publishedBy: null,
-      createdAt: '2026-12-12T06:30:00.000Z',
-      updatedAt: '2026-12-12T06:30:00.000Z',
-      version: 1,
+  private activeStaff(userId: string, message: string): UserDTO {
+    const user = this.users.get(userId);
+    if (!user || user.status !== 'ACTIVE' || user.role === 'CANDIDATE') {
+      return fail('VALIDATION_ERROR', message);
+    }
+    return user;
+  }
+
+  // --- Phase 6: Admin controls ---
+  createManualBooking(token: string, payload: ManualBookingPayload): Promise<ApiResult<BookingDTO>> {
+    return this.guarded(token, 'bookings.manage_all', (actor) => {
+      const candidate = this.users.get(payload.candidateId);
+      if (!candidate || candidate.role !== 'CANDIDATE' || candidate.status === 'SUSPENDED') {
+        return fail('VALIDATION_ERROR', 'Choose a candidate account that is not suspended.');
+      }
+      const slot = this.bookableSlot(payload.slotId);
+      if (this.activeBookingCount(candidate.id) >= this.settings.maxActiveBookingsPerCandidate) {
+        fail('DUPLICATE_BOOKING', 'This candidate already has an active booking.');
+      }
+      const booking = this.insertConfirmedBooking(candidate.id, slot, {
+        topicNote: sanitizeName(payload.topicNote ?? ''),
+        idempotencyKey: `manual_${createRequestId()}`,
+      });
+      this.notifyBooking(booking, 'booking.confirmed');
+      this.recordAudit(
+        actor,
+        'bookings.manualCreate',
+        'bookings',
+        booking.id,
+        `Booked ${candidate.email} into ${slot.dateIst} ${slot.label}`,
+      );
+      return this.toBookingDTO(booking, true);
     });
   }
 
-  private toWaitlistDTO(w: WaitlistRecord, includeCandidateName: boolean): WaitlistDTO {
-    const slot = w.preferredSlotId ? this.slots.get(w.preferredSlotId) : undefined;
-    const user = this.users.get(w.candidateId);
+  assignInterviewer(token: string, payload: AssignInterviewerPayload): Promise<ApiResult<BookingDTO>> {
+    return this.guarded(token, 'bookings.manage_all', (actor) => {
+      const { booking, slot } = this.bookingWithSlot(payload.bookingId);
+      if (booking.status !== 'CONFIRMED') fail('CONFLICT', 'Only confirmed bookings can be assigned.');
+      const interviewerId = payload.interviewerId || null;
+      if (interviewerId === booking.interviewerId) return this.toBookingDTO(booking, true);
+      const interviewer = interviewerId
+        ? this.activeStaff(interviewerId, 'Choose an active interviewer.')
+        : null;
+      if (interviewer) {
+        for (const other of this.bookings.values()) {
+          if (other.id === booking.id || other.interviewerId !== interviewer.id) continue;
+          if (other.status !== 'CONFIRMED') continue;
+          const s = this.slots.get(other.slotId);
+          if (s && s.startUtc < slot.endUtc && s.endUtc > slot.startUtc) {
+            fail('CONFLICT', `${interviewer.fullName} already has an interview at this time.`);
+          }
+        }
+      }
+      const updated: LocalBookingRecord = {
+        ...booking,
+        interviewerId,
+        updatedAt: new Date().toISOString(),
+        version: booking.version + 1,
+      };
+      this.bookings.set(updated.id, updated);
+      const key = `${updated.id}|v${updated.version}`;
+      if (interviewer) this.enqueue('EMAIL', 'interviewer.assigned', key, interviewer.email);
+      const candidate = this.users.get(updated.candidateId);
+      if (candidate) this.enqueue('CALENDAR', 'calendar.upsert', key, candidate.email);
+      this.recordAudit(
+        actor,
+        'bookings.assignInterviewer',
+        'bookings',
+        updated.id,
+        interviewer ? `Assigned ${interviewer.fullName}` : 'Removed the interviewer',
+      );
+      return this.toBookingDTO(updated, true);
+    });
+  }
+
+  listAllWaitlists(token: string): Promise<ApiResult<WaitlistDTO[]>> {
+    return this.guarded(token, 'waitlist.manage_all', () =>
+      Array.from(this.waitlists.values())
+        .sort((a, b) => b.targetDateIst.localeCompare(a.targetDateIst) || a.position - b.position)
+        .map((w) => this.toWaitlistDTO(w, true)),
+    );
+  }
+
+  updateWaitlistStatus(
+    token: string,
+    payload: UpdateWaitlistStatusPayload,
+  ): Promise<ApiResult<WaitlistDTO>> {
+    return this.guarded(token, 'waitlist.manage_all', (actor) => {
+      const rec = this.waitlists.get(payload.waitlistId);
+      if (!rec) return fail('NOT_FOUND', 'Waitlist entry not found.');
+      const current = this.waitlistStatus(rec);
+      const allowed: Record<string, string[]> = {
+        WAITING: ['OFFERED', 'EXPIRED', 'CANCELLED'],
+        OFFERED: ['CONVERTED', 'EXPIRED', 'CANCELLED'],
+      };
+      if (!(allowed[current] ?? []).includes(payload.status)) {
+        fail('CONFLICT', `This waitlist entry cannot go from ${current} to ${payload.status}.`);
+      }
+      if (payload.status === 'CONVERTED') {
+        const booked = Array.from(this.bookings.values()).some(
+          (b) =>
+            b.candidateId === rec.candidateId &&
+            b.status === 'CONFIRMED' &&
+            this.slots.get(b.slotId)?.dateIst === rec.targetDateIst,
+        );
+        if (!booked) {
+          fail('CONFLICT', 'Book the candidate on this date before marking the entry converted.');
+        }
+      }
+      const now = Date.now();
+      const updated = {
+        ...rec,
+        status: payload.status,
+        offerExpiresAt:
+          payload.status === 'OFFERED' ? new Date(now + OFFER_TTL_MS).toISOString() : rec.offerExpiresAt,
+        updatedAt: new Date(now).toISOString(),
+        version: rec.version + 1,
+      };
+      this.waitlists.set(updated.id, updated);
+      const candidate = this.users.get(rec.candidateId);
+      if (payload.status === 'OFFERED' && candidate) {
+        this.enqueue('EMAIL', 'waitlist.offered', rec.id, candidate.email);
+      }
+      this.recordAudit(actor, 'waitlist.updateStatus', 'waitlists', rec.id, `${current} → ${payload.status}`);
+      return this.toWaitlistDTO(updated, true);
+    });
+  }
+
+  listAllSwitchRequests(token: string): Promise<ApiResult<SlotSwitchRequestDTO[]>> {
+    return this.guarded(token, 'switch_requests.approve', () =>
+      Array.from(this.switchRequests.values())
+        .sort(newest)
+        .map((r) => this.toSwitchRequestDTO(r, true)),
+    );
+  }
+
+  reviewSwitchRequest(
+    token: string,
+    payload: ReviewSwitchRequestPayload,
+  ): Promise<ApiResult<SlotSwitchRequestDTO>> {
+    return this.guarded(token, 'switch_requests.approve', (actor) => {
+      const rec = this.switchRequests.get(payload.switchRequestId);
+      if (!rec) return fail('NOT_FOUND', 'Switch request not found.');
+      if (rec.status !== 'PENDING' && rec.status !== 'COUNTERPARTY_ACCEPTED') {
+        fail('CONFLICT', 'This switch request is already resolved.');
+      }
+      if (payload.decision !== 'APPROVE' && payload.decision !== 'REJECT') {
+        fail('VALIDATION_ERROR', 'Choose approve or reject.');
+      }
+      const reviewNote = sanitizeName(payload.reviewNote ?? '');
+      const approved = payload.decision === 'APPROVE';
+      if (!approved && reviewNote.length < 3) {
+        fail('VALIDATION_ERROR', 'Add a short note explaining the rejection.');
+      }
+      const { booking } = this.bookingWithSlot(rec.requesterBookingId);
+      if (approved && booking.status !== 'CONFIRMED') {
+        fail('CONFLICT', 'The original booking is no longer confirmed.');
+      }
+      const target = approved ? this.bookableSlot(rec.targetSlotId ?? '') : null;
+      // Resolve the request first so moving the booking does not auto-cancel it.
+      const updated = {
+        ...rec,
+        status: approved ? ('APPROVED' as const) : ('REJECTED' as const),
+        reviewedBy: actor.id,
+        reviewNote,
+        updatedAt: new Date().toISOString(),
+        version: rec.version + 1,
+      };
+      this.switchRequests.set(updated.id, updated);
+      if (target) {
+        this.moveBooking(booking, target, 'Slot switch approved', `switch_${rec.id}`);
+      } else {
+        const requester = this.users.get(rec.requesterId);
+        if (requester) this.enqueue('EMAIL', 'switch.rejected', rec.id, requester.email);
+      }
+      this.recordAudit(
+        actor,
+        'switchRequests.review',
+        'slot_switch_requests',
+        rec.id,
+        `${updated.status}${reviewNote ? `: ${reviewNote}` : ''}`,
+      );
+      return this.toSwitchRequestDTO(updated, true);
+    });
+  }
+
+  // --- Phase 7: Interviewer portal ---
+  listAssignedBookings(token: string): Promise<ApiResult<BookingDTO[]>> {
+    return this.guarded(token, 'bookings.view_assigned', (actor) =>
+      Array.from(this.bookings.values())
+        .filter(
+          (b) =>
+            b.status !== 'CANCELLED' &&
+            b.status !== 'RESCHEDULED' &&
+            (isAdminRole(actor.role) || b.interviewerId === actor.id),
+        )
+        .map((b) => this.toBookingDTO(b, true))
+        .sort((a, b) => a.slotStartUtc.localeCompare(b.slotStartUtc)),
+    );
+  }
+
+  /** The booking, if this person may run it and it has started. */
+  private conductableBooking(actor: UserDTO, bookingId: string): LocalBookingRecord {
+    const { booking, slot } = this.bookingWithSlot(bookingId);
+    if (!isAdminRole(actor.role) && booking.interviewerId !== actor.id) {
+      fail('FORBIDDEN', 'This interview is not assigned to you.');
+    }
+    if (booking.status === 'CANCELLED' || booking.status === 'RESCHEDULED') {
+      fail('CONFLICT', 'This booking is no longer active.');
+    }
+    if (Date.parse(slot.startUtc) - EARLY_START_MS > Date.now()) {
+      fail('CONFLICT', 'This interview has not started yet.');
+    }
+    return booking;
+  }
+
+  markAttendance(token: string, payload: MarkAttendancePayload): Promise<ApiResult<BookingDTO>> {
+    return this.guarded(token, 'evaluations.submit', (actor) => {
+      if (!ATTENDANCE.includes(payload.attendance)) fail('VALIDATION_ERROR', 'Choose an attendance value.');
+      const booking = this.conductableBooking(actor, payload.bookingId);
+      const attended = payload.attendance === 'PRESENT' || payload.attendance === 'LATE';
+      if (!attended && Array.from(this.evaluations.values()).some((e) => e.bookingId === booking.id)) {
+        fail('CONFLICT', 'This interview already has a scorecard, so it cannot be marked as missed.');
+      }
+      const updated: LocalBookingRecord = {
+        ...booking,
+        attendance: payload.attendance,
+        status: attended ? 'COMPLETED' : 'NO_SHOW',
+        updatedAt: new Date().toISOString(),
+        version: booking.version + 1,
+      };
+      this.bookings.set(updated.id, updated);
+      this.recordAudit(actor, 'bookings.markAttendance', 'bookings', updated.id, `Marked ${payload.attendance}`);
+      return this.toBookingDTO(updated, true);
+    });
+  }
+
+  private toEvaluationDTO(e: EvaluationRecord): EvaluationDTO {
+    const { booking, slot } = this.bookingWithSlot(e.bookingId);
     return {
-      id: w.id,
-      candidateId: w.candidateId,
-      ...(includeCandidateName && user ? { candidateName: user.fullName } : {}),
-      targetDateIst: w.targetDateIst,
-      preferredSlotId: w.preferredSlotId,
-      preferredSlotLabel: slot ? `${slot.dateIst} · ${slot.label}` : null,
-      status: w.status,
-      position: w.position,
-      offerExpiresAt: w.offerExpiresAt,
-      createdAt: w.createdAt,
+      id: e.id,
+      bookingId: e.bookingId,
+      candidateName: this.nameOf(booking.candidateId),
+      slotDateIst: slot.dateIst,
+      slotLabel: slot.label,
+      interviewerId: e.interviewerId,
+      interviewerName: this.nameOf(e.interviewerId),
+      criteriaScores: e.criteriaScores.map((c) => ({ ...c })),
+      overallScore: e.overallScore,
+      outcome: e.outcome,
+      privateNotes: e.privateNotes,
+      candidateFeedback: e.candidateFeedback,
+      isPublished: e.isPublished,
+      publishedAt: e.publishedAt,
+      updatedAt: e.updatedAt,
     };
   }
 
-  private toSwitchRequestDTO(r: SlotSwitchRequestRecord, includeRequesterName: boolean): SlotSwitchRequestDTO {
-    const reqBooking = this.bookings.get(r.requesterBookingId);
-    const curSlot = reqBooking ? this.slots.get(reqBooking.slotId) : undefined;
-    const targetSlot = r.targetSlotId ? this.slots.get(r.targetSlotId) : undefined;
-    const user = this.users.get(r.requesterId);
+  listEvaluations(token: string): Promise<ApiResult<EvaluationDTO[]>> {
+    return this.guarded(token, 'evaluations.view_private', (actor) =>
+      Array.from(this.evaluations.values())
+        .filter((e) => isAdminRole(actor.role) || e.interviewerId === actor.id)
+        .sort(newest)
+        .map((e) => this.toEvaluationDTO(e)),
+    );
+  }
+
+  saveEvaluation(token: string, payload: SaveEvaluationPayload): Promise<ApiResult<EvaluationDTO>> {
+    return this.guarded(token, 'evaluations.submit', (actor) => {
+      const booking = this.conductableBooking(actor, payload.bookingId);
+      if (booking.status === 'NO_SHOW') {
+        fail('CONFLICT', 'The candidate did not attend, so there is nothing to score.');
+      }
+      if (!Object.keys(OUTCOME_LABELS).includes(payload.outcome)) fail('VALIDATION_ERROR', 'Choose an outcome.');
+      const scores: CriterionScore[] = this.settings.defaultRubric.map((c) => {
+        const score = payload.scores.find((s) => s.criterionId === c.id)?.score;
+        if (score === undefined || !Number.isInteger(score) || score < 1 || score > c.maxScore) {
+          return fail('VALIDATION_ERROR', `Score "${c.label}" from 1 to ${c.maxScore}.`);
+        }
+        return { criterionId: c.id, label: c.label, score, maxScore: c.maxScore };
+      });
+      const existing = Array.from(this.evaluations.values()).find(
+        (e) => e.bookingId === booking.id && e.interviewerId === actor.id,
+      );
+      if (existing?.isPublished) {
+        fail('CONFLICT', 'This scorecard is published. Unpublish it before editing.');
+      }
+
+      const ts = new Date().toISOString();
+      const record: EvaluationRecord = {
+        id: existing?.id ?? newId('evl'),
+        bookingId: booking.id,
+        interviewerId: actor.id,
+        criteriaScores: scores,
+        overallScore: overallScore(scores),
+        outcome: payload.outcome,
+        privateNotes: longText(payload.privateNotes),
+        candidateFeedback: longText(payload.candidateFeedback),
+        isPublished: false,
+        publishedAt: null,
+        publishedBy: null,
+        createdAt: existing?.createdAt ?? ts,
+        updatedAt: ts,
+        version: (existing?.version ?? 0) + 1,
+      };
+      this.evaluations.set(record.id, record);
+      if (booking.status !== 'COMPLETED') {
+        this.bookings.set(booking.id, {
+          ...booking,
+          status: 'COMPLETED',
+          attendance: booking.attendance === 'PENDING' ? 'PRESENT' : booking.attendance,
+          updatedAt: ts,
+          version: booking.version + 1,
+        });
+      }
+      this.recordAudit(actor, 'evaluations.save', 'evaluations', record.id, `Saved scorecard for ${booking.id}`);
+      return this.toEvaluationDTO(record);
+    });
+  }
+
+  publishEvaluation(token: string, payload: PublishEvaluationPayload): Promise<ApiResult<EvaluationDTO>> {
+    return this.guarded(token, 'evaluations.publish', (actor) => {
+      const rec = this.evaluations.get(payload.evaluationId);
+      if (!rec) return fail('NOT_FOUND', 'Scorecard not found.');
+      const publish = payload.publish === true;
+      if (publish === rec.isPublished) return this.toEvaluationDTO(rec);
+      if (publish && rec.candidateFeedback.length < 10) {
+        fail('VALIDATION_ERROR', 'Add candidate feedback (at least 10 characters) before publishing.');
+      }
+      const ts = new Date().toISOString();
+      const updated: EvaluationRecord = {
+        ...rec,
+        isPublished: publish,
+        publishedAt: publish ? ts : null,
+        publishedBy: publish ? actor.id : null,
+        updatedAt: ts,
+        version: rec.version + 1,
+      };
+      this.evaluations.set(updated.id, updated);
+      const candidate = this.users.get(this.bookings.get(rec.bookingId)?.candidateId ?? '');
+      if (publish && candidate) this.enqueue('EMAIL', 'evaluation.published', rec.id, candidate.email);
+      this.recordAudit(
+        actor,
+        publish ? 'evaluations.publish' : 'evaluations.unpublish',
+        'evaluations',
+        rec.id,
+        publish ? 'Published results to the candidate' : 'Withdrew published results',
+      );
+      return this.toEvaluationDTO(updated);
+    });
+  }
+
+  // --- Phase 8: Technical operations ---
+  private toChangeRequestDTO(r: ChangeRequestRecord): ChangeRequestDTO {
     return {
       id: r.id,
-      requesterBookingId: r.requesterBookingId,
-      requesterId: r.requesterId,
-      ...(includeRequesterName && user ? { requesterName: user.fullName } : {}),
-      currentSlotLabel: curSlot ? `${curSlot.dateIst} · ${curSlot.label}` : r.requesterBookingId,
-      targetSlotId: r.targetSlotId,
-      targetSlotLabel: targetSlot ? `${targetSlot.dateIst} · ${targetSlot.label}` : null,
-      reason: r.reason,
+      title: r.title,
+      description: r.description,
+      category: r.category,
+      priority: r.priority,
       status: r.status,
-      reviewNote: r.reviewNote,
+      requestedByName: this.nameOf(r.requestedBy),
+      assignedTo: r.assignedTo,
+      assignedToName: r.assignedTo ? this.nameOf(r.assignedTo) : null,
+      devNotes: r.devNotes,
+      qaNotes: r.qaNotes,
       createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
     };
   }
 
-  private seedSaturdaySlotsInternal(dateIst: string): InterviewSlotRecord[] {
-    const generated = generateSaturdayTemplateSlots({
-      dateIst,
-      windowStartHourIst: this.settings.windowStartHourIst,
-      windowEndHourIst: this.settings.windowEndHourIst,
-      durationMin: this.settings.defaultDurationMin,
-      bufferMin: this.settings.bufferMinutes,
-      breaks: this.settings.defaultBreaks,
-      capacity: this.settings.defaultCapacityPerSlot,
-      bookingDeadlineHours: this.settings.bookingDeadlineHours,
-    });
-    const ts = new Date().toISOString();
-    const out: InterviewSlotRecord[] = [];
-    for (const g of generated) {
-      const rec: InterviewSlotRecord = {
-        id: `slt_${createRequestId().slice(0, 8)}`,
-        dateIst: g.dateIst,
-        startUtc: g.startUtc,
-        endUtc: g.endUtc,
-        durationMin: g.durationMin,
-        bufferMin: g.bufferMin,
-        capacity: g.capacity,
-        bookedCount: 0,
-        assignedInterviewerIds: [],
-        slotType: g.slotType,
-        label: g.label,
-        status: g.status,
-        bookingDeadlineUtc: g.bookingDeadlineUtc,
+  listChangeRequests(token: string): Promise<ApiResult<ChangeRequestDTO[]>> {
+    return this.guarded(token, 'ops.cr_manage', () =>
+      Array.from(this.changeRequests.values())
+        .sort(newest)
+        .map((r) => this.toChangeRequestDTO(r)),
+    );
+  }
+
+  createChangeRequest(
+    token: string,
+    payload: CreateChangeRequestPayload,
+  ): Promise<ApiResult<ChangeRequestDTO>> {
+    return this.guarded(token, 'ops.cr_manage', (actor) => {
+      const title = sanitizeName(payload.title);
+      const description = longText(payload.description);
+      if (title.length < 3 || description.length < 5) {
+        fail('VALIDATION_ERROR', 'Add a title and a short description.');
+      }
+      if (!PRIORITIES.includes(payload.priority)) fail('VALIDATION_ERROR', 'Choose a priority from P0 to P3.');
+      const ts = new Date().toISOString();
+      const rec: ChangeRequestRecord = {
+        id: newId('crq'),
+        title,
+        description,
+        category: sanitizeName(payload.category) || 'General',
+        priority: payload.priority,
+        status: 'PROPOSED',
+        requestedBy: actor.id,
+        assignedTo: null,
+        devNotes: '',
+        qaNotes: '',
         createdAt: ts,
         updatedAt: ts,
         version: 1,
       };
-      this.slots.set(rec.id, rec);
-      out.push(rec);
-    }
-    return out;
-  }
-
-  private toSlotDTO(slot: InterviewSlotRecord): SlotDTO {
-    return {
-      id: slot.id,
-      dateIst: slot.dateIst,
-      startUtc: slot.startUtc,
-      endUtc: slot.endUtc,
-      durationMin: slot.durationMin,
-      bufferMin: slot.bufferMin,
-      capacity: slot.capacity,
-      bookedCount: slot.bookedCount,
-      availableSeats: Math.max(0, slot.capacity - slot.bookedCount),
-      slotType: slot.slotType,
-      label: slot.label,
-      status: slot.status,
-      bookingDeadlineUtc: slot.bookingDeadlineUtc,
-    };
-  }
-
-  private toBookingDTO(booking: LocalBookingRecord, includeCandidateInfo: boolean): BookingDTO {
-    const slot = this.slots.get(booking.slotId);
-    const candidate = this.users.get(booking.candidateId);
-    return {
-      id: booking.id,
-      slotId: booking.slotId,
-      slotDateIst: slot?.dateIst ?? '',
-      slotStartUtc: slot?.startUtc ?? '',
-      slotEndUtc: slot?.endUtc ?? '',
-      slotDurationMin: slot?.durationMin ?? 60,
-      slotLabel: slot?.label ?? '',
-      candidateId: booking.candidateId,
-      ...(includeCandidateInfo && candidate
-        ? { candidateName: candidate.fullName, candidateEmail: candidate.email }
-        : {}),
-      status: booking.status,
-      attendance: booking.attendance,
-      topicNote: booking.topicNote,
-      cancelReason: booking.cancelReason,
-      calendarSyncStatus: booking.calendarSyncStatus,
-      rescheduledFromId: booking.rescheduledFromId,
-      createdAt: booking.createdAt,
-      updatedAt: booking.updatedAt,
-    };
-  }
-
-  private findUserByEmail(email: string): UserDTO | undefined {
-    const normalized = normalizeEmail(email);
-    for (const user of this.users.values()) {
-      if (user.email === normalized) return user;
-    }
-    return undefined;
-  }
-
-  private resolveActor(token: string): UserDTO | null {
-    if (!token) return null;
-    const session = this.sessions.get(token);
-    if (!session || session.expiresAt < Date.now()) {
-      if (session) this.sessions.delete(token);
-      return null;
-    }
-    const user = this.users.get(session.userId);
-    if (!user || user.status !== 'ACTIVE') return null;
-    return user;
-  }
-
-  private revokeUserSessions(userId: string): void {
-    for (const [token, sess] of this.sessions.entries()) {
-      if (sess.userId === userId) {
-        this.sessions.delete(token);
-      }
-    }
-  }
-
-  private countActiveFounders(): number {
-    let count = 0;
-    for (const user of this.users.values()) {
-      if (user.role === 'FOUNDER' && user.status === 'ACTIVE') count += 1;
-    }
-    return count;
-  }
-
-  private recordAudit(
-    actor: UserDTO,
-    action: string,
-    entityType: string,
-    entityId: string,
-    summary: string,
-  ): void {
-    this.auditEvents.unshift({
-      id: `aud_${createRequestId().slice(0, 8)}`,
-      timestampUtc: new Date().toISOString(),
-      actorId: actor.id,
-      actorRole: actor.role,
-      action,
-      entityType,
-      entityId,
-      summary,
+      this.changeRequests.set(rec.id, rec);
+      this.recordAudit(actor, 'changeRequests.create', 'change_requests', rec.id, `${rec.priority} ${title}`);
+      return this.toChangeRequestDTO(rec);
     });
-    if (this.auditEvents.length > 200) {
-      this.auditEvents.length = 200;
-    }
   }
 
-  private checkModifyTarget(
-    actor: UserDTO,
-    target: UserDTO | undefined,
-    nextRole?: Role,
-    nextStatus?: UserStatus,
-  ): Extract<ApiResult<never>, { ok: false }> | null {
-    const requestId = createRequestId();
-    if (!hasPermission(actor.role, 'users.manage')) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'FORBIDDEN', message: 'You do not have permission for this action.' },
-      };
-    }
-    if (!target) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'NOT_FOUND', message: 'User not found.' },
-      };
-    }
-    if (actor.role === 'CO_FOUNDER') {
-      if (target.role === 'FOUNDER') {
-        return {
-          ok: false,
-          requestId,
-          error: {
-            code: 'FORBIDDEN',
-            message: 'Co-Founders cannot modify or suspend a Founder account.',
-          },
-        };
+  updateChangeRequest(
+    token: string,
+    payload: UpdateChangeRequestPayload,
+  ): Promise<ApiResult<ChangeRequestDTO>> {
+    return this.guarded(token, 'ops.cr_manage', (actor) => {
+      const rec = this.changeRequests.get(payload.changeRequestId);
+      if (!rec) return fail('NOT_FOUND', 'Change request not found.');
+      const status = payload.status ?? rec.status;
+      if (status !== rec.status && !CHANGE_REQUEST_TRANSITIONS[rec.status].includes(status)) {
+        fail('CONFLICT', `A change request cannot go from ${rec.status} to ${status}.`);
       }
-      if (nextRole === 'FOUNDER') {
-        return {
-          ok: false,
-          requestId,
-          error: {
-            code: 'FORBIDDEN',
-            message: 'Only a Founder can assign the Founder role.',
-          },
-        };
+      if (payload.priority !== undefined && !PRIORITIES.includes(payload.priority)) {
+        fail('VALIDATION_ERROR', 'Choose a priority from P0 to P3.');
       }
-    }
-    if (target.role === 'FOUNDER' && target.status === 'ACTIVE') {
-      const demoting = nextRole !== undefined && nextRole !== 'FOUNDER';
-      const suspending = nextStatus !== undefined && nextStatus !== 'ACTIVE';
-      if ((demoting || suspending) && this.countActiveFounders() <= 1) {
-        return {
-          ok: false,
-          requestId,
-          error: {
-            code: 'CONFLICT',
-            message: 'Cannot demote or suspend the last active Founder. Transfer ownership first.',
-          },
-        };
-      }
-    }
-    return null;
-  }
-
-  async health(): Promise<ApiResult<HealthDTO>> {
-    return {
-      ok: true,
-      requestId: createRequestId(),
-      data: {
-        status: 'ok',
-        mode: 'local',
-        environment: import.meta.env.VITE_APP_ENV || 'development',
-        timestampUtc: new Date().toISOString(),
-      },
-    };
-  }
-
-  async requestOtp(payload: RequestOtpPayload): Promise<ApiResult<RequestOtpResponse>> {
-    const requestId = createRequestId();
-    const email = normalizeEmail(payload.email);
-
-    if (!isValidEmail(email)) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'Please enter a valid email address.' },
+      if (payload.assignedTo) this.activeStaff(payload.assignedTo, 'Assign an active team member.');
+      const updated: ChangeRequestRecord = {
+        ...rec,
+        status,
+        priority: payload.priority ?? rec.priority,
+        assignedTo: payload.assignedTo === undefined ? rec.assignedTo : payload.assignedTo || null,
+        devNotes: payload.devNotes === undefined ? rec.devNotes : longText(payload.devNotes),
+        qaNotes: payload.qaNotes === undefined ? rec.qaNotes : longText(payload.qaNotes),
+        updatedAt: new Date().toISOString(),
+        version: rec.version + 1,
       };
-    }
-
-    const now = Date.now();
-    const last = this.lastOtpRequest.get(email);
-    if (last && now - last < 5000) {
-      return {
-        ok: false,
-        requestId,
-        error: {
-          code: 'RATE_LIMITED',
-          message: 'Please wait a few seconds before requesting another code.',
-        },
-      };
-    }
-
-    const existing = this.findUserByEmail(email);
-    if (!existing || existing.status === 'SUSPENDED') {
-      return {
-        ok: false,
-        requestId,
-        error: {
-          code: 'FORBIDDEN',
-          message:
-            'This email is not active on the invite list. In local demo mode, try one of the sample role emails shown below.',
-        },
-      };
-    }
-
-    const code = generateSixDigitCode();
-    this.challenges.set(email, {
-      email,
-      code,
-      expiresAt: now + OTP_TTL_MS,
-      attempts: 0,
+      this.changeRequests.set(updated.id, updated);
+      this.recordAudit(
+        actor,
+        'changeRequests.update',
+        'change_requests',
+        rec.id,
+        status === rec.status ? 'Updated details' : `${rec.status} → ${status}`,
+      );
+      return this.toChangeRequestDTO(updated);
     });
-    this.lastOtpRequest.set(email, now);
+  }
 
+  private toDemoDTO(d: TechnicalDemoRecord): TechnicalDemoDTO {
     return {
-      ok: true,
-      requestId,
-      data: {
-        sent: true,
-        expiresInSeconds: OTP_TTL_MS / 1000,
-        devPreviewCode: code,
-      },
+      id: d.id,
+      title: d.title,
+      presenterId: d.presenterId,
+      presenterName: this.nameOf(d.presenterId),
+      startUtc: d.startUtc,
+      endUtc: d.endUtc,
+      meetingLink: d.meetingLink,
+      attendeeIds: [...d.attendeeIds],
+      attendeeNames: d.attendeeIds.map((id) => this.nameOf(id)),
+      status: d.status,
+      summaryNotes: d.summaryNotes,
+      calendarSyncStatus: d.calendarSyncStatus,
     };
   }
 
-  async verifyOtp(payload: VerifyOtpPayload): Promise<ApiResult<SessionDTO>> {
-    const requestId = createRequestId();
-    const email = normalizeEmail(payload.email);
-    const code = payload.code.trim();
+  listDemos(token: string): Promise<ApiResult<TechnicalDemoDTO[]>> {
+    return this.guarded(token, 'ops.demos_manage', (actor) =>
+      Array.from(this.demos.values())
+        .filter(
+          (d) => isAdminRole(actor.role) || d.presenterId === actor.id || d.attendeeIds.includes(actor.id),
+        )
+        .sort((a, b) => b.startUtc.localeCompare(a.startUtc))
+        .map((d) => this.toDemoDTO(d)),
+    );
+  }
 
-    if (!isValidEmail(email) || !isValidOtp(code)) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'Enter a valid email and 6-digit verification code.' },
+  createDemo(token: string, payload: CreateDemoPayload): Promise<ApiResult<TechnicalDemoDTO>> {
+    return this.guarded(token, 'ops.cr_manage', (actor) => {
+      const title = sanitizeName(payload.title);
+      if (title.length < 3) fail('VALIDATION_ERROR', 'Add a title for the demo.');
+      const start = Date.parse(payload.startUtc);
+      const end = Date.parse(payload.endUtc);
+      if (Number.isNaN(start) || Number.isNaN(end) || end <= start) {
+        fail('VALIDATION_ERROR', 'The end time must be after the start time.');
+      }
+      if (start <= Date.now()) fail('VALIDATION_ERROR', 'Schedule the demo in the future.');
+      const meetingLink = String(payload.meetingLink ?? '').trim();
+      if (meetingLink && !isSafeHttpUrl(meetingLink)) {
+        fail('VALIDATION_ERROR', 'The meeting link must start with http:// or https://.');
+      }
+      const presenter = this.activeStaff(payload.presenterId, 'Choose an active presenter.');
+      const attendeeIds = Array.from(new Set(payload.attendeeIds)).filter((id) => id !== presenter.id);
+      attendeeIds.forEach((id) => this.activeStaff(id, 'Attendees must be active team members.'));
+      const ts = new Date().toISOString();
+      const rec: TechnicalDemoRecord = {
+        id: newId('dmo'),
+        title,
+        presenterId: presenter.id,
+        startUtc: new Date(start).toISOString(),
+        endUtc: new Date(end).toISOString(),
+        meetingLink,
+        attendeeIds,
+        status: 'SCHEDULED',
+        summaryNotes: '',
+        calendarEventId: null,
+        calendarSyncStatus: 'PENDING',
+        createdAt: ts,
+        updatedAt: ts,
+        version: 1,
       };
-    }
-
-    const challenge = this.challenges.get(email);
-    if (!challenge || challenge.expiresAt < Date.now()) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'UNAUTHORIZED', message: 'Verification code is invalid or expired.' },
-      };
-    }
-
-    if (challenge.attempts >= MAX_OTP_ATTEMPTS) {
-      this.challenges.delete(email);
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'RATE_LIMITED', message: 'Too many invalid attempts. Request a new code.' },
-      };
-    }
-
-    if (challenge.code !== code) {
-      challenge.attempts += 1;
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'UNAUTHORIZED', message: 'Incorrect verification code.' },
-      };
-    }
-
-    const user = this.findUserByEmail(email);
-    if (!user || user.status === 'SUSPENDED') {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'FORBIDDEN', message: 'Account is not active.' },
-      };
-    }
-
-    this.challenges.delete(email);
-
-    const updatedUser: UserDTO = {
-      ...user,
-      emailVerified: true,
-      status: 'ACTIVE',
-      timezone: payload.timezone || detectUserTimezone(),
-      lastLoginAt: new Date().toISOString(),
-    };
-    this.users.set(updatedUser.id, updatedUser);
-
-    const token = generateSessionToken();
-    const ttl =
-      updatedUser.role === 'FOUNDER' || updatedUser.role === 'CO_FOUNDER'
-        ? SESSION_TTL_ADMIN_MS
-        : SESSION_TTL_USER_MS;
-    const expiresAtMs = Date.now() + ttl;
-    this.sessions.set(token, {
-      token,
-      userId: updatedUser.id,
-      expiresAt: expiresAtMs,
+      this.demos.set(rec.id, rec);
+      this.enqueue('CALENDAR', 'demo.upsert', `${rec.id}|v1`, presenter.email);
+      this.recordAudit(actor, 'demos.create', 'technical_demos', rec.id, `Scheduled ${title}`);
+      return this.toDemoDTO(rec);
     });
-
-    this.recordAudit(updatedUser, 'auth.login', 'user', updatedUser.id, 'Signed in via Email OTP');
-
-    return {
-      ok: true,
-      requestId,
-      data: {
-        token,
-        expiresAt: new Date(expiresAtMs).toISOString(),
-        user: { ...updatedUser },
-      },
-    };
   }
 
-  async getSession(token: string): Promise<ApiResult<UserDTO>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'UNAUTHORIZED', message: 'Session expired. Please sign in again.' },
-      };
-    }
-    return { ok: true, requestId, data: { ...actor } };
-  }
-
-  async logout(token: string): Promise<ApiResult<{ revoked: boolean }>> {
-    const actor = this.resolveActor(token);
-    if (actor) {
-      this.recordAudit(actor, 'auth.logout', 'user', actor.id, 'Signed out and revoked session');
-    }
-    this.sessions.delete(token);
-    return { ok: true, requestId: createRequestId(), data: { revoked: true } };
-  }
-
-  async listUsers(token: string, filters?: ListUsersFilters): Promise<ApiResult<UserDTO[]>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    if (!hasPermission(actor.role, 'users.manage')) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'FORBIDDEN', message: 'You do not have permission to list users.' },
-      };
-    }
-
-    const search = (filters?.search ?? '').trim().toLowerCase();
-    const list = Array.from(this.users.values())
-      .filter((u) => {
-        if (filters?.role && filters.role !== 'ALL' && u.role !== filters.role) return false;
-        if (filters?.status && filters.status !== 'ALL' && u.status !== filters.status) return false;
-        if (
-          search &&
-          !u.email.toLowerCase().includes(search) &&
-          !u.fullName.toLowerCase().includes(search)
-        ) {
-          return false;
+  updateDemo(token: string, payload: UpdateDemoPayload): Promise<ApiResult<TechnicalDemoDTO>> {
+    return this.guarded(token, 'ops.cr_manage', (actor) => {
+      const rec = this.demos.get(payload.demoId);
+      if (!rec) return fail('NOT_FOUND', 'Demo not found.');
+      if (payload.status !== undefined) {
+        if (payload.status !== 'COMPLETED' && payload.status !== 'CANCELLED') {
+          fail('VALIDATION_ERROR', 'Demos can be completed or cancelled.');
         }
-        return true;
-      })
-      .map((u) => ({ ...u }));
-
-    return { ok: true, requestId, data: list };
+        if (rec.status !== 'SCHEDULED') fail('CONFLICT', 'This demo is already closed.');
+      }
+      const updated: TechnicalDemoRecord = {
+        ...rec,
+        status: payload.status ?? rec.status,
+        summaryNotes: payload.summaryNotes === undefined ? rec.summaryNotes : longText(payload.summaryNotes),
+        updatedAt: new Date().toISOString(),
+        version: rec.version + 1,
+      };
+      this.demos.set(updated.id, updated);
+      const presenter = this.users.get(rec.presenterId);
+      if (payload.status === 'CANCELLED' && presenter) {
+        this.enqueue('CALENDAR', 'demo.delete', `${rec.id}|v${updated.version}`, presenter.email);
+      }
+      this.recordAudit(actor, 'demos.update', 'technical_demos', rec.id, `Updated ${rec.title} (${updated.status})`);
+      return this.toDemoDTO(updated);
+    });
   }
 
-  async inviteUser(token: string, payload: InviteUserPayload): Promise<ApiResult<UserDTO>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    if (!hasPermission(actor.role, 'users.manage')) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'FORBIDDEN', message: 'You do not have permission to invite users.' },
-      };
-    }
-
-    const email = normalizeEmail(payload.email);
-    const fullName = sanitizeName(payload.fullName);
-    if (!isValidEmail(email) || fullName.length < 2) {
-      return {
-        ok: false,
-        requestId,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Provide a valid email and full name (at least 2 characters).',
-        },
-      };
-    }
-    if (!VALID_ROLES.includes(payload.role)) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid role selected.' },
-      };
-    }
-    if (actor.role === 'CO_FOUNDER' && payload.role === 'FOUNDER') {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'FORBIDDEN', message: 'Only a Founder can invite another Founder.' },
-      };
-    }
-    if (this.findUserByEmail(email)) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'CONFLICT', message: 'A user with this email already exists.' },
-      };
-    }
-
-    const newUser: UserDTO = {
-      id: `usr_${createRequestId().slice(0, 8)}`,
-      email,
-      fullName,
-      role: payload.role,
-      emailVerified: false,
-      status: 'INVITED',
-      timezone: payload.timezone || CANONICAL_TIMEZONE,
-      lastLoginAt: null,
-    };
-    this.users.set(newUser.id, newUser);
-    this.recordAudit(
-      actor,
-      'users.invite',
-      'user',
-      newUser.id,
-      `Invited ${newUser.email} as ${newUser.role}`,
-    );
-
-    return { ok: true, requestId, data: { ...newUser } };
-  }
-
-  async updateUserRole(token: string, payload: UpdateUserRolePayload): Promise<ApiResult<UserDTO>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    if (!VALID_ROLES.includes(payload.role)) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid role selected.' },
-      };
-    }
-
-    const target = this.users.get(payload.userId);
-    const denied = this.checkModifyTarget(actor, target, payload.role, undefined);
-    if (denied) return denied;
-
-    const updated: UserDTO = { ...target!, role: payload.role };
-    this.users.set(updated.id, updated);
-    this.recordAudit(
-      actor,
-      'users.updateRole',
-      'user',
-      updated.id,
-      `Changed ${updated.email} role from ${target!.role} to ${payload.role}`,
-    );
-    return { ok: true, requestId, data: { ...updated } };
-  }
-
-  async updateUserStatus(
-    token: string,
-    payload: UpdateUserStatusPayload,
-  ): Promise<ApiResult<UserDTO>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    if (payload.status !== 'ACTIVE' && payload.status !== 'SUSPENDED') {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'Status must be ACTIVE or SUSPENDED.' },
-      };
-    }
-
-    const target = this.users.get(payload.userId);
-    const denied = this.checkModifyTarget(actor, target, undefined, payload.status);
-    if (denied) return denied;
-
-    const updated: UserDTO = { ...target!, status: payload.status };
-    this.users.set(updated.id, updated);
-
-    if (payload.status === 'SUSPENDED') {
-      this.revokeUserSessions(updated.id);
-    }
-
-    this.recordAudit(
-      actor,
-      'users.updateStatus',
-      'user',
-      updated.id,
-      `Changed ${updated.email} status to ${payload.status}`,
-    );
-    return { ok: true, requestId, data: { ...updated } };
-  }
-
-  async transferOwnership(
-    token: string,
-    payload: TransferOwnershipPayload,
-  ): Promise<ApiResult<{ previousOwner: UserDTO; newOwner: UserDTO }>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    if (!hasPermission(actor.role, 'ownership.manage')) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'FORBIDDEN', message: 'Only the primary Founder can transfer ownership.' },
-      };
-    }
-
-    const target = this.users.get(payload.targetUserId);
-    if (!target || target.status !== 'ACTIVE') {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'Target account must be an active user.' },
-      };
-    }
-    if (target.id === actor.id) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'You are already the primary owner.' },
-      };
-    }
-    if (normalizeEmail(payload.confirmEmail) !== target.email) {
-      return {
-        ok: false,
-        requestId,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Confirmation email does not match the selected account.',
-        },
-      };
-    }
-
-    const previousOwner: UserDTO = { ...actor, role: 'CO_FOUNDER' };
-    const newOwner: UserDTO = { ...target, role: 'FOUNDER' };
-    this.users.set(previousOwner.id, previousOwner);
-    this.users.set(newOwner.id, newOwner);
-
-    this.recordAudit(
-      actor,
-      'ownership.transfer',
-      'user',
-      newOwner.id,
-      `Transferred primary ownership from ${previousOwner.email} to ${newOwner.email}`,
-    );
-
+  // --- Phase 9: Notification queue ---
+  private toNotificationDTO(n: NotificationRecord): NotificationDTO {
     return {
-      ok: true,
-      requestId,
-      data: { previousOwner: { ...previousOwner }, newOwner: { ...newOwner } },
+      id: n.id,
+      channel: n.channel,
+      recipientEmail: n.recipientEmail,
+      template: n.template,
+      status: n.status,
+      attempts: n.attempts,
+      lastError: n.lastError,
+      nextRetryAt: n.nextRetryAt,
+      sentAt: n.sentAt,
+      createdAt: n.createdAt,
     };
   }
 
-  async updateSelfProfile(
-    token: string,
-    payload: UpdateSelfProfilePayload,
-  ): Promise<ApiResult<UserDTO>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
+  listNotifications(token: string): Promise<ApiResult<NotificationDTO[]>> {
+    return this.guarded(token, 'notifications.manage', () =>
+      Array.from(this.notifications.values())
+        .reverse()
+        .slice(0, 200)
+        .map((n) => this.toNotificationDTO(n)),
+    );
+  }
 
-    const fullName = sanitizeName(payload.fullName);
-    const timezone = sanitizeName(payload.timezone);
-    if (fullName.length < 2) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'Full name must be at least 2 characters.' },
+  retryNotification(token: string, notificationId: string): Promise<ApiResult<NotificationDTO>> {
+    return this.guarded(token, 'notifications.manage', (actor) => {
+      const rec = this.notifications.get(notificationId);
+      if (!rec) return fail('NOT_FOUND', 'Notification not found.');
+      if (rec.status !== 'FAILED' && rec.status !== 'DEAD_LETTER') {
+        fail('CONFLICT', 'Only failed notifications can be retried.');
+      }
+      const updated: NotificationRecord = {
+        ...rec,
+        status: 'PENDING',
+        attempts: 0,
+        nextRetryAt: null,
+        updatedAt: new Date().toISOString(),
+        version: rec.version + 1,
       };
-    }
+      this.notifications.set(updated.id, updated);
+      this.recordAudit(actor, 'notifications.retry', 'notifications', rec.id, `Requeued ${rec.template}`);
+      return this.toNotificationDTO(updated);
+    });
+  }
 
-    // Explicitly allowlist editable fields ONLY — blocks mass-assignment of role/status/id/emailVerified.
-    const updated: UserDTO = {
-      ...actor,
-      fullName,
-      timezone: timezone || actor.timezone,
+  /** Local mode has no Gmail or Calendar, and says so instead of reporting fake deliveries. */
+  processNotifications(token: string): Promise<ApiResult<{ sent: number; failed: number }>> {
+    return this.guarded(token, 'notifications.manage', () =>
+      fail(
+        'INTEGRATION_FAILED',
+        'Local demo mode never sends email or calendar events. Connect the Google backend to deliver them.',
+      ),
+    );
+  }
+
+  // --- Phase 10: Reports ---
+  private rangeData({ fromDateIst, toDateIst }: ReportRangePayload) {
+    if (!isValidDateIst(fromDateIst) || !isValidDateIst(toDateIst) || fromDateIst > toDateIst) {
+      fail('VALIDATION_ERROR', 'Choose a valid date range.');
+    }
+    const inRange = (slotId: string) => {
+      const date = this.slots.get(slotId)?.dateIst ?? '';
+      return date >= fromDateIst && date <= toDateIst;
     };
-    this.users.set(updated.id, updated);
-    this.recordAudit(actor, 'profile.updateSelf', 'user', actor.id, 'Updated own profile details');
-
-    return { ok: true, requestId, data: { ...updated } };
-  }
-
-  async listIdentityAudit(token: string): Promise<ApiResult<AuditEventDTO[]>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    if (!hasPermission(actor.role, 'audit.view')) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'FORBIDDEN', message: 'You do not have permission to view audit logs.' },
-      };
-    }
-    return { ok: true, requestId, data: this.auditEvents.map((e) => ({ ...e })) };
-  }
-
-  // --- Phase 4: Interview Booking & Schedule Controls ---
-  async getSettings(token: string): Promise<ApiResult<PlatformSettings>> {
-    const requestId = createRequestId();
-    if (!this.resolveActor(token)) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
+    const bookings = Array.from(this.bookings.values()).filter((b) => inRange(b.slotId));
+    const ids = new Set(bookings.map((b) => b.id));
     return {
-      ok: true,
-      requestId,
-      data: {
-        ...this.settings,
-        defaultBreaks: this.settings.defaultBreaks.map((b) => ({ ...b })),
-        defaultRubric: this.settings.defaultRubric.map((r) => ({ ...r })),
-      },
+      bookings,
+      evaluations: Array.from(this.evaluations.values()).filter((e) => ids.has(e.bookingId)),
+      slots: Array.from(this.slots.values()).filter(
+        (s) => inRange(s.id) && s.slotType === 'INTERVIEW' && s.status !== 'CANCELLED',
+      ),
     };
   }
 
-  async updateSettings(
-    token: string,
-    patch: Partial<PlatformSettings>,
-  ): Promise<ApiResult<PlatformSettings>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    if (!hasPermission(actor.role, 'settings.manage')) {
-      return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'Admin access required.' } };
-    }
-
-    const nextStart = patch.windowStartHourIst ?? this.settings.windowStartHourIst;
-    const nextEnd = patch.windowEndHourIst ?? this.settings.windowEndHourIst;
-    if (nextStart < 0 || nextEnd > 24 || nextEnd <= nextStart) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'End hour must be greater than start hour (0–24 IST).' },
-      };
-    }
-    if (
-      patch.defaultDurationMin !== undefined &&
-      patch.defaultDurationMin !== 45 &&
-      patch.defaultDurationMin !== 60
-    ) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'Slot duration must be 45 or 60 minutes.' },
-      };
-    }
-    if (patch.bufferMinutes !== undefined && (patch.bufferMinutes < 0 || patch.bufferMinutes > 60)) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'Buffer time must be between 0 and 60 minutes.' },
-      };
-    }
-    if (patch.defaultCapacityPerSlot !== undefined && patch.defaultCapacityPerSlot < 1) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'Capacity per slot must be at least 1.' },
-      };
-    }
-
-    this.settings = {
-      ...this.settings,
-      ...(patch.bookingsOpen !== undefined ? { bookingsOpen: Boolean(patch.bookingsOpen) } : {}),
-      ...(patch.registrationMode !== undefined ? { registrationMode: patch.registrationMode } : {}),
-      ...(patch.defaultDurationMin !== undefined ? { defaultDurationMin: patch.defaultDurationMin } : {}),
-      ...(patch.bufferMinutes !== undefined ? { bufferMinutes: Math.round(patch.bufferMinutes) } : {}),
-      windowStartHourIst: Math.round(nextStart),
-      windowEndHourIst: Math.round(nextEnd),
-      ...(patch.cancelCutoffHours !== undefined
-        ? { cancelCutoffHours: Math.max(0, Math.round(patch.cancelCutoffHours)) }
-        : {}),
-      ...(patch.bookingDeadlineHours !== undefined
-        ? { bookingDeadlineHours: Math.max(0, Math.round(patch.bookingDeadlineHours)) }
-        : {}),
-      ...(patch.maxActiveBookingsPerCandidate !== undefined
-        ? { maxActiveBookingsPerCandidate: Math.max(1, Math.round(patch.maxActiveBookingsPerCandidate)) }
-        : {}),
-      ...(patch.defaultCapacityPerSlot !== undefined
-        ? { defaultCapacityPerSlot: Math.round(patch.defaultCapacityPerSlot) }
-        : {}),
-      ...(patch.defaultBreaks !== undefined
-        ? {
-            defaultBreaks: patch.defaultBreaks
-              .filter((b) => b.endMinuteIst > b.startMinuteIst && b.label.trim().length > 0)
-              .map((b) => ({
-                id: b.id || `brk_${createRequestId().slice(0, 6)}`,
-                label: sanitizeName(b.label),
-                startMinuteIst: Math.round(b.startMinuteIst),
-                endMinuteIst: Math.round(b.endMinuteIst),
-              })),
-          }
-        : {}),
+  private buildReport(range: ReportRangePayload): ReportDTO {
+    const { bookings, evaluations, slots } = this.rangeData(range);
+    const report: ReportDTO = {
+      fromDateIst: range.fromDateIst,
+      toDateIst: range.toDateIst,
+      totalBookings: bookings.length,
+      bookingsByStatus: { CONFIRMED: 0, CANCELLED: 0, RESCHEDULED: 0, COMPLETED: 0, NO_SHOW: 0 },
+      attendance: { PENDING: 0, PRESENT: 0, LATE: 0, NO_SHOW: 0, EXCUSED: 0 },
+      outcomes: { STRONG_YES: 0, YES: 0, MAYBE: 0, NO: 0, NEEDS_FOLLOWUP: 0 },
+      // A blocked slot only ever offered the seats that were taken before it was blocked.
+      seatsOffered: slots.reduce((sum, s) => sum + (s.status === 'BLOCKED' ? s.bookedCount : s.capacity), 0),
+      seatsBooked: slots.reduce((sum, s) => sum + s.bookedCount, 0),
+      averageScore: average(evaluations.map((e) => e.overallScore)),
+      interviewers: [],
     };
-
-    this.recordAudit(actor, 'settings.update', 'system_settings', 'global', 'Updated scheduling settings');
-    return this.getSettings(token);
+    const held = bookings.filter((b) => b.status !== 'CANCELLED' && b.status !== 'RESCHEDULED');
+    for (const b of bookings) report.bookingsByStatus[b.status] += 1;
+    for (const b of held) report.attendance[b.attendance] += 1;
+    for (const e of evaluations) report.outcomes[e.outcome] += 1;
+    const ids = new Set([
+      ...held.flatMap((b) => (b.interviewerId ? [b.interviewerId] : [])),
+      ...evaluations.map((e) => e.interviewerId),
+    ]);
+    report.interviewers = Array.from(ids, (id) => {
+      const assigned = held.filter((b) => b.interviewerId === id);
+      const scored = evaluations.filter((e) => e.interviewerId === id);
+      return {
+        interviewerId: id,
+        name: this.nameOf(id),
+        assigned: assigned.length,
+        completed: assigned.filter((b) => b.status === 'COMPLETED').length,
+        evaluated: new Set(scored.map((e) => e.bookingId)).size,
+        averageScore: average(scored.map((e) => e.overallScore)),
+      };
+    }).sort((a, b) => a.name.localeCompare(b.name));
+    return report;
   }
 
-  async listSlots(token: string, dateIst?: string): Promise<ApiResult<SlotDTO[]>> {
-    const requestId = createRequestId();
-    if (!this.resolveActor(token)) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    const list = Array.from(this.slots.values())
-      .filter((s) => !dateIst || s.dateIst === dateIst)
-      .sort((a, b) => a.startUtc.localeCompare(b.startUtc))
-      .map((s) => this.toSlotDTO(s));
-    return { ok: true, requestId, data: list };
+  getReport(token: string, payload: ReportRangePayload): Promise<ApiResult<ReportDTO>> {
+    return this.guarded(token, 'reports.export', () => this.buildReport(payload));
   }
 
-  async generateSaturdaySlots(
-    token: string,
-    payload: GenerateSaturdaySlotsPayload,
-  ): Promise<ApiResult<SlotDTO[]>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    if (!hasPermission(actor.role, 'slots.manage')) {
-      return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'Admin access required.' } };
-    }
-    if (!isSaturdayIst(payload.dateIst)) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'Only Saturday dates are permitted for interview slots.' },
-      };
-    }
-
-    const existing = Array.from(this.slots.values()).filter((s) => s.dateIst === payload.dateIst);
-    if (existing.some((s) => s.bookedCount > 0)) {
-      return {
-        ok: false,
-        requestId,
-        error: {
-          code: 'CONFLICT',
-          message: 'This Saturday already has booked interviews. Edit slots or block breaks individually.',
-        },
-      };
-    }
-    if (existing.length > 0 && !payload.replaceOpenUnbooked) {
-      return {
-        ok: false,
-        requestId,
-        error: {
-          code: 'CONFLICT',
-          message: 'Slots already exist for this Saturday. Choose replace to regenerate from template.',
-        },
-      };
-    }
-
-    for (const s of existing) {
-      this.slots.delete(s.id);
-    }
-
-    const created = this.seedSaturdaySlotsInternal(payload.dateIst);
-    this.recordAudit(
-      actor,
-      'slots.generateSaturday',
-      'interview_slots',
-      payload.dateIst,
-      `Generated ${created.length} template slots (with breaks) for ${payload.dateIst}`,
-    );
-    return { ok: true, requestId, data: created.map((s) => this.toSlotDTO(s)) };
-  }
-
-  async updateSlot(token: string, payload: UpdateSlotPayload): Promise<ApiResult<SlotDTO>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    if (!hasPermission(actor.role, 'slots.manage')) {
-      return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'Admin access required.' } };
-    }
-
-    const slot = this.slots.get(payload.slotId);
-    if (!slot) {
-      return { ok: false, requestId, error: { code: 'NOT_FOUND', message: 'Slot not found.' } };
-    }
-
-    const nextCap = payload.capacity !== undefined ? Math.round(payload.capacity) : slot.capacity;
-    if (slot.slotType === 'INTERVIEW' && nextCap < slot.bookedCount) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'CONFLICT', message: 'Capacity cannot be lower than current booked count.' },
-      };
-    }
-    if (slot.slotType === 'BREAK' && payload.status === 'OPEN') {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'Panel breaks cannot be opened for booking.' },
-      };
-    }
-
-    let nextStatus = payload.status ?? slot.status;
-    if (slot.slotType === 'INTERVIEW' && nextStatus === 'OPEN' && slot.bookedCount >= nextCap) {
-      nextStatus = 'FULL';
-    } else if (
-      slot.slotType === 'INTERVIEW' &&
-      slot.status === 'FULL' &&
-      payload.status === undefined &&
-      slot.bookedCount < nextCap
-    ) {
-      nextStatus = 'OPEN';
-    }
-
-    const updated: InterviewSlotRecord = {
-      ...slot,
-      capacity: slot.slotType === 'BREAK' ? 0 : nextCap,
-      status: nextStatus,
-      ...(payload.label !== undefined ? { label: sanitizeName(payload.label) } : {}),
-      updatedAt: new Date().toISOString(),
-      version: slot.version + 1,
-    };
-    this.slots.set(updated.id, updated);
-    this.recordAudit(actor, 'slots.update', 'interview_slots', updated.id, `Updated ${updated.label} (${updated.status})`);
-    return { ok: true, requestId, data: this.toSlotDTO(updated) };
-  }
-
-  async createBooking(token: string, payload: CreateBookingPayload): Promise<ApiResult<BookingDTO>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    if (!hasPermission(actor.role, 'bookings.book_self')) {
-      return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'Your role cannot book interviews.' } };
-    }
-    const idemKey = String(payload.idempotencyKey || '').trim();
-    if (!idemKey) {
-      return { ok: false, requestId, error: { code: 'VALIDATION_ERROR', message: 'Missing idempotency key.' } };
-    }
-
-    // Synchronous critical section (mirrors LockService.getScriptLock() in GAS).
-    if (!this.settings.bookingsOpen && actor.role === 'CANDIDATE') {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'FORBIDDEN', message: 'Bookings are currently closed by administrators.' },
-      };
-    }
-
-    for (const existing of this.bookings.values()) {
-      if (existing.idempotencyKey === idemKey && existing.candidateId === actor.id) {
-        return { ok: true, requestId, data: this.toBookingDTO(existing, false) };
+  exportReport(token: string, payload: ExportReportPayload): Promise<ApiResult<ExportDTO>> {
+    return this.guarded(token, 'reports.export', (actor) => {
+      const { bookings, evaluations } = this.rangeData(payload);
+      let headers: string[];
+      let rows: Array<Array<string | number>>;
+      if (payload.kind === 'bookings') {
+        headers = [
+          'Booking ID', 'Date (IST)', 'Slot', 'Start (UTC)', 'Candidate', 'Candidate email',
+          'Interviewer', 'Status', 'Attendance', 'Topic', 'Cancel reason',
+        ];
+        rows = bookings.map((b) => {
+          const d = this.toBookingDTO(b, true);
+          return [
+            d.id, d.slotDateIst, d.slotLabel, d.slotStartUtc, d.candidateName ?? '', d.candidateEmail ?? '',
+            d.interviewerName ?? '', d.status, d.attendance, d.topicNote, d.cancelReason,
+          ];
+        });
+      } else if (payload.kind === 'evaluations') {
+        // Private notes are left out on purpose: exported files travel further than the app does.
+        headers = [
+          'Evaluation ID', 'Date (IST)', 'Candidate', 'Interviewer', 'Overall (of 5)', 'Outcome',
+          'Scores', 'Candidate feedback', 'Published',
+        ];
+        rows = evaluations.map((e) => {
+          const d = this.toEvaluationDTO(e);
+          return [
+            d.id, d.slotDateIst, d.candidateName, d.interviewerName, d.overallScore, d.outcome,
+            d.criteriaScores.map((c) => `${c.label}: ${c.score}/${c.maxScore}`).join('; '),
+            d.candidateFeedback, d.isPublished ? 'Yes' : 'No',
+          ];
+        });
+      } else if (payload.kind === 'interviewers') {
+        headers = ['Interviewer', 'Assigned', 'Completed', 'Scorecards', 'Average score (of 5)'];
+        rows = this.buildReport(payload).interviewers.map((i) => [
+          i.name, i.assigned, i.completed, i.evaluated, i.averageScore ?? '',
+        ]);
+      } else {
+        return fail('VALIDATION_ERROR', 'Unknown export type.');
       }
-    }
-
-    const activeCount = Array.from(this.bookings.values()).filter(
-      (b) => b.candidateId === actor.id && b.status === 'CONFIRMED',
-    ).length;
-    if (activeCount >= this.settings.maxActiveBookingsPerCandidate) {
-      return {
-        ok: false,
-        requestId,
-        error: {
-          code: 'DUPLICATE_BOOKING',
-          message: 'You already have an active booking. Cancel or reschedule it first.',
-        },
-      };
-    }
-
-    const slot = this.slots.get(payload.slotId);
-    if (!slot) {
-      return { ok: false, requestId, error: { code: 'NOT_FOUND', message: 'Slot not found.' } };
-    }
-    if (slot.slotType === 'BREAK' || slot.status !== 'OPEN') {
-      return { ok: false, requestId, error: { code: 'SLOT_FULL', message: 'This slot is unavailable for booking.' } };
-    }
-    if (Date.now() > new Date(slot.bookingDeadlineUtc).getTime()) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'CUTOFF_PASSED', message: 'Booking deadline for this slot has passed.' },
-      };
-    }
-    if (slot.bookedCount >= slot.capacity) {
-      return { ok: false, requestId, error: { code: 'SLOT_FULL', message: 'This slot is already full.' } };
-    }
-
-    const nextCount = slot.bookedCount + 1;
-    const ts = new Date().toISOString();
-    this.slots.set(slot.id, {
-      ...slot,
-      bookedCount: nextCount,
-      status: nextCount >= slot.capacity ? 'FULL' : 'OPEN',
-      updatedAt: ts,
-      version: slot.version + 1,
+      this.recordAudit(
+        actor,
+        'reports.export',
+        'reports',
+        payload.kind,
+        `Exported ${rows.length} rows (${payload.fromDateIst} to ${payload.toDateIst})`,
+      );
+      return { filename: `${payload.kind}_${payload.fromDateIst}_${payload.toDateIst}.csv`, headers, rows };
     });
-
-    const booking: LocalBookingRecord = {
-      id: `bkg_${createRequestId().slice(0, 8)}`,
-      slotId: slot.id,
-      candidateId: actor.id,
-      status: 'CONFIRMED',
-      attendance: 'PENDING',
-      topicNote: sanitizeName(payload.topicNote ?? '').slice(0, 300),
-      cancelReason: '',
-      calendarSyncStatus: 'NOT_STARTED',
-      rescheduledFromId: null,
-      idempotencyKey: idemKey,
-      createdAt: ts,
-      updatedAt: ts,
-      version: 1,
-    };
-    this.bookings.set(booking.id, booking);
-    this.recordAudit(actor, 'bookings.create', 'bookings', booking.id, `Booked ${slot.dateIst} ${slot.label}`);
-    return { ok: true, requestId, data: this.toBookingDTO(booking, false) };
-  }
-
-  async cancelBooking(token: string, payload: CancelBookingPayload): Promise<ApiResult<BookingDTO>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    const reason = sanitizeName(payload.reason);
-    if (reason.length < 3) {
-      return { ok: false, requestId, error: { code: 'VALIDATION_ERROR', message: 'Please provide a cancellation reason (at least 3 characters).' } };
-    }
-
-    const booking = this.bookings.get(payload.bookingId);
-    if (!booking) {
-      return { ok: false, requestId, error: { code: 'NOT_FOUND', message: 'Booking not found.' } };
-    }
-    const admin = isAdminRole(actor.role);
-    if (!admin && booking.candidateId !== actor.id) {
-      return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'You can only cancel your own booking.' } };
-    }
-    if (booking.status !== 'CONFIRMED') {
-      return { ok: false, requestId, error: { code: 'CONFLICT', message: 'Only confirmed bookings can be cancelled.' } };
-    }
-
-    const slot = this.slots.get(booking.slotId);
-    if (!admin && slot) {
-      const cutoffMs = new Date(slot.startUtc).getTime() - this.settings.cancelCutoffHours * 3600 * 1000;
-      if (Date.now() > cutoffMs) {
-        return {
-          ok: false,
-          requestId,
-          error: { code: 'CUTOFF_PASSED', message: 'Cancellation cutoff has passed. Contact an administrator.' },
-        };
-      }
-    }
-
-    const ts = new Date().toISOString();
-    const updatedBooking: LocalBookingRecord = {
-      ...booking,
-      status: 'CANCELLED',
-      cancelReason: reason,
-      updatedAt: ts,
-      version: booking.version + 1,
-    };
-    this.bookings.set(updatedBooking.id, updatedBooking);
-
-    if (slot) {
-      const nextCount = Math.max(0, slot.bookedCount - 1);
-      this.slots.set(slot.id, {
-        ...slot,
-        bookedCount: nextCount,
-        status: slot.status === 'FULL' && nextCount < slot.capacity ? 'OPEN' : slot.status,
-        updatedAt: ts,
-        version: slot.version + 1,
-      });
-    }
-
-    this.recordAudit(actor, 'bookings.cancel', 'bookings', updatedBooking.id, `Cancelled booking: ${reason}`);
-    return { ok: true, requestId, data: this.toBookingDTO(updatedBooking, admin) };
-  }
-
-  async rescheduleBooking(
-    token: string,
-    payload: RescheduleBookingPayload,
-  ): Promise<ApiResult<BookingDTO>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    const reason = sanitizeName(payload.reason);
-    if (reason.length < 3) {
-      return { ok: false, requestId, error: { code: 'VALIDATION_ERROR', message: 'Please provide a reschedule reason.' } };
-    }
-
-    const oldBooking = this.bookings.get(payload.bookingId);
-    if (!oldBooking) {
-      return { ok: false, requestId, error: { code: 'NOT_FOUND', message: 'Booking not found.' } };
-    }
-    const admin = isAdminRole(actor.role);
-    if (!admin && oldBooking.candidateId !== actor.id) {
-      return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'You can only reschedule your own booking.' } };
-    }
-    if (oldBooking.status !== 'CONFIRMED') {
-      return { ok: false, requestId, error: { code: 'CONFLICT', message: 'Only confirmed bookings can be rescheduled.' } };
-    }
-    if (!this.settings.bookingsOpen && !admin) {
-      return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'Bookings are currently closed.' } };
-    }
-
-    const oldSlot = this.slots.get(oldBooking.slotId);
-    if (!admin && oldSlot) {
-      const cutoffMs = new Date(oldSlot.startUtc).getTime() - this.settings.cancelCutoffHours * 3600 * 1000;
-      if (Date.now() > cutoffMs) {
-        return { ok: false, requestId, error: { code: 'CUTOFF_PASSED', message: 'Reschedule cutoff has passed.' } };
-      }
-    }
-
-    const newSlot = this.slots.get(payload.newSlotId);
-    if (!newSlot || newSlot.id === oldBooking.slotId) {
-      return { ok: false, requestId, error: { code: 'VALIDATION_ERROR', message: 'Choose a different available slot.' } };
-    }
-    if (newSlot.slotType === 'BREAK' || newSlot.status !== 'OPEN' || newSlot.bookedCount >= newSlot.capacity) {
-      return { ok: false, requestId, error: { code: 'SLOT_FULL', message: 'Target slot is unavailable.' } };
-    }
-    if (Date.now() > new Date(newSlot.bookingDeadlineUtc).getTime()) {
-      return { ok: false, requestId, error: { code: 'CUTOFF_PASSED', message: 'Target slot booking deadline has passed.' } };
-    }
-
-    const ts = new Date().toISOString();
-    // Atomic swap inside critical section
-    this.bookings.set(oldBooking.id, {
-      ...oldBooking,
-      status: 'RESCHEDULED',
-      cancelReason: reason,
-      updatedAt: ts,
-      version: oldBooking.version + 1,
-    });
-    if (oldSlot) {
-      const oc = Math.max(0, oldSlot.bookedCount - 1);
-      this.slots.set(oldSlot.id, {
-        ...oldSlot,
-        bookedCount: oc,
-        status: oldSlot.status === 'FULL' && oc < oldSlot.capacity ? 'OPEN' : oldSlot.status,
-        updatedAt: ts,
-        version: oldSlot.version + 1,
-      });
-    }
-
-    const nc = newSlot.bookedCount + 1;
-    this.slots.set(newSlot.id, {
-      ...newSlot,
-      bookedCount: nc,
-      status: nc >= newSlot.capacity ? 'FULL' : 'OPEN',
-      updatedAt: ts,
-      version: newSlot.version + 1,
-    });
-
-    const newBooking: LocalBookingRecord = {
-      id: `bkg_${createRequestId().slice(0, 8)}`,
-      slotId: newSlot.id,
-      candidateId: oldBooking.candidateId,
-      status: 'CONFIRMED',
-      attendance: 'PENDING',
-      topicNote: oldBooking.topicNote,
-      cancelReason: '',
-      calendarSyncStatus: 'NOT_STARTED',
-      rescheduledFromId: oldBooking.id,
-      idempotencyKey: payload.idempotencyKey,
-      createdAt: ts,
-      updatedAt: ts,
-      version: 1,
-    };
-    this.bookings.set(newBooking.id, newBooking);
-    this.recordAudit(actor, 'bookings.reschedule', 'bookings', newBooking.id, `Rescheduled from ${oldBooking.id} to ${newSlot.label}`);
-    return { ok: true, requestId, data: this.toBookingDTO(newBooking, admin) };
-  }
-
-  async listMyBookings(token: string): Promise<ApiResult<BookingDTO[]>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    const mine = Array.from(this.bookings.values())
-      .filter((b) => b.candidateId === actor.id)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((b) => this.toBookingDTO(b, false));
-    return { ok: true, requestId, data: mine };
-  }
-
-  async listAllBookings(token: string, dateIst?: string): Promise<ApiResult<BookingDTO[]>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    if (!hasPermission(actor.role, 'bookings.manage_all')) {
-      return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'Admin access required.' } };
-    }
-    const list = Array.from(this.bookings.values())
-      .filter((b) => !dateIst || this.slots.get(b.slotId)?.dateIst === dateIst)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((b) => this.toBookingDTO(b, true));
-    return { ok: true, requestId, data: list };
-  }
-
-  // --- Phase 5: Candidate Portal (published results, waitlist, slot-switch requests) ---
-  async listMyPublishedResults(token: string): Promise<ApiResult<PublishedEvaluationDTO[]>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-
-    const myBookingIds = new Set(
-      Array.from(this.bookings.values())
-        .filter((b) => b.candidateId === actor.id)
-        .map((b) => b.id),
-    );
-
-    const results: PublishedEvaluationDTO[] = [];
-    for (const ev of this.evaluations.values()) {
-      // Strictly exclude unpublished drafts & other candidates' records & privateNotes
-      if (!ev.isPublished || !myBookingIds.has(ev.bookingId)) continue;
-      const b = this.bookings.get(ev.bookingId);
-      const s = b ? this.slots.get(b.slotId) : undefined;
-      results.push({
-        id: ev.id,
-        bookingId: ev.bookingId,
-        slotDateIst: s?.dateIst ?? '',
-        slotLabel: s?.label ?? '',
-        criteriaScores: ev.criteriaScores.map((c) => ({ ...c })),
-        overallScore: ev.overallScore,
-        outcome: ev.outcome,
-        candidateFeedback: ev.candidateFeedback,
-        publishedAt: ev.publishedAt ?? ev.updatedAt,
-      });
-    }
-    return { ok: true, requestId, data: results };
-  }
-
-  async listMyWaitlists(token: string): Promise<ApiResult<WaitlistDTO[]>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    const mine = Array.from(this.waitlists.values())
-      .filter((w) => w.candidateId === actor.id)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((w) => this.toWaitlistDTO(w, false));
-    return { ok: true, requestId, data: mine };
-  }
-
-  async joinWaitlist(token: string, payload: JoinWaitlistPayload): Promise<ApiResult<WaitlistDTO>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    if (!hasPermission(actor.role, 'waitlist.join_self')) {
-      return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'Your role cannot join the waiting list.' } };
-    }
-    if (!isSaturdayIst(payload.targetDateIst)) {
-      return { ok: false, requestId, error: { code: 'VALIDATION_ERROR', message: 'Waiting lists are only available for Saturdays.' } };
-    }
-
-    const active = Array.from(this.waitlists.values()).filter(
-      (w) =>
-        w.targetDateIst === payload.targetDateIst &&
-        (w.status === 'WAITING' || w.status === 'OFFERED'),
-    );
-    if (active.some((w) => w.candidateId === actor.id)) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'CONFLICT', message: 'You are already on the waiting list for this Saturday.' },
-      };
-    }
-
-    const ts = new Date().toISOString();
-    const rec: WaitlistRecord = {
-      id: `wtl_${createRequestId().slice(0, 8)}`,
-      candidateId: actor.id,
-      targetDateIst: payload.targetDateIst,
-      preferredSlotId: payload.preferredSlotId ?? null,
-      status: 'WAITING',
-      position: active.length + 1,
-      offerExpiresAt: null,
-      createdAt: ts,
-      updatedAt: ts,
-      version: 1,
-    };
-    this.waitlists.set(rec.id, rec);
-    this.recordAudit(actor, 'waitlist.join', 'waitlists', rec.id, `Joined waitlist for ${rec.targetDateIst} (#${rec.position})`);
-    return { ok: true, requestId, data: this.toWaitlistDTO(rec, false) };
-  }
-
-  async leaveWaitlist(token: string, waitlistId: string): Promise<ApiResult<WaitlistDTO>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    const rec = this.waitlists.get(waitlistId);
-    if (!rec) {
-      return { ok: false, requestId, error: { code: 'NOT_FOUND', message: 'Waitlist entry not found.' } };
-    }
-    if (!isAdminRole(actor.role) && rec.candidateId !== actor.id) {
-      return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'You can only leave your own waitlist entry.' } };
-    }
-    if (rec.status !== 'WAITING' && rec.status !== 'OFFERED') {
-      return { ok: false, requestId, error: { code: 'CONFLICT', message: 'This waitlist entry is already closed.' } };
-    }
-
-    const updated: WaitlistRecord = {
-      ...rec,
-      status: 'CANCELLED',
-      updatedAt: new Date().toISOString(),
-      version: rec.version + 1,
-    };
-    this.waitlists.set(updated.id, updated);
-    this.recordAudit(actor, 'waitlist.leave', 'waitlists', updated.id, `Left waitlist for ${updated.targetDateIst}`);
-    return { ok: true, requestId, data: this.toWaitlistDTO(updated, false) };
-  }
-
-  async listMySwitchRequests(token: string): Promise<ApiResult<SlotSwitchRequestDTO[]>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    const mine = Array.from(this.switchRequests.values())
-      .filter((r) => r.requesterId === actor.id)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((r) => this.toSwitchRequestDTO(r, false));
-    return { ok: true, requestId, data: mine };
-  }
-
-  async createSwitchRequest(
-    token: string,
-    payload: CreateSwitchRequestPayload,
-  ): Promise<ApiResult<SlotSwitchRequestDTO>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    if (!hasPermission(actor.role, 'switch_requests.create')) {
-      return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'Your role cannot request slot switches.' } };
-    }
-
-    const reason = sanitizeName(payload.reason);
-    if (reason.length < 3) {
-      return { ok: false, requestId, error: { code: 'VALIDATION_ERROR', message: 'Provide a brief reason for the switch request.' } };
-    }
-
-    const booking = this.bookings.get(payload.requesterBookingId);
-    if (!booking || booking.candidateId !== actor.id) {
-      return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'You can only request a switch for your own confirmed booking.' } };
-    }
-    if (booking.status !== 'CONFIRMED') {
-      return { ok: false, requestId, error: { code: 'CONFLICT', message: 'Only confirmed bookings are eligible for slot switching.' } };
-    }
-
-    const targetSlot = this.slots.get(payload.targetSlotId);
-    if (!targetSlot || targetSlot.slotType === 'BREAK' || targetSlot.id === booking.slotId) {
-      return { ok: false, requestId, error: { code: 'VALIDATION_ERROR', message: 'Select a valid different interview slot.' } };
-    }
-
-    const hasOpen = Array.from(this.switchRequests.values()).some(
-      (r) => r.requesterBookingId === booking.id && (r.status === 'PENDING' || r.status === 'COUNTERPARTY_ACCEPTED'),
-    );
-    if (hasOpen) {
-      return { ok: false, requestId, error: { code: 'CONFLICT', message: 'You already have a pending switch request for this booking.' } };
-    }
-
-    const ts = new Date().toISOString();
-    const rec: SlotSwitchRequestRecord = {
-      id: `swr_${createRequestId().slice(0, 8)}`,
-      requesterBookingId: booking.id,
-      requesterId: actor.id,
-      targetSlotId: targetSlot.id,
-      counterpartyBookingId: null,
-      reason,
-      status: 'PENDING',
-      reviewedBy: null,
-      reviewNote: '',
-      createdAt: ts,
-      updatedAt: ts,
-      version: 1,
-    };
-    this.switchRequests.set(rec.id, rec);
-    this.recordAudit(actor, 'switchRequests.create', 'slot_switch_requests', rec.id, `Requested switch to ${targetSlot.label}`);
-    return { ok: true, requestId, data: this.toSwitchRequestDTO(rec, false) };
-  }
-
-  async cancelSwitchRequest(
-    token: string,
-    switchRequestId: string,
-  ): Promise<ApiResult<SlotSwitchRequestDTO>> {
-    const requestId = createRequestId();
-    const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
-    const rec = this.switchRequests.get(switchRequestId);
-    if (!rec) {
-      return { ok: false, requestId, error: { code: 'NOT_FOUND', message: 'Switch request not found.' } };
-    }
-    if (!isAdminRole(actor.role) && rec.requesterId !== actor.id) {
-      return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'You can only cancel your own switch request.' } };
-    }
-    if (rec.status !== 'PENDING' && rec.status !== 'COUNTERPARTY_ACCEPTED') {
-      return { ok: false, requestId, error: { code: 'CONFLICT', message: 'This switch request is already resolved.' } };
-    }
-
-    const updated: SlotSwitchRequestRecord = {
-      ...rec,
-      status: 'CANCELLED',
-      updatedAt: new Date().toISOString(),
-      version: rec.version + 1,
-    };
-    this.switchRequests.set(updated.id, updated);
-    return { ok: true, requestId, data: this.toSwitchRequestDTO(updated, false) };
   }
 }
-
-export const DEMO_ACCOUNTS = SEED_USERS.filter((u) => u.status === 'ACTIVE').map((u) => ({
-  email: u.email,
-  role: u.role,
-  name: u.fullName,
-}));

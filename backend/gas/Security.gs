@@ -67,15 +67,12 @@ var Security = (function () {
   }
 
   /**
-   * Neutralizes Google Sheets / Excel formula injection on untrusted cell writes.
+   * Forces every string to be stored as plain text. Sheets drops the leading apostrophe on read.
+   * This blocks formula injection, and also stops Sheets turning "2026-12-26", "3-4" or "false"
+   * into dates and booleans.
    */
   function safeSheetCell(value) {
-    if (typeof value !== 'string') return value;
-    var trimmed = value;
-    if (/^[=+\-@\t\r]/.test(trimmed)) {
-      return "'" + trimmed;
-    }
-    return trimmed;
+    return typeof value === 'string' && value !== '' ? "'" + value : value;
   }
 
   function isSafeHttpUrl(raw) {
@@ -84,11 +81,13 @@ var Security = (function () {
   }
 
   /**
-   * CacheService sliding counter rate limiter.
+   * Fixed-window rate limiter. The window number is part of the key, so steady use never
+   * extends an old window into a lockout.
    */
   function checkRateLimit(bucketKey, maxRequests, windowSeconds) {
     var cache = CacheService.getScriptCache();
-    var key = 'rl_' + sha256Hex(bucketKey).slice(0, 32);
+    var windowId = Math.floor(Date.now() / (windowSeconds * 1000));
+    var key = 'rl_' + sha256Hex(bucketKey + '|' + windowId).slice(0, 32);
     var current = Number(cache.get(key) || '0');
     if (current >= maxRequests) {
       return false;
@@ -119,6 +118,14 @@ var Security = (function () {
     return out;
   }
 
+  /** Throws an error whose code and message are safe to show to the caller. */
+  function fail(code, message) {
+    var err = new Error(message);
+    err.code = code;
+    err.safe = true;
+    throw err;
+  }
+
   function okResponse(requestId, data) {
     return { ok: true, requestId: requestId, data: data };
   }
@@ -142,6 +149,7 @@ var Security = (function () {
     checkRateLimit: checkRateLimit,
     toUserDTO: toUserDTO,
     redactForAudit: redactForAudit,
+    fail: fail,
     okResponse: okResponse,
     errResponse: errResponse,
   };
