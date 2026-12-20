@@ -12,17 +12,11 @@ import { Textarea } from '@/components/ui/Textarea';
 import { useAuth } from '@/features/auth/AuthContext';
 import { formatIst, hasStarted, statusTone } from '@/features/shared/format';
 import { PageHeader } from '@/features/shared/PageHeader';
-import { useAction, useLoad } from '@/features/shared/useApi';
 import { OUTCOME_LABELS } from '@/lib/evaluations';
 import { hasPermission } from '@/lib/rbac';
-import { apiClient } from '@/services/apiClient';
+import { useAssignedBookings, useEvaluations, useSaveEvaluation, usePublishEvaluation } from '@/hooks/useEvaluations';
+import { useSettings } from '@/hooks/useSettings';
 import type { BookingDTO, EvaluationDTO, EvaluationOutcome } from '@/types/domain';
-
-const load = (token: string) => ({
-  bookings: apiClient.listAssignedBookings(token),
-  evaluations: apiClient.listEvaluations(token),
-  settings: apiClient.getSettings(token),
-});
 
 interface Draft {
   bookingId: string;
@@ -34,16 +28,24 @@ interface Draft {
 }
 
 export function EvaluationsPage() {
-  const { user } = useAuth();
-  const { data, error, reload } = useLoad(load);
-  const action = useAction();
+  const { user, token } = useAuth();
+  const { data: bookings, isLoading: loadingBookings, error: bookingsError } = useAssignedBookings(token);
+  const { data: evaluations, isLoading: loadingEvals, error: evalsError } = useEvaluations(token);
+  const { data: settings, isLoading: loadingSettings } = useSettings(token);
+  const saveEvaluation = useSaveEvaluation(token);
+  const publishEvaluation = usePublishEvaluation(token);
   const [params, setParams] = useSearchParams();
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const linkedBooking = params.get('booking');
   const canPublish = user ? hasPermission(user.role, 'evaluations.publish') : false;
+  const isLoading = loadingBookings || loadingEvals || loadingSettings;
+  const error = bookingsError || evalsError;
 
   function openCard(booking: Pick<BookingDTO, 'id' | 'candidateName'>, existing?: EvaluationDTO) {
-    action.clear();
+    setActionError(null);
+    setNotice(null);
     setDraft({
       bookingId: booking.id,
       candidateName: booking.candidateName ?? 'Candidate',
@@ -54,47 +56,45 @@ export function EvaluationsPage() {
     });
   }
 
-  // Opened from "Scorecard" on the schedule page.
   useEffect(() => {
-    if (!data || !linkedBooking || !user) return;
-    const booking = data.bookings.find((b) => b.id === linkedBooking);
-    const own = data.evaluations.find((e) => e.bookingId === linkedBooking && e.interviewerId === user.id);
+    if (!bookings || !evaluations || !linkedBooking || !user) return;
+    const booking = bookings.find((b: BookingDTO) => b.id === linkedBooking);
+    const own = evaluations.find((e: EvaluationDTO) => e.bookingId === linkedBooking && e.interviewerId === user.id);
     if (booking && !own?.isPublished) openCard(booking, own);
     setParams({}, { replace: true });
-  }, [data, linkedBooking]);
+  }, [bookings, evaluations, linkedBooking]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!draft || !data || !draft.outcome) return;
-    const { outcome } = draft;
-    const saved = await action.run(
-      'save',
-      (t) =>
-        apiClient.saveEvaluation(t, {
-          bookingId: draft.bookingId,
-          scores: data.settings.defaultRubric.map((c) => ({ criterionId: c.id, score: draft.scores[c.id] ?? 0 })),
-          outcome,
-          privateNotes: draft.privateNotes,
-          candidateFeedback: draft.candidateFeedback,
-        }),
-      `Scorecard saved for ${draft.candidateName}. The candidate cannot see it until an admin publishes it.`,
-    );
-    if (!saved) return;
-    setDraft(null);
-    await reload();
+    if (!draft || !settings || !draft.outcome) return;
+    setActionError(null);
+    try {
+      await saveEvaluation.mutateAsync({
+        bookingId: draft.bookingId,
+        scores: settings.defaultRubric.map((c) => ({ criterionId: c.id, score: draft.scores[c.id] ?? 0 })),
+        outcome: draft.outcome,
+        privateNotes: draft.privateNotes,
+        candidateFeedback: draft.candidateFeedback,
+      });
+      setNotice(`Scorecard saved for ${draft.candidateName}. The candidate cannot see it until an admin publishes it.`);
+      setDraft(null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unknown error');
+    }
   }
 
   async function publish(ev: EvaluationDTO) {
-    const done = await action.run(
-      ev.id,
-      (t) => apiClient.publishEvaluation(t, { evaluationId: ev.id, publish: !ev.isPublished }),
-      ev.isPublished ? 'Withdrawn. The candidate can no longer see it.' : `Published to ${ev.candidateName}.`,
-    );
-    if (done) await reload();
+    setActionError(null);
+    try {
+      await publishEvaluation.mutateAsync({ evaluationId: ev.id, publish: !ev.isPublished });
+      setNotice(ev.isPublished ? 'Withdrawn. The candidate can no longer see it.' : `Published to ${ev.candidateName}.`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unknown error');
+    }
   }
 
-  const scored = new Set(data?.evaluations.map((e) => e.bookingId));
-  const toScore = (data?.bookings ?? []).filter((b) => b.status !== 'NO_SHOW' && hasStarted(b) && !scored.has(b.id));
+  const scored = new Set(evaluations?.map((e: EvaluationDTO) => e.bookingId));
+  const toScore = (bookings ?? []).filter((b: BookingDTO) => b.status !== 'NO_SHOW' && hasStarted(b) && !scored.has(b.id));
 
   return (
     <div className="space-y-6">
@@ -107,17 +107,17 @@ export function EvaluationsPage() {
         }
       />
 
-      {!draft && action.error && <Alert tone="error">{action.error}</Alert>}
-      {action.notice && <Alert tone="success">{action.notice}</Alert>}
-      {error && <ErrorState message={error} onRetry={() => void reload()} />}
-      {!data && !error && <LoadingState label="Loading scorecards..." />}
+      {!draft && actionError && <Alert tone="error">{actionError}</Alert>}
+      {notice && <Alert tone="success">{notice}</Alert>}
+      {error && <ErrorState message={error.message} />}
+      {isLoading && <LoadingState label="Loading scorecards..." />}
 
-      {data && (
+      {bookings && evaluations && settings && (
         <>
           {toScore.length > 0 && (
             <section className="space-y-3">
               <h2 className="text-base font-semibold text-ink">Waiting for a scorecard</h2>
-              {toScore.map((b) => (
+              {toScore.map((b: BookingDTO) => (
                 <Card key={b.id} className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
                   <div>
                     <p className="font-semibold text-ink">{b.candidateName}</p>
@@ -134,10 +134,10 @@ export function EvaluationsPage() {
 
           <section className="space-y-3">
             <h2 className="text-base font-semibold text-ink">Scorecards</h2>
-            {data.evaluations.length === 0 ? (
+            {evaluations.length === 0 ? (
               <EmptyState title="No scorecards yet" description="They appear here once an interview has been scored." />
             ) : (
-              data.evaluations.map((ev) => (
+              evaluations.map((ev: EvaluationDTO) => (
                 <Card key={ev.id} className="space-y-3 p-4 text-sm">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-1">
@@ -188,7 +188,7 @@ export function EvaluationsPage() {
                       <Button
                         size="sm"
                         variant={ev.isPublished ? 'secondary' : 'primary'}
-                        isLoading={action.busy === ev.id}
+                        isLoading={publishEvaluation.isPending}
                         onClick={() => void publish(ev)}
                       >
                         {ev.isPublished ? 'Unpublish' : 'Publish to candidate'}
@@ -203,10 +203,10 @@ export function EvaluationsPage() {
       )}
 
       <Modal open={draft !== null} title={`Scorecard: ${draft?.candidateName ?? ''}`} onClose={() => setDraft(null)}>
-        {draft && data && (
+        {draft && settings && (
           <form onSubmit={submit} className="space-y-4">
-            {action.error && <Alert tone="error">{action.error}</Alert>}
-            {data.settings.defaultRubric.map((c) => (
+            {actionError && <Alert tone="error">{actionError}</Alert>}
+            {settings.defaultRubric.map((c) => (
               <fieldset key={c.id}>
                 <legend className="text-sm font-medium text-ink">{c.label}</legend>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -255,7 +255,7 @@ export function EvaluationsPage() {
               <Button variant="secondary" onClick={() => setDraft(null)}>
                 Cancel
               </Button>
-              <Button type="submit" isLoading={action.busy === 'save'}>
+              <Button type="submit" isLoading={saveEvaluation.isPending}>
                 Save scorecard
               </Button>
             </div>

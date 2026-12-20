@@ -1,7 +1,10 @@
 import type { MiddlewareHandler } from 'hono';
 import { getCookie } from 'hono/cookie';
+import { eq } from 'drizzle-orm';
 import { AppError } from '../lib/errors';
 import { hashToken } from '../lib/crypto';
+import { getDb } from '../db/drizzle';
+import * as schema from '../db/schema';
 
 export function authMiddleware(): MiddlewareHandler {
   return async (c, next) => {
@@ -11,14 +14,26 @@ export function authMiddleware(): MiddlewareHandler {
     }
 
     const tokenHash = await hashToken(sessionToken, c.env.SESSION_SECRET);
-    const session = await c.env.DB.prepare(
-      'SELECT s.user_id, s.expires_at, s.revoked_at, u.id, u.email, u.full_name, u.role, u.status, u.timezone FROM sessions s JOIN users u ON s.user_id = u.id WHERE s.token_hash = ?'
-    ).bind(tokenHash).first() as {
-      user_id: string; expires_at: string; revoked_at: string | null;
-      id: string; email: string; full_name: string; role: string; status: string; timezone: string;
-    } | null;
+    const db = getDb(c.env.DB);
 
-    if (!session || session.revoked_at || new Date(session.expires_at) < new Date()) {
+    const session = await db
+      .select({
+        userId: schema.sessions.userId,
+        expiresAt: schema.sessions.expiresAt,
+        revokedAt: schema.sessions.revokedAt,
+        id: schema.users.id,
+        email: schema.users.email,
+        fullName: schema.users.fullName,
+        role: schema.users.role,
+        status: schema.users.status,
+        timezone: schema.users.timezone,
+      })
+      .from(schema.sessions)
+      .innerJoin(schema.users, eq(schema.sessions.userId, schema.users.id))
+      .where(eq(schema.sessions.tokenHash, tokenHash))
+      .get();
+
+    if (!session || session.revokedAt || new Date(session.expiresAt) < new Date()) {
       throw new AppError('UNAUTHORIZED', 'Session expired or invalid. Please sign in.', 401);
     }
     if (session.status !== 'ACTIVE') {
@@ -28,7 +43,7 @@ export function authMiddleware(): MiddlewareHandler {
     c.set('actor', {
       id: session.id,
       email: session.email,
-      fullName: session.full_name,
+      fullName: session.fullName,
       role: session.role as 'FOUNDER' | 'CO_FOUNDER' | 'INTERVIEWER' | 'CANDIDATE',
       status: session.status as 'ACTIVE',
       timezone: session.timezone,

@@ -10,42 +10,42 @@ import { Select } from '@/components/ui/Select';
 import { useAuth } from '@/features/auth/AuthContext';
 import { formatIst, hasStarted, humanize, isUpcoming, statusTone } from '@/features/shared/format';
 import { PageHeader } from '@/features/shared/PageHeader';
-import { useAction, useLoad } from '@/features/shared/useApi';
 import { downloadIcs } from '@/lib/ics';
 import { detectUserTimezone, formatDualTime } from '@/lib/timezone';
 import { isSafeHttpUrl } from '@/lib/validators';
-import { apiClient } from '@/services/apiClient';
+import { useAssignedBookings, useMarkAttendance } from '@/hooks/useEvaluations';
+import { useDemos } from '@/hooks/useOps';
 import type { MarkAttendancePayload } from '@/services/contract';
 import type { BookingDTO } from '@/types/domain';
-
-const load = (token: string) => ({
-  bookings: apiClient.listAssignedBookings(token),
-  demos: apiClient.listDemos(token),
-});
+import { useState } from 'react';
 
 export function InterviewerSchedulePage() {
-  const { user } = useAuth();
-  const { data, error, reload } = useLoad(load);
-  const action = useAction();
+  const { user, token } = useAuth();
+  const { data: bookings, isLoading: loadingBookings, error: bookingsError } = useAssignedBookings(token);
+  const { data: demosData, isLoading: loadingDemos } = useDemos(token);
+  const markAttendance = useMarkAttendance(token);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const timezone = user?.timezone || detectUserTimezone();
+  const isLoading = loadingBookings || loadingDemos;
+  const error = bookingsError;
 
-  // Admins can see every interview here; this page is only about their own.
-  const mine = (data?.bookings ?? []).filter((b) => b.interviewerId === user?.id);
+  const mine = (bookings ?? []).filter((b: BookingDTO) => b.interviewerId === user?.id);
   const upcoming = mine.filter(isUpcoming);
-  const past = mine.filter((b) => !isUpcoming(b)).reverse();
-  const demos = (data?.demos ?? []).filter((d) => d.status === 'SCHEDULED').reverse();
+  const past = mine.filter((b: BookingDTO) => !isUpcoming(b)).reverse();
+  const demos = (demosData ?? []).filter((d: any) => d.status === 'SCHEDULED').reverse();
 
   async function mark(booking: BookingDTO, attendance: string) {
-    const done = await action.run(
-      booking.id,
-      (t) =>
-        apiClient.markAttendance(t, {
-          bookingId: booking.id,
-          attendance: attendance as MarkAttendancePayload['attendance'],
-        }),
-      `Attendance saved for ${booking.candidateName}.`,
-    );
-    if (done) await reload();
+    setActionError(null);
+    try {
+      await markAttendance.mutateAsync({
+        bookingId: booking.id,
+        attendance: attendance as MarkAttendancePayload['attendance'],
+      });
+      setNotice(`Attendance saved for ${booking.candidateName}.`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unknown error');
+    }
   }
 
   function renderBooking(b: BookingDTO) {
@@ -71,7 +71,7 @@ export function InterviewerSchedulePage() {
                 label="Attendance"
                 aria-label={`Attendance for ${b.candidateName}`}
                 value={b.attendance}
-                disabled={action.busy !== null}
+                disabled={markAttendance.isPending}
                 onChange={(e) => void mark(b, e.target.value)}
                 options={[
                   { value: 'PENDING', label: 'Not marked', disabled: true },
@@ -117,12 +117,12 @@ export function InterviewerSchedulePage() {
     <div className="space-y-6">
       <PageHeader title="My schedule" description="Interviews assigned to you, and demos you are part of." />
 
-      {action.error && <Alert tone="error">{action.error}</Alert>}
-      {action.notice && <Alert tone="success">{action.notice}</Alert>}
-      {error && <ErrorState message={error} onRetry={() => void reload()} />}
-      {!data && !error && <LoadingState label="Loading your schedule..." />}
+      {actionError && <Alert tone="error">{actionError}</Alert>}
+      {notice && <Alert tone="success">{notice}</Alert>}
+      {error && <ErrorState message={error.message} />}
+      {isLoading && <LoadingState label="Loading your schedule..." />}
 
-      {data && (
+      {bookings && (
         <>
           <section className="space-y-3">
             <h2 className="text-base font-semibold text-ink">Upcoming interviews</h2>

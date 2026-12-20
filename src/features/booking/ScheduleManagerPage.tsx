@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import {
   CalendarCog,
   Coffee,
@@ -25,8 +25,9 @@ import {
   parseHHMMToMinutes,
 } from '@/lib/scheduling';
 import { CANONICAL_TIMEZONE } from '@/lib/timezone';
-import { apiClient } from '@/services/apiClient';
-import type { PanelBreakSetting, PlatformSettings, SlotDTO } from '@/types/domain';
+import { useSettings, useUpdateSettings } from '@/hooks/useSettings';
+import { useSlots, useGenerateSlots, useUpdateSlot } from '@/hooks/useSlots';
+import type { PanelBreakSetting, PlatformSettings } from '@/types/domain';
 
 function formatIstRange(startUtc: string, endUtc: string): string {
   const fmt = new Intl.DateTimeFormat('en-US', {
@@ -43,84 +44,82 @@ export function ScheduleManagerPage() {
   const saturdays = getUpcomingSaturdaysIst(6);
 
   const [selectedDate, setSelectedDate] = useState<string>(saturdays[1] ?? saturdays[0] ?? '');
-  const [settings, setSettings] = useState<PlatformSettings | null>(null);
-  const [slots, setSlots] = useState<SlotDTO[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+
+  // Local settings draft for the template form
+  const [settingsDraft, setSettingsDraft] = useState<PlatformSettings | null>(null);
 
   // Add-break inline inputs
   const [newBreakLabel, setNewBreakLabel] = useState('');
   const [newBreakStart, setNewBreakStart] = useState('15:30');
   const [newBreakEnd, setNewBreakEnd] = useState('15:45');
 
-  const loadSchedule = useCallback(async () => {
-    if (!token) return;
-    setLoading(true);
-    setLoadError(null);
-    const [settingsRes, slotsRes] = await Promise.all([
-      apiClient.getSettings(token),
-      apiClient.listSlots(token, selectedDate),
-    ]);
-    setLoading(false);
+  const { data: serverSettings, isLoading: settingsLoading, error: settingsError, refetch: refetchSettings } = useSettings(token);
+  const { data: slots = [], isLoading: slotsLoading, error: slotsError, refetch: refetchSlots } = useSlots(token, selectedDate);
 
-    if (!settingsRes.ok) {
-      setLoadError(settingsRes.error.message);
-      return;
-    }
-    if (!slotsRes.ok) {
-      setLoadError(slotsRes.error.message);
-      return;
-    }
-    setSettings(settingsRes.data);
-    setSlots(slotsRes.data);
-  }, [token, selectedDate]);
+  // Use draft if the user has edited locally; otherwise use server data
+  const settings = settingsDraft ?? serverSettings ?? null;
 
-  useEffect(() => {
-    void loadSchedule();
-  }, [loadSchedule]);
+  const loading = settingsLoading || slotsLoading;
+  const loadError = settingsError ?? slotsError;
 
-  async function handleToggleBookingsOpen() {
-    if (!token || !settings) return;
-    setError(null);
-    setStatusMsg(null);
-    setSaving(true);
-    const res = await apiClient.updateSettings(token, { bookingsOpen: !settings.bookingsOpen });
-    setSaving(false);
-    if (!res.ok) {
-      setError(res.error.message);
-      return;
-    }
-    setSettings(res.data);
-    setStatusMsg(res.data.bookingsOpen ? 'Bookings are now OPEN to candidates.' : 'Bookings are now CLOSED.');
+  const updateSettingsMutation = useUpdateSettings(token);
+  const generateSlotsMutation = useGenerateSlots(token);
+  const updateSlotMutation = useUpdateSlot(token);
+  const saving = updateSettingsMutation.isPending || generateSlotsMutation.isPending || updateSlotMutation.isPending;
+
+  // Sync draft when server settings arrive for the first time
+  if (serverSettings && !settingsDraft) {
+    // Will be set on next render via the fallback above
   }
 
-  async function handleSaveTemplate(e: FormEvent) {
-    e.preventDefault();
-    if (!token || !settings) return;
+  function editSettings(patch: Partial<PlatformSettings>) {
+    if (!settings) return;
+    setSettingsDraft({ ...settings, ...patch });
+  }
+
+  function handleToggleBookingsOpen() {
+    if (!settings) return;
     setError(null);
     setStatusMsg(null);
-    setSaving(true);
-    const res = await apiClient.updateSettings(token, {
-      windowStartHourIst: settings.windowStartHourIst,
-      windowEndHourIst: settings.windowEndHourIst,
-      defaultDurationMin: settings.defaultDurationMin,
-      bufferMinutes: settings.bufferMinutes,
-      defaultCapacityPerSlot: settings.defaultCapacityPerSlot,
-      cancelCutoffHours: settings.cancelCutoffHours,
-      bookingDeadlineHours: settings.bookingDeadlineHours,
-      maxActiveBookingsPerCandidate: settings.maxActiveBookingsPerCandidate,
-      defaultBreaks: settings.defaultBreaks,
-    });
-    setSaving(false);
-    if (!res.ok) {
-      setError(res.error.message);
-      return;
-    }
-    setSettings(res.data);
-    setStatusMsg('Default Saturday template and panel breaks saved.');
+    updateSettingsMutation.mutate(
+      { bookingsOpen: !settings.bookingsOpen },
+      {
+        onSuccess: (data) => {
+          setSettingsDraft(data);
+          setStatusMsg(data.bookingsOpen ? 'Bookings are now OPEN to candidates.' : 'Bookings are now CLOSED.');
+        },
+        onError: (err) => setError(err.message),
+      },
+    );
+  }
+
+  function handleSaveTemplate(e: FormEvent) {
+    e.preventDefault();
+    if (!settings) return;
+    setError(null);
+    setStatusMsg(null);
+    updateSettingsMutation.mutate(
+      {
+        windowStartHourIst: settings.windowStartHourIst,
+        windowEndHourIst: settings.windowEndHourIst,
+        defaultDurationMin: settings.defaultDurationMin,
+        bufferMinutes: settings.bufferMinutes,
+        defaultCapacityPerSlot: settings.defaultCapacityPerSlot,
+        cancelCutoffHours: settings.cancelCutoffHours,
+        bookingDeadlineHours: settings.bookingDeadlineHours,
+        maxActiveBookingsPerCandidate: settings.maxActiveBookingsPerCandidate,
+        defaultBreaks: settings.defaultBreaks,
+      },
+      {
+        onSuccess: (data) => {
+          setSettingsDraft(data);
+          setStatusMsg('Default Saturday template and panel breaks saved.');
+        },
+        onError: (err) => setError(err.message),
+      },
+    );
   }
 
   function handleAddBreak() {
@@ -138,8 +137,7 @@ export function ScheduleManagerPage() {
       endMinuteIst: endMin,
     };
     setError(null);
-    setSettings({
-      ...settings,
+    editSettings({
       defaultBreaks: [...settings.defaultBreaks, nextBreak].sort(
         (a, b) => a.startMinuteIst - b.startMinuteIst,
       ),
@@ -149,59 +147,65 @@ export function ScheduleManagerPage() {
 
   function handleRemoveBreak(id: string) {
     if (!settings) return;
-    setSettings({
-      ...settings,
+    editSettings({
       defaultBreaks: settings.defaultBreaks.filter((b) => b.id !== id),
     });
   }
 
-  async function handleGenerateFromTemplate(replaceExisting: boolean) {
-    if (!token) return;
+  function handleGenerateFromTemplate(replaceExisting: boolean) {
     if (!isSaturdayIst(selectedDate)) {
       setError('Selected date must be a Saturday.');
       return;
     }
     setError(null);
     setStatusMsg(null);
-    setSaving(true);
-    const res = await apiClient.generateSaturdaySlots(token, {
-      dateIst: selectedDate,
-      replaceOpenUnbooked: replaceExisting,
-    });
-    setSaving(false);
-    if (!res.ok) {
-      setError(res.error.message);
-      return;
-    }
-    setSlots(res.data);
-    setStatusMsg(`Generated ${res.data.length} slots (including panel breaks) for ${selectedDate}.`);
+    generateSlotsMutation.mutate(
+      {
+        dateIst: selectedDate,
+        replaceOpenUnbooked: replaceExisting,
+      },
+      {
+        onSuccess: (data) => {
+          setStatusMsg(`Generated ${data.length} slots (including panel breaks) for ${selectedDate}.`);
+          void refetchSlots();
+        },
+        onError: (err) => setError(err.message),
+      },
+    );
   }
 
-  async function handleToggleBlock(slot: SlotDTO) {
-    if (!token || slot.slotType === 'BREAK') return;
+  function handleToggleBlock(slot: { id: string; slotType: string; status: string; label: string }) {
+    if (slot.slotType === 'BREAK') return;
     setError(null);
     setStatusMsg(null);
     const nextStatus = slot.status === 'BLOCKED' ? 'OPEN' : 'BLOCKED';
-    const res = await apiClient.updateSlot(token, { slotId: slot.id, status: nextStatus });
-    if (!res.ok) {
-      setError(res.error.message);
-      return;
-    }
-    setSlots((prev) => prev.map((s) => (s.id === slot.id ? res.data : s)));
-    setStatusMsg(`${slot.label} is now ${res.data.status}.`);
+    updateSlotMutation.mutate(
+      { slotId: slot.id, status: nextStatus },
+      {
+        onSuccess: (data) => {
+          setStatusMsg(`${slot.label} is now ${data.status}.`);
+        },
+        onError: (err) => setError(err.message),
+      },
+    );
   }
 
-  async function handleCapacityDelta(slot: SlotDTO, delta: number) {
-    if (!token || slot.slotType === 'BREAK') return;
+  function handleCapacityDelta(slot: { id: string; slotType: string; capacity: number }, delta: number) {
+    if (slot.slotType === 'BREAK') return;
     const nextCap = slot.capacity + delta;
     if (nextCap < 1) return;
     setError(null);
-    const res = await apiClient.updateSlot(token, { slotId: slot.id, capacity: nextCap });
-    if (!res.ok) {
-      setError(res.error.message);
-      return;
-    }
-    setSlots((prev) => prev.map((s) => (s.id === slot.id ? res.data : s)));
+    updateSlotMutation.mutate(
+      { slotId: slot.id, capacity: nextCap },
+      {
+        onError: (err) => setError(err.message),
+      },
+    );
+  }
+
+  function handleRefresh() {
+    void refetchSettings();
+    void refetchSlots();
   }
 
   return (
@@ -216,7 +220,7 @@ export function ScheduleManagerPage() {
         <Button
           variant="secondary"
           size="sm"
-          onClick={() => void loadSchedule()}
+          onClick={handleRefresh}
           leftIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
         >
           Refresh
@@ -229,7 +233,7 @@ export function ScheduleManagerPage() {
       {loading ? (
         <LoadingState label="Loading schedule configuration..." />
       ) : loadError || !settings ? (
-        <ErrorState message={loadError ?? 'Unable to load schedule settings.'} onRetry={() => void loadSchedule()} />
+        <ErrorState message={loadError?.message ?? 'Unable to load schedule settings.'} onRetry={handleRefresh} />
       ) : (
         <>
           {/* Global Open / Close Control */}
@@ -285,7 +289,7 @@ export function ScheduleManagerPage() {
                   max={22}
                   value={settings.windowStartHourIst}
                   onChange={(e) =>
-                    setSettings({ ...settings, windowStartHourIst: Number(e.target.value) })
+                    editSettings({ windowStartHourIst: Number(e.target.value) })
                   }
                 />
                 <Input
@@ -295,15 +299,14 @@ export function ScheduleManagerPage() {
                   max={24}
                   value={settings.windowEndHourIst}
                   onChange={(e) =>
-                    setSettings({ ...settings, windowEndHourIst: Number(e.target.value) })
+                    editSettings({ windowEndHourIst: Number(e.target.value) })
                   }
                 />
                 <Select
                   label="Slot duration"
                   value={String(settings.defaultDurationMin)}
                   onChange={(e) =>
-                    setSettings({
-                      ...settings,
+                    editSettings({
                       defaultDurationMin: Number(e.target.value) === 45 ? 45 : 60,
                     })
                   }
@@ -319,7 +322,7 @@ export function ScheduleManagerPage() {
                   max={60}
                   value={settings.bufferMinutes}
                   onChange={(e) =>
-                    setSettings({ ...settings, bufferMinutes: Number(e.target.value) })
+                    editSettings({ bufferMinutes: Number(e.target.value) })
                   }
                 />
                 <Input
@@ -329,7 +332,7 @@ export function ScheduleManagerPage() {
                   max={50}
                   value={settings.defaultCapacityPerSlot}
                   onChange={(e) =>
-                    setSettings({ ...settings, defaultCapacityPerSlot: Number(e.target.value) })
+                    editSettings({ defaultCapacityPerSlot: Number(e.target.value) })
                   }
                 />
                 <Input
@@ -339,7 +342,7 @@ export function ScheduleManagerPage() {
                   max={168}
                   value={settings.bookingDeadlineHours}
                   onChange={(e) =>
-                    setSettings({ ...settings, bookingDeadlineHours: Number(e.target.value) })
+                    editSettings({ bookingDeadlineHours: Number(e.target.value) })
                   }
                 />
                 <Input
@@ -349,7 +352,7 @@ export function ScheduleManagerPage() {
                   max={168}
                   value={settings.cancelCutoffHours}
                   onChange={(e) =>
-                    setSettings({ ...settings, cancelCutoffHours: Number(e.target.value) })
+                    editSettings({ cancelCutoffHours: Number(e.target.value) })
                   }
                 />
                 <Input
@@ -359,8 +362,7 @@ export function ScheduleManagerPage() {
                   max={10}
                   value={settings.maxActiveBookingsPerCandidate}
                   onChange={(e) =>
-                    setSettings({
-                      ...settings,
+                    editSettings({
                       maxActiveBookingsPerCandidate: Number(e.target.value),
                     })
                   }

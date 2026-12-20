@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/Input';
 import { useAuth } from '@/features/auth/AuthContext';
 import { hasPermission, ROLE_LABELS } from '@/lib/rbac';
 import { CANONICAL_TIMEZONE } from '@/lib/timezone';
-import { apiClient } from '@/services/apiClient';
+import { useUpdateProfile } from '@/hooks/useUsers';
 import type { Permission } from '@/types/domain';
 
 const KEY_PERMISSIONS: Array<{ key: Permission; label: string }> = [
@@ -27,26 +27,27 @@ export function SecurityOverviewPage() {
   const { user, token, updateLocalUser } = useAuth();
   const [fullName, setFullName] = useState(user?.fullName ?? '');
   const [timezone, setTimezone] = useState(user?.timezone ?? CANONICAL_TIMEZONE);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  const profileMutation = useUpdateProfile(token);
+
   if (!user) return null;
 
-  async function handleSaveProfile(e: FormEvent) {
+  function handleSaveProfile(e: FormEvent) {
     e.preventDefault();
-    if (!token) return;
     setError(null);
     setSuccess(null);
-    setSaving(true);
-    const res = await apiClient.updateSelfProfile(token, { fullName, timezone });
-    setSaving(false);
-    if (!res.ok) {
-      setError(res.error.message);
-      return;
-    }
-    updateLocalUser(res.data);
-    setSuccess('Profile updated. Role and account status remain protected server-side.');
+    profileMutation.mutate(
+      { fullName, timezone },
+      {
+        onSuccess: (data) => {
+          updateLocalUser(data);
+          setSuccess('Profile updated. Role and account status remain protected server-side.');
+        },
+        onError: (err) => setError(err.message),
+      },
+    );
   }
 
   return (
@@ -83,7 +84,7 @@ export function SecurityOverviewPage() {
             />
           </div>
           <div className="flex justify-end">
-            <Button type="submit" isLoading={saving}>
+            <Button type="submit" isLoading={profileMutation.isPending}>
               Save profile
             </Button>
           </div>

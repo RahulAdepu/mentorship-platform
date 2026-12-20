@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { CalendarCheck2, CalendarClock, Coffee, RefreshCw } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
@@ -13,8 +13,10 @@ import { isUpcoming } from '@/features/shared/format';
 import { getUpcomingSaturdaysIst } from '@/lib/scheduling';
 import { detectUserTimezone, formatDualTime } from '@/lib/timezone';
 import { createRequestId } from '@/lib/validators';
-import { apiClient } from '@/services/apiClient';
-import type { BookingDTO, PlatformSettings, SlotDTO } from '@/types/domain';
+import { useSettings } from '@/hooks/useSettings';
+import { useSlots } from '@/hooks/useSlots';
+import { useMyBookings, useCreateBooking, useCancelBooking, useRescheduleBooking } from '@/hooks/useBookings';
+import type { BookingDTO, SlotDTO } from '@/types/domain';
 
 export function CandidateBookingPage() {
   const { token, user } = useAuth();
@@ -22,13 +24,16 @@ export function CandidateBookingPage() {
   const userTz = user?.timezone || detectUserTimezone();
 
   const [selectedDate, setSelectedDate] = useState<string>(saturdays[1] ?? saturdays[0] ?? '');
-  const [settings, setSettings] = useState<PlatformSettings | null>(null);
-  const [slots, setSlots] = useState<SlotDTO[]>([]);
-  const [myBookings, setMyBookings] = useState<BookingDTO[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const { data: settings } = useSettings(token);
+  const { data: slots = [], isLoading: slotsLoading, error: slotsError, refetch: refetchSlots } = useSlots(token, selectedDate);
+  const { data: myBookings = [], refetch: refetchBookings } = useMyBookings(token);
+
+  const loading = slotsLoading;
+  const loadError = slotsError;
+
+  const createBookingMut = useCreateBooking(token);
+  const cancelBookingMut = useCancelBooking(token);
+  const rescheduleMut = useRescheduleBooking(token);
 
   // Book modal
   const [bookTarget, setBookTarget] = useState<SlotDTO | null>(null);
@@ -44,37 +49,13 @@ export function CandidateBookingPage() {
   const [rescheduleBooking, setRescheduleBooking] = useState<BookingDTO | null>(null);
   const [rescheduleReason, setRescheduleReason] = useState('');
 
-  const loadData = useCallback(async () => {
-    if (!token) return;
-    setLoading(true);
-    setLoadError(null);
-    const [settingsRes, slotsRes, mineRes] = await Promise.all([
-      apiClient.getSettings(token),
-      apiClient.listSlots(token, selectedDate),
-      apiClient.listMyBookings(token),
-    ]);
-    setLoading(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-    if (!settingsRes.ok) {
-      setLoadError(settingsRes.error.message);
-      return;
-    }
-    if (!slotsRes.ok) {
-      setLoadError(slotsRes.error.message);
-      return;
-    }
-    if (!mineRes.ok) {
-      setLoadError(mineRes.error.message);
-      return;
-    }
-    setSettings(settingsRes.data);
-    setSlots(slotsRes.data);
-    setMyBookings(mineRes.data);
-  }, [token, selectedDate]);
-
-  useEffect(() => {
-    void loadData();
-  }, [loadData]);
+  function reload() {
+    void refetchSlots();
+    void refetchBookings();
+  }
 
   const activeBooking = myBookings.find(isUpcoming) ?? null;
 
@@ -87,63 +68,56 @@ export function CandidateBookingPage() {
 
   async function handleConfirmBooking(e: FormEvent) {
     e.preventDefault();
-    if (!token || !bookTarget) return;
+    if (!bookTarget) return;
     setActionError(null);
     setSubmitting(true);
 
-    if (rescheduleBooking) {
-      const res = await apiClient.rescheduleBooking(token, {
-        bookingId: rescheduleBooking.id,
-        newSlotId: bookTarget.id,
-        reason: rescheduleReason || 'Preferred a different time slot',
-        idempotencyKey,
-      });
-      setSubmitting(false);
-      if (!res.ok) {
-        setActionError(res.error.message);
-        return;
+    try {
+      if (rescheduleBooking) {
+        const data = await rescheduleMut.mutateAsync({
+          bookingId: rescheduleBooking.id,
+          newSlotId: bookTarget.id,
+          reason: rescheduleReason || 'Preferred a different time slot',
+          idempotencyKey,
+        });
+        setBookTarget(null);
+        setRescheduleBooking(null);
+        setRescheduleReason('');
+        setActionSuccess(`Rescheduled to ${data.slotDateIst} (${data.slotLabel}).`);
+      } else {
+        const data = await createBookingMut.mutateAsync({
+          slotId: bookTarget.id,
+          topicNote,
+          idempotencyKey,
+        });
+        setBookTarget(null);
+        setActionSuccess(`Interview confirmed for ${data.slotDateIst} (${data.slotLabel}).`);
       }
-      setBookTarget(null);
-      setRescheduleBooking(null);
-      setRescheduleReason('');
-      setActionSuccess(`Rescheduled to ${res.data.slotDateIst} (${res.data.slotLabel}).`);
-      await loadData();
-      return;
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setSubmitting(false);
     }
-
-    const res = await apiClient.createBooking(token, {
-      slotId: bookTarget.id,
-      topicNote,
-      idempotencyKey,
-    });
-    setSubmitting(false);
-    if (!res.ok) {
-      setActionError(res.error.message);
-      return;
-    }
-    setBookTarget(null);
-    setActionSuccess(`Interview confirmed for ${res.data.slotDateIst} (${res.data.slotLabel}).`);
-    await loadData();
   }
 
   async function handleConfirmCancel(e: FormEvent) {
     e.preventDefault();
-    if (!token || !cancelTarget) return;
+    if (!cancelTarget) return;
     setActionError(null);
     setSubmitting(true);
-    const res = await apiClient.cancelBooking(token, {
-      bookingId: cancelTarget.id,
-      reason: cancelReason,
-    });
-    setSubmitting(false);
-    if (!res.ok) {
-      setActionError(res.error.message);
-      return;
+    try {
+      await cancelBookingMut.mutateAsync({
+        bookingId: cancelTarget.id,
+        reason: cancelReason,
+      });
+      setCancelTarget(null);
+      setCancelReason('');
+      setActionSuccess('Your booking has been cancelled and the seat released.');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setSubmitting(false);
     }
-    setCancelTarget(null);
-    setCancelReason('');
-    setActionSuccess('Your booking has been cancelled and the seat released.');
-    await loadData();
   }
 
   return (
@@ -158,7 +132,7 @@ export function CandidateBookingPage() {
         <Button
           variant="secondary"
           size="sm"
-          onClick={() => void loadData()}
+          onClick={reload}
           leftIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
         >
           Refresh
@@ -266,7 +240,7 @@ export function CandidateBookingPage() {
       {loading ? (
         <LoadingState label="Loading Saturday slots..." />
       ) : loadError ? (
-        <ErrorState message={loadError} onRetry={() => void loadData()} />
+        <ErrorState message={loadError.message} onRetry={reload} />
       ) : slots.length === 0 ? (
         <EmptyState
           icon={<CalendarClock className="h-6 w-6" aria-hidden="true" />}

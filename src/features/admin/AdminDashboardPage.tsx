@@ -4,46 +4,51 @@ import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { Badge } from '@/components/ui/Badge';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Stat } from '@/components/ui/Stat';
+import { useAuth } from '@/features/auth/AuthContext';
 import { formatIst, hasStarted, isUpcoming } from '@/features/shared/format';
 import { PageHeader } from '@/features/shared/PageHeader';
-import { useLoad } from '@/features/shared/useApi';
-import { apiClient } from '@/services/apiClient';
-
-const load = (token: string) => ({
-  settings: apiClient.getSettings(token),
-  bookings: apiClient.listAllBookings(token),
-  slots: apiClient.listSlots(token),
-  waitlists: apiClient.listAllWaitlists(token),
-  switches: apiClient.listAllSwitchRequests(token),
-  evaluations: apiClient.listEvaluations(token),
-  notifications: apiClient.listNotifications(token),
-});
+import { useSettings } from '@/hooks/useSettings';
+import { useAllBookings } from '@/hooks/useBookings';
+import { useSlots } from '@/hooks/useSlots';
+import { useAllWaitlists, useAllSwitchRequests } from '@/hooks/useAdmin';
+import { useEvaluations } from '@/hooks/useEvaluations';
+import { useNotifications } from '@/hooks/useNotifications';
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export function AdminDashboardPage() {
-  const { data, error, reload } = useLoad(load);
+  const { token } = useAuth();
+  const { data: settings, error: settingsErr } = useSettings(token);
+  const { data: bookings = [], error: bookingsErr } = useAllBookings(token);
+  const { data: slots = [] } = useSlots(token);
+  const { data: waitlists = [] } = useAllWaitlists(token);
+  const { data: switches = [] } = useAllSwitchRequests(token);
+  const { data: evaluations = [] } = useEvaluations(token);
+  const { data: notifications = [] } = useNotifications(token);
 
-  const upcoming = (data?.bookings ?? [])
+  const error = settingsErr ?? bookingsErr;
+  const loaded = settings !== undefined;
+
+  const upcoming = bookings
     .filter(isUpcoming)
     .sort((a, b) => a.slotStartUtc.localeCompare(b.slotStartUtc));
-  const openSlots = (data?.slots ?? []).filter(
+  const openSlots = slots.filter(
     (s) => s.slotType === 'INTERVIEW' && s.status === 'OPEN' && Date.parse(s.startUtc) > Date.now(),
   );
 
   const unassigned = upcoming.filter((b) => !b.interviewerId).length;
-  const scored = new Set(data?.evaluations.map((e) => e.bookingId));
-  const unscored = (data?.bookings ?? []).filter(
+  const scored = new Set(evaluations.map((e) => e.bookingId));
+  const unscored = bookings.filter(
     (b) => (b.status === 'CONFIRMED' || b.status === 'COMPLETED') && hasStarted(b) && !scored.has(b.id),
   ).length;
-  const switches = data?.switches.filter((s) => s.status === 'PENDING' || s.status === 'COUNTERPARTY_ACCEPTED').length ?? 0;
-  const waiting = data?.waitlists.filter((w) => w.status === 'WAITING').length ?? 0;
-  const unpublished = data?.evaluations.filter((e) => !e.isPublished).length ?? 0;
-  const failed = data?.notifications.filter((n) => n.status === 'DEAD_LETTER').length ?? 0;
+  const switchCount = switches.filter((s) => s.status === 'PENDING' || s.status === 'COUNTERPARTY_ACCEPTED').length;
+  const waiting = waitlists.filter((w) => w.status === 'WAITING').length;
+  const unpublished = evaluations.filter((e) => !e.isPublished).length;
+  const failed = notifications.filter((n) => n.status === 'DEAD_LETTER').length;
 
   const tasks = [
     { n: unassigned, text: `${plural(unassigned, 'upcoming interview')} without an interviewer`, to: '/admin/bookings' },
-    { n: switches, text: `${plural(switches, 'slot switch request')} to review`, to: '/admin/bookings?tab=switches' },
+    { n: switchCount, text: `${plural(switchCount, 'slot switch request')} to review`, to: '/admin/bookings?tab=switches' },
     { n: waiting, text: `${plural(waiting, 'candidate')} on the waiting list`, to: '/admin/bookings?tab=waitlist' },
     { n: unscored, text: `${plural(unscored, 'past interview')} without a scorecard`, to: '/interviewer/evaluations' },
     { n: unpublished, text: `${plural(unpublished, 'scorecard')} not yet published`, to: '/interviewer/evaluations' },
@@ -56,24 +61,24 @@ export function AdminDashboardPage() {
         title="Admin & Operations Portal"
         description="What needs attention, and who is interviewing next."
         action={
-          data && (
-            <Badge tone={data.settings.bookingsOpen ? 'success' : 'danger'}>
-              Bookings {data.settings.bookingsOpen ? 'open' : 'closed'}
+          settings && (
+            <Badge tone={settings.bookingsOpen ? 'success' : 'danger'}>
+              Bookings {settings.bookingsOpen ? 'open' : 'closed'}
             </Badge>
           )
         }
       />
 
-      {error && <ErrorState message={error} onRetry={() => void reload()} />}
-      {!data && !error && <LoadingState label="Loading overview..." />}
+      {error && <ErrorState message={error.message} />}
+      {!loaded && !error && <LoadingState label="Loading overview..." />}
 
-      {data && (
+      {loaded && (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat label="Upcoming interviews" value={upcoming.length} />
             <Stat label="Open seats" value={openSlots.reduce((sum, s) => sum + s.availableSeats, 0)} />
             <Stat label="On the waiting list" value={waiting} />
-            <Stat label="Scorecards" value={data.evaluations.length} />
+            <Stat label="Scorecards" value={evaluations.length} />
           </div>
 
           <Card>

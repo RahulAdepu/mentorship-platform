@@ -22,9 +22,10 @@ export async function appendAudit(
 ): Promise<void> {
   await db.prepare(
     `INSERT INTO audit_logs (id, timestamp_utc, actor_id, actor_role, action, entity_type, entity_id, summary, diff_sanitized)
-     VALUES (?, strftime('%Y-%m-%dT%H:%M:%fZ','now'), ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(
     generateId('aud'),
+    new Date().toISOString(),
     actor?.id ?? 'system',
     actor?.role ?? 'SYSTEM',
     action,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Award, ListOrdered, Repeat2, RefreshCw } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
@@ -12,14 +12,17 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { isUpcoming } from '@/features/shared/format';
 import { getUpcomingSaturdaysIst } from '@/lib/scheduling';
 import { detectUserTimezone, formatDualTime } from '@/lib/timezone';
-import { apiClient } from '@/services/apiClient';
-import type {
-  BookingDTO,
-  PublishedEvaluationDTO,
-  SlotDTO,
-  SlotSwitchRequestDTO,
-  WaitlistDTO,
-} from '@/types/domain';
+import {
+  useMyBookings,
+  useMyResults,
+  useMyWaitlists,
+  useMySwitchRequests,
+  useJoinWaitlist,
+  useLeaveWaitlist,
+  useCreateSwitchRequest,
+  useCancelSwitchRequest,
+} from '@/hooks/useBookings';
+import { useSlots } from '@/hooks/useSlots';
 
 type ActiveTab = 'history' | 'switch' | 'waitlist';
 
@@ -29,125 +32,98 @@ export function CandidateHistoryPage() {
   const saturdays = getUpcomingSaturdaysIst(4);
 
   const [tab, setTab] = useState<ActiveTab>('history');
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  const [bookings, setBookings] = useState<BookingDTO[]>([]);
-  const [results, setResults] = useState<PublishedEvaluationDTO[]>([]);
-  const [waitlists, setWaitlists] = useState<WaitlistDTO[]>([]);
-  const [switches, setSwitches] = useState<SlotSwitchRequestDTO[]>([]);
-  const [availableSlots, setAvailableSlots] = useState<SlotDTO[]>([]);
-
   // Waitlist form
   const [waitlistDate, setWaitlistDate] = useState<string>(saturdays[1] ?? saturdays[0] ?? '');
-  const [submitting, setSubmitting] = useState(false);
 
   // Switch request form
   const [switchTargetSlotId, setSwitchTargetSlotId] = useState('');
   const [switchReason, setSwitchReason] = useState('');
 
-  const loadAll = useCallback(async () => {
-    if (!token) return;
-    setLoading(true);
-    setLoadError(null);
-    const [bRes, rRes, wRes, swRes, slRes] = await Promise.all([
-      apiClient.listMyBookings(token),
-      apiClient.listMyPublishedResults(token),
-      apiClient.listMyWaitlists(token),
-      apiClient.listMySwitchRequests(token),
-      apiClient.listSlots(token),
-    ]);
-    setLoading(false);
+  const { data: bookings = [], isLoading: bLoading, error: bError, refetch: refetchBookings } = useMyBookings(token);
+  const { data: results = [], isLoading: rLoading, error: rError } = useMyResults(token);
+  const { data: waitlists = [], isLoading: wLoading, error: wError } = useMyWaitlists(token);
+  const { data: switches = [], isLoading: swLoading, error: swError } = useMySwitchRequests(token);
+  const { data: allSlots = [], isLoading: slLoading, error: slError } = useSlots(token);
 
-    if (!bRes.ok || !rRes.ok || !wRes.ok || !swRes.ok || !slRes.ok) {
-      setLoadError('Could not load history and requests. Please retry.');
-      return;
-    }
+  const loading = bLoading || rLoading || wLoading || swLoading || slLoading;
+  const loadError = bError ?? rError ?? wError ?? swError ?? slError;
 
-    setBookings(bRes.data);
-    setResults(rRes.data);
-    setWaitlists(wRes.data);
-    setSwitches(swRes.data);
-    setAvailableSlots(slRes.data.filter((s) => s.slotType === 'INTERVIEW'));
-  }, [token]);
-
-  useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+  const joinWaitlistMutation = useJoinWaitlist(token);
+  const leaveWaitlistMutation = useLeaveWaitlist(token);
+  const createSwitchMutation = useCreateSwitchRequest(token);
+  const cancelSwitchMutation = useCancelSwitchRequest(token);
+  const submitting = joinWaitlistMutation.isPending || leaveWaitlistMutation.isPending || createSwitchMutation.isPending || cancelSwitchMutation.isPending;
 
   const activeBooking = bookings.find(isUpcoming) ?? null;
+  const availableSlots = allSlots.filter((s) => s.slotType === 'INTERVIEW');
   const switchCandidateSlots = availableSlots.filter(
     (s) => s.id !== activeBooking?.slotId && s.status !== 'CANCELLED' && s.status !== 'BLOCKED',
   );
 
-  async function handleJoinWaitlist(e: FormEvent) {
-    e.preventDefault();
-    if (!token) return;
-    setActionError(null);
-    setActionSuccess(null);
-    setSubmitting(true);
-    const res = await apiClient.joinWaitlist(token, { targetDateIst: waitlistDate });
-    setSubmitting(false);
-    if (!res.ok) {
-      setActionError(res.error.message);
-      return;
-    }
-    setActionSuccess(`Joined waitlist for ${res.data.targetDateIst} at position #${res.data.position}.`);
-    await loadAll();
+  function refetchAll() {
+    void refetchBookings();
   }
 
-  async function handleLeaveWaitlist(id: string) {
-    if (!token) return;
+  function handleJoinWaitlist(e: FormEvent) {
+    e.preventDefault();
     setActionError(null);
     setActionSuccess(null);
-    const res = await apiClient.leaveWaitlist(token, id);
-    if (!res.ok) {
-      setActionError(res.error.message);
-      return;
-    }
-    setActionSuccess('Removed from waiting list.');
-    await loadAll();
+    joinWaitlistMutation.mutate(
+      { targetDateIst: waitlistDate },
+      {
+        onSuccess: (data) => {
+          setActionSuccess(`Joined waitlist for ${data.targetDateIst} at position #${data.position}.`);
+        },
+        onError: (err) => setActionError(err.message),
+      },
+    );
   }
 
-  async function handleCreateSwitch(e: FormEvent) {
+  function handleLeaveWaitlist(id: string) {
+    setActionError(null);
+    setActionSuccess(null);
+    leaveWaitlistMutation.mutate(id, {
+      onSuccess: () => setActionSuccess('Removed from waiting list.'),
+      onError: (err) => setActionError(err.message),
+    });
+  }
+
+  function handleCreateSwitch(e: FormEvent) {
     e.preventDefault();
-    if (!token || !activeBooking) return;
+    if (!activeBooking) return;
     setActionError(null);
     setActionSuccess(null);
     if (!switchTargetSlotId) {
       setActionError('Select a preferred target slot.');
       return;
     }
-    setSubmitting(true);
-    const res = await apiClient.createSwitchRequest(token, {
-      requesterBookingId: activeBooking.id,
-      targetSlotId: switchTargetSlotId,
-      reason: switchReason,
-    });
-    setSubmitting(false);
-    if (!res.ok) {
-      setActionError(res.error.message);
-      return;
-    }
-    setSwitchReason('');
-    setSwitchTargetSlotId('');
-    setActionSuccess('Slot-switch request submitted for review.');
-    await loadAll();
+    createSwitchMutation.mutate(
+      {
+        requesterBookingId: activeBooking.id,
+        targetSlotId: switchTargetSlotId,
+        reason: switchReason,
+      },
+      {
+        onSuccess: () => {
+          setSwitchReason('');
+          setSwitchTargetSlotId('');
+          setActionSuccess('Slot-switch request submitted for review.');
+        },
+        onError: (err) => setActionError(err.message),
+      },
+    );
   }
 
-  async function handleCancelSwitch(id: string) {
-    if (!token) return;
+  function handleCancelSwitch(id: string) {
     setActionError(null);
     setActionSuccess(null);
-    const res = await apiClient.cancelSwitchRequest(token, id);
-    if (!res.ok) {
-      setActionError(res.error.message);
-      return;
-    }
-    setActionSuccess('Slot-switch request cancelled.');
-    await loadAll();
+    cancelSwitchMutation.mutate(id, {
+      onSuccess: () => setActionSuccess('Slot-switch request cancelled.'),
+      onError: (err) => setActionError(err.message),
+    });
   }
 
   return (
@@ -164,7 +140,7 @@ export function CandidateHistoryPage() {
         <Button
           variant="secondary"
           size="sm"
-          onClick={() => void loadAll()}
+          onClick={refetchAll}
           leftIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
         >
           Refresh
@@ -204,7 +180,7 @@ export function CandidateHistoryPage() {
       {loading ? (
         <LoadingState label="Loading your records..." />
       ) : loadError ? (
-        <ErrorState message={loadError} onRetry={() => void loadAll()} />
+        <ErrorState message={loadError.message} onRetry={refetchAll} />
       ) : tab === 'history' ? (
         <div className="space-y-6">
           {/* Published Results */}

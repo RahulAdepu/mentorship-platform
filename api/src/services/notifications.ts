@@ -10,21 +10,24 @@ interface QueueItem {
 
 export async function enqueueNotifications(db: D1Database, items: QueueItem[]): Promise<void> {
   if (!items.length) return;
-  const stmts = items.map(item => {
+  for (const item of items) {
     const key = [item.template, item.entityId, item.revision ?? 0, item.email].join('|');
-    return db.prepare(
-      `INSERT OR IGNORE INTO notifications (id, event_key, channel, recipient_email, template, payload, status, attempts, last_error, next_retry_at, sent_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'PENDING', 0, '', NULL, NULL)`
-    ).bind(
-      generateId('ntf'),
-      key,
-      item.channel,
-      item.email,
-      item.template,
-      JSON.stringify({ entityId: item.entityId }),
-    );
-  });
-  await db.batch(stmts);
+    try {
+      await db.prepare(
+        `INSERT OR IGNORE INTO notifications (id, event_key, channel, recipient_email, template, payload, status, attempts, last_error)
+         VALUES (?, ?, ?, ?, ?, ?, 'PENDING', 0, '')`
+      ).bind(
+        generateId('ntf'),
+        key,
+        item.channel,
+        item.email,
+        item.template,
+        JSON.stringify({ entityId: item.entityId }),
+      ).run();
+    } catch {
+      // duplicate event_key — skip
+    }
+  }
 }
 
 export function notificationsForBooking(

@@ -7,27 +7,35 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
+import { useAuth } from '@/features/auth/AuthContext';
 import { PageHeader } from '@/features/shared/PageHeader';
-import { useAction, useLoad } from '@/features/shared/useApi';
-import { apiClient } from '@/services/apiClient';
+import { useSettings, useUpdateSettings } from '@/hooks/useSettings';
 import type { PlatformSettings, RegistrationMode } from '@/types/domain';
 
-const load = (token: string) => ({ settings: apiClient.getSettings(token) });
-
 export function SettingsPage() {
-  const { data, error, reload } = useLoad(load);
-  const action = useAction();
+  const { token } = useAuth();
+  const { data: settings, isLoading, error: loadError } = useSettings(token);
+  const updateSettings = useUpdateSettings(token);
   const [mode, setMode] = useState<RegistrationMode>('INVITE_ONLY');
   const [rubric, setRubric] = useState<PlatformSettings['defaultRubric']>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!data) return;
-    setMode(data.settings.registrationMode);
-    setRubric(data.settings.defaultRubric);
-  }, [data]);
+    if (!settings) return;
+    setMode(settings.registrationMode);
+    setRubric(settings.defaultRubric);
+  }, [settings]);
 
-  async function save(patch: Partial<PlatformSettings>, key: string, message: string) {
-    if (await action.run(key, (t) => apiClient.updateSettings(t, patch), message)) await reload();
+  async function save(patch: Partial<PlatformSettings>, message: string) {
+    setActionError(null);
+    setNotice(null);
+    try {
+      await updateSettings.mutateAsync(patch);
+      setNotice(message);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unknown error');
+    }
   }
 
   function editCriterion(index: number, patch: Partial<PlatformSettings['defaultRubric'][number]>) {
@@ -36,37 +44,36 @@ export function SettingsPage() {
 
   function saveRubric(e: FormEvent) {
     e.preventDefault();
-    void save({ defaultRubric: rubric }, 'rubric', 'Scorecard criteria saved.');
+    void save({ defaultRubric: rubric }, 'Scorecard criteria saved.');
   }
 
   return (
     <div className="space-y-6">
       <PageHeader title="Settings" description="Who can join, when they can book, and how interviews are scored." />
 
-      {action.error && <Alert tone="error">{action.error}</Alert>}
-      {action.notice && <Alert tone="success">{action.notice}</Alert>}
-      {error && <ErrorState message={error} onRetry={() => void reload()} />}
-      {!data && !error && <LoadingState label="Loading settings..." />}
+      {actionError && <Alert tone="error">{actionError}</Alert>}
+      {notice && <Alert tone="success">{notice}</Alert>}
+      {loadError && <ErrorState message={loadError.message} />}
+      {isLoading && <LoadingState label="Loading settings..." />}
 
-      {data && (
+      {settings && (
         <>
           <Card>
             <CardHeader
-              title={data.settings.bookingsOpen ? 'Bookings are open' : 'Bookings are closed'}
+              title={settings.bookingsOpen ? 'Bookings are open' : 'Bookings are closed'}
               description="Closing stops candidates from booking or rescheduling. Admins can still book for them."
               action={
                 <Button
-                  variant={data.settings.bookingsOpen ? 'danger' : 'primary'}
-                  isLoading={action.busy === 'open'}
+                  variant={settings.bookingsOpen ? 'danger' : 'primary'}
+                  isLoading={updateSettings.isPending}
                   onClick={() =>
                     void save(
-                      { bookingsOpen: !data.settings.bookingsOpen },
-                      'open',
-                      data.settings.bookingsOpen ? 'Bookings closed.' : 'Bookings opened.',
+                      { bookingsOpen: !settings.bookingsOpen },
+                      settings.bookingsOpen ? 'Bookings closed.' : 'Bookings opened.',
                     )
                   }
                 >
-                  {data.settings.bookingsOpen ? 'Close bookings' : 'Open bookings'}
+                  {settings.bookingsOpen ? 'Close bookings' : 'Open bookings'}
                 </Button>
               }
             />
@@ -94,9 +101,9 @@ export function SettingsPage() {
                 />
               </div>
               <Button
-                isLoading={action.busy === 'mode'}
-                disabled={mode === data.settings.registrationMode}
-                onClick={() => void save({ registrationMode: mode }, 'mode', 'Registration setting saved.')}
+                isLoading={updateSettings.isPending}
+                disabled={mode === settings.registrationMode}
+                onClick={() => void save({ registrationMode: mode }, 'Registration setting saved.')}
               >
                 Save registration
               </Button>
@@ -153,7 +160,7 @@ export function SettingsPage() {
                 >
                   Add criterion
                 </Button>
-                <Button type="submit" isLoading={action.busy === 'rubric'}>
+                <Button type="submit" isLoading={updateSettings.isPending}>
                   Save criteria
                 </Button>
               </div>

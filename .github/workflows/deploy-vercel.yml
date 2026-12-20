@@ -2,6 +2,8 @@ name: Deploy to Vercel
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -14,12 +16,11 @@ jobs:
       - run: npm ci
       - run: npm run build
         env:
-          VITE_API_MODE: gas
-          VITE_GAS_WEB_APP_URL: ${{ secrets.VITE_GAS_WEB_APP_URL }}
+          VITE_API_MODE: d1
+          VITE_D1_API_URL: ${{ secrets.VITE_D1_API_URL }}
       - uses: amondnet/vercel-action@v25
         with:
           vercel-token: ${{ secrets.VERCEL_TOKEN }}
           vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
           vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
-          vercel-args: '--prod'
-          working-directory: ./
+          vercel-args: ${{ github.ref == 'refs/heads/main' && '--prod' || '' }}

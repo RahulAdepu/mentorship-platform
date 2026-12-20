@@ -11,19 +11,22 @@ import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
 import { Select } from '@/components/ui/Select';
 import { Tabs } from '@/components/ui/Tabs';
+import { useAuth } from '@/features/auth/AuthContext';
 import { activeStaff, formatIst, humanize, isUpcoming, statusTone } from '@/features/shared/format';
 import { PageHeader } from '@/features/shared/PageHeader';
-import { useAction, useLoad } from '@/features/shared/useApi';
-import { apiClient } from '@/services/apiClient';
+import { useAllBookings } from '@/hooks/useBookings';
+import { useSlots } from '@/hooks/useSlots';
+import { useUsers } from '@/hooks/useUsers';
+import {
+  useAllWaitlists,
+  useAllSwitchRequests,
+  useManualBooking,
+  useAssignInterviewer,
+  useUpdateWaitlistStatus,
+  useReviewSwitchRequest,
+} from '@/hooks/useAdmin';
+import { useCancelBooking } from '@/hooks/useBookings';
 import type { BookingDTO, SlotSwitchRequestDTO, WaitlistDTO } from '@/types/domain';
-
-const load = (token: string) => ({
-  bookings: apiClient.listAllBookings(token),
-  waitlists: apiClient.listAllWaitlists(token),
-  switches: apiClient.listAllSwitchRequests(token),
-  users: apiClient.listUsers(token),
-  slots: apiClient.listSlots(token),
-});
 
 type Tab = 'bookings' | 'waitlist' | 'switches';
 type Dialog =
@@ -35,30 +38,61 @@ const isOpenSwitch = (s: SlotSwitchRequestDTO) => s.status === 'PENDING' || s.st
 const isActiveWait = (w: WaitlistDTO) => w.status === 'WAITING' || w.status === 'OFFERED';
 
 export function BookingsPage() {
+  const { token } = useAuth();
   const [params, setParams] = useSearchParams();
   const requested = params.get('tab');
   const tab: Tab = requested === 'waitlist' || requested === 'switches' ? requested : 'bookings';
-  const { data, error, reload } = useLoad(load);
-  const action = useAction();
+
+  const { data: bookingsData = [], isLoading: bookingsLoading, error: bookingsError } = useAllBookings(token);
+  const { data: waitlistsData = [] } = useAllWaitlists(token);
+  const { data: switchesData = [] } = useAllSwitchRequests(token);
+  const { data: usersData = [] } = useUsers(token);
+  const { data: slotsData = [] } = useSlots(token);
+
+  const loading = bookingsLoading;
+  const error = bookingsError;
+
+  const manualBooking = useManualBooking(token);
+  const cancelBookingMut = useCancelBooking(token);
+  const assignInterviewer = useAssignInterviewer(token);
+  const updateWaitlistStatus = useUpdateWaitlistStatus(token);
+  const reviewSwitchRequest = useReviewSwitchRequest(token);
+
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [filter, setFilter] = useState('UPCOMING');
   const [candidateId, setCandidateId] = useState('');
   const [slotId, setSlotId] = useState('');
   const [text, setText] = useState('');
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
 
   function open(next: Dialog) {
-    action.clear();
+    setActionError(null);
+    setNotice(null);
     setText('');
     setSlotId('');
     setCandidateId(next.kind === 'book' ? next.candidateId : '');
     setDialog(next);
   }
 
-  /** Runs a change, then refreshes and closes any dialog if it worked. */
-  async function change(...args: Parameters<typeof action.run>) {
-    if ((await action.run(...args)) === null) return;
-    setDialog(null);
-    await reload();
+  async function change(
+    key: string,
+    fn: () => Promise<unknown>,
+    successMsg: string,
+  ) {
+    setActionError(null);
+    setNotice(null);
+    setBusy(key);
+    try {
+      await fn();
+      setNotice(successMsg);
+      setDialog(null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setBusy(null);
+    }
   }
 
   function submitDialog(e: FormEvent) {
@@ -67,20 +101,20 @@ export function BookingsPage() {
     if (dialog.kind === 'book') {
       void change(
         'dialog',
-        (t) => apiClient.createManualBooking(t, { candidateId, slotId, topicNote: text }),
+        () => manualBooking.mutateAsync({ candidateId, slotId, topicNote: text }),
         'Interview booked.',
       );
     } else if (dialog.kind === 'cancel') {
       void change(
         'dialog',
-        (t) => apiClient.cancelBooking(t, { bookingId: dialog.booking.id, reason: text }),
+        () => cancelBookingMut.mutateAsync({ bookingId: dialog.booking.id, reason: text }),
         'Booking cancelled.',
       );
     } else {
       void change(
         'dialog',
-        (t) =>
-          apiClient.reviewSwitchRequest(t, {
+        () =>
+          reviewSwitchRequest.mutateAsync({
             switchRequestId: dialog.request.id,
             decision: 'REJECT',
             reviewNote: text,
@@ -90,17 +124,17 @@ export function BookingsPage() {
     }
   }
 
-  const bookings = (data?.bookings ?? [])
+  const bookings = bookingsData
     .filter((b) => (filter === 'ALL' ? true : filter === 'UPCOMING' ? isUpcoming(b) : b.status === filter))
     .sort((a, b) =>
       filter === 'UPCOMING'
         ? a.slotStartUtc.localeCompare(b.slotStartUtc)
         : b.slotStartUtc.localeCompare(a.slotStartUtc),
     );
-  const staff = activeStaff(data?.users ?? []);
-  const candidates = (data?.users ?? []).filter((u) => u.role === 'CANDIDATE' && u.status !== 'SUSPENDED');
+  const staff = activeStaff(usersData);
+  const candidates = usersData.filter((u) => u.role === 'CANDIDATE' && u.status !== 'SUSPENDED');
   const dialogDate = dialog?.kind === 'book' ? dialog.dateIst : undefined;
-  const openSlots = (data?.slots ?? []).filter(
+  const openSlots = slotsData.filter(
     (s) =>
       s.slotType === 'INTERVIEW' &&
       s.status === 'OPEN' &&
@@ -116,7 +150,7 @@ export function BookingsPage() {
         action={
           <Button
             onClick={() => open({ kind: 'book', candidateId: '' })}
-            disabled={!data}
+            disabled={loading}
             leftIcon={<CalendarPlus className="h-4 w-4" aria-hidden="true" />}
           >
             Book for a candidate
@@ -124,21 +158,21 @@ export function BookingsPage() {
         }
       />
 
-      {!dialog && action.error && <Alert tone="error">{action.error}</Alert>}
-      {action.notice && <Alert tone="success">{action.notice}</Alert>}
-      {error && <ErrorState message={error} onRetry={() => void reload()} />}
-      {!data && !error && <LoadingState label="Loading bookings..." />}
+      {!dialog && actionError && <Alert tone="error">{actionError}</Alert>}
+      {notice && <Alert tone="success">{notice}</Alert>}
+      {error && <ErrorState message={error.message} />}
+      {loading && !error && <LoadingState label="Loading bookings..." />}
 
-      {data && (
+      {!loading && !error && (
         <>
           <Tabs<Tab>
             label="Booking sections"
             value={tab}
             onChange={(next) => setParams(next === 'bookings' ? {} : { tab: next }, { replace: true })}
             items={[
-              { value: 'bookings', label: 'Bookings', count: data.bookings.filter(isUpcoming).length },
-              { value: 'waitlist', label: 'Waiting list', count: data.waitlists.filter(isActiveWait).length },
-              { value: 'switches', label: 'Switch requests', count: data.switches.filter(isOpenSwitch).length },
+              { value: 'bookings', label: 'Bookings', count: bookingsData.filter(isUpcoming).length },
+              { value: 'waitlist', label: 'Waiting list', count: waitlistsData.filter(isActiveWait).length },
+              { value: 'switches', label: 'Switch requests', count: switchesData.filter(isOpenSwitch).length },
             ]}
           />
 
@@ -185,19 +219,18 @@ export function BookingsPage() {
                             label="Interviewer"
                             aria-label={`Interviewer for ${b.candidateName}`}
                             value={b.interviewerId ?? ''}
-                            disabled={action.busy !== null}
+                            disabled={busy !== null}
                             onChange={(e) => {
                               const interviewerId = e.target.value || null;
                               void change(
                                 b.id,
-                                (t) => apiClient.assignInterviewer(t, { bookingId: b.id, interviewerId }),
+                                () => assignInterviewer.mutateAsync({ bookingId: b.id, interviewerId }),
                                 interviewerId ? 'Interviewer assigned.' : 'Interviewer removed.',
                               );
                             }}
                             options={[
                               { value: '', label: 'Not assigned' },
                               ...staff.map((u) => ({ value: u.id, label: u.fullName })),
-                              // Keep showing someone who has since been suspended.
                               ...(b.interviewerId && !staff.some((u) => u.id === b.interviewerId)
                                 ? [{ value: b.interviewerId, label: `${b.interviewerName ?? 'Unknown'} (inactive)` }]
                                 : []),
@@ -216,14 +249,14 @@ export function BookingsPage() {
           )}
 
           {tab === 'waitlist' &&
-            (data.waitlists.length === 0 ? (
+            (waitlistsData.length === 0 ? (
               <EmptyState
                 title="The waiting list is empty"
                 description="Candidates can join it when a Saturday is full."
               />
             ) : (
               <div className="space-y-3">
-                {data.waitlists.map((w) => (
+                {waitlistsData.map((w) => (
                   <Card key={w.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
                     <div className="space-y-1 text-sm">
                       <div className="flex flex-wrap items-center gap-2">
@@ -244,11 +277,11 @@ export function BookingsPage() {
                         {w.status === 'WAITING' && (
                           <Button
                             size="sm"
-                            isLoading={action.busy === w.id}
+                            isLoading={busy === w.id}
                             onClick={() =>
                               void change(
                                 w.id,
-                                (t) => apiClient.updateWaitlistStatus(t, { waitlistId: w.id, status: 'OFFERED' }),
+                                () => updateWaitlistStatus.mutateAsync({ waitlistId: w.id, status: 'OFFERED' }),
                                 'Seat offered. The candidate has 24 hours to book.',
                               )
                             }
@@ -266,11 +299,11 @@ export function BookingsPage() {
                         <Button
                           size="sm"
                           variant="ghost"
-                          disabled={action.busy !== null}
+                          disabled={busy !== null}
                           onClick={() =>
                             void change(
                               w.id,
-                              (t) => apiClient.updateWaitlistStatus(t, { waitlistId: w.id, status: 'CANCELLED' }),
+                              () => updateWaitlistStatus.mutateAsync({ waitlistId: w.id, status: 'CANCELLED' }),
                               'Removed from the waiting list.',
                             )
                           }
@@ -285,11 +318,11 @@ export function BookingsPage() {
             ))}
 
           {tab === 'switches' &&
-            (data.switches.length === 0 ? (
+            (switchesData.length === 0 ? (
               <EmptyState title="No switch requests" description="Requests to move to another slot appear here." />
             ) : (
               <div className="space-y-3">
-                {data.switches.map((s) => (
+                {switchesData.map((s) => (
                   <Card key={s.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
                     <div className="min-w-0 space-y-1 text-sm">
                       <div className="flex flex-wrap items-center gap-2">
@@ -306,11 +339,11 @@ export function BookingsPage() {
                       <div className="flex gap-2">
                         <Button
                           size="sm"
-                          isLoading={action.busy === s.id}
+                          isLoading={busy === s.id}
                           onClick={() =>
                             void change(
                               s.id,
-                              (t) => apiClient.reviewSwitchRequest(t, { switchRequestId: s.id, decision: 'APPROVE' }),
+                              () => reviewSwitchRequest.mutateAsync({ switchRequestId: s.id, decision: 'APPROVE' }),
                               'Approved. The booking has moved to the new slot.',
                             )
                           }
@@ -346,7 +379,7 @@ export function BookingsPage() {
         onClose={() => setDialog(null)}
       >
         <form onSubmit={submitDialog} className="space-y-4">
-          {action.error && <Alert tone="error">{action.error}</Alert>}
+          {actionError && <Alert tone="error">{actionError}</Alert>}
           {dialog?.kind === 'book' && (
             <>
               <Select
@@ -390,7 +423,7 @@ export function BookingsPage() {
             <Button
               type="submit"
               variant={dialog?.kind === 'book' ? 'primary' : 'danger'}
-              isLoading={action.busy === 'dialog'}
+              isLoading={busy === 'dialog'}
             >
               {dialog?.kind === 'book' ? 'Book interview' : dialog?.kind === 'cancel' ? 'Cancel interview' : 'Reject request'}
             </Button>
