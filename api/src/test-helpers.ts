@@ -1,5 +1,5 @@
 import initSqlJs from 'sql.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Hono } from 'hono';
 import type { Env, ActorInfo } from './env';
@@ -117,11 +117,10 @@ function wrapSqlJs(sqliteDb: SqlJsDatabase): D1Database {
 export async function createTestDb(): Promise<{ db: D1Database; close: () => void }> {
   const SQL = await initSqlJs();
   const sqliteDb = new SQL.Database();
-  const migrationSql = readFileSync(
-    fileURLToPath(new URL('../../migrations/0001_init.sql', import.meta.url)),
-    'utf-8',
-  );
-  sqliteDb.run(migrationSql);
+  const migrationsDir = fileURLToPath(new URL('../../migrations/', import.meta.url));
+  for (const file of readdirSync(migrationsDir).filter(f => f.endsWith('.sql')).sort()) {
+    sqliteDb.run(readFileSync(migrationsDir + file, 'utf-8'));
+  }
   const db = wrapSqlJs(sqliteDb);
   return { db, close: () => sqliteDb.close() };
 }

@@ -12,6 +12,7 @@ import { loadSettings } from '../services/settings';
 import { enqueueNotifications, notificationsForBooking } from '../services/notifications';
 import { getDb, type DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
+import { incrementSlotStmt, decrementSlotStmt } from '../db/slotCounters';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
 
@@ -104,14 +105,10 @@ export function adminRoutes() {
 
     const bookingId = generateId('bkg');
     const idemKey = generateId('manual');
-    const newCount = Number(slot.bookedCount ?? 0) + 1;
-    const newStatus = newCount >= Number(slot.capacity ?? 0) ? 'FULL' : 'OPEN';
 
     // Slot counter update and booking insert run in one D1 batch (atomic).
     await ddb.batch([
-      ddb.update(slots)
-        .set({ bookedCount: newCount, status: newStatus, updatedAt: now })
-        .where(eq(slots.id, slot.id)),
+      incrementSlotStmt(ddb, slot.id, now),
       ddb.insert(schema.bookings).values({
         id: bookingId, slotId: slot.id, candidateId: candidate.id,
         status: 'CONFIRMED', attendance: 'PENDING',
@@ -343,12 +340,8 @@ export function adminRoutes() {
         throw new AppError('SLOT_FULL', 'Target slot is unavailable.');
       }
 
-      const oldCount = Math.max(0, Number(oldSlot.bookedCount ?? 0) - 1);
-      const oldSlotStatus = oldSlot.status === 'FULL' && oldCount < Number(oldSlot.capacity ?? 0) ? 'OPEN' : oldSlot.status;
       const newBookingId = generateId('bkg');
       const idemKey = `switch_${reqId}`;
-      const newCount = Number(newSlot.bookedCount ?? 0) + 1;
-      const newSlotStatus = newCount >= Number(newSlot.capacity ?? 0) ? 'FULL' : 'OPEN';
 
       // Request approval, old-booking close, both slot counters and the new booking: one atomic D1 batch.
       await ddb.batch([
@@ -356,8 +349,8 @@ export function adminRoutes() {
         ddb.update(schema.bookings)
           .set({ status: 'RESCHEDULED', cancelReason: 'Slot switch approved', updatedAt: now })
           .where(eq(schema.bookings.id, booking.id)),
-        ddb.update(slots).set({ bookedCount: oldCount, status: oldSlotStatus, updatedAt: now }).where(eq(slots.id, oldSlot.id)),
-        ddb.update(slots).set({ bookedCount: newCount, status: newSlotStatus, updatedAt: now }).where(eq(slots.id, newSlot.id)),
+        decrementSlotStmt(ddb, oldSlot.id, now),
+        incrementSlotStmt(ddb, newSlot.id, now),
         ddb.insert(schema.bookings).values({
           id: newBookingId, slotId: newSlot.id, candidateId: booking.candidateId,
           status: 'CONFIRMED', attendance: 'PENDING',

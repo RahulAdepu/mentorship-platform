@@ -13,6 +13,7 @@ import { loadSettings } from '../services/settings';
 import { enqueueNotifications, notificationsForBooking } from '../services/notifications';
 import { getDb, type DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
+import { incrementSlotStmt, decrementSlotStmt } from '../db/slotCounters';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
 
@@ -104,13 +105,9 @@ function confirmBookingStatements(
 ) {
   const bookingId = generateId('bkg');
   const now = new Date().toISOString();
-  const newCount = Number(slot.bookedCount ?? 0) + 1;
-  const newStatus = newCount >= Number(slot.capacity ?? 0) ? 'FULL' : 'OPEN';
 
   const stmts: BatchStmts = [
-    db.update(slots)
-      .set({ bookedCount: newCount, status: newStatus, updatedAt: now })
-      .where(eq(slots.id, slot.id)),
+    incrementSlotStmt(db, slot.id, now),
     db.insert(schema.bookings).values({
       id: bookingId, slotId: slot.id, candidateId,
       status: 'CONFIRMED', attendance: 'PENDING',
@@ -135,16 +132,12 @@ function closeBookingStatements(
   db: DrizzleDb, booking: BookingRow, slot: SlotRow, status: 'CANCELLED' | 'RESCHEDULED', reason: string,
 ): BatchStmts {
   const now = new Date().toISOString();
-  const newCount = Math.max(0, Number(slot.bookedCount ?? 0) - 1);
-  const slotStatus = slot.status === 'FULL' && newCount < Number(slot.capacity ?? 0) ? 'OPEN' : slot.status;
 
   return [
     db.update(schema.bookings)
       .set({ status, cancelReason: reason, updatedAt: now })
       .where(eq(schema.bookings.id, booking.id)),
-    db.update(slots)
-      .set({ bookedCount: newCount, status: slotStatus, updatedAt: now })
-      .where(eq(slots.id, slot.id)),
+    decrementSlotStmt(db, slot.id, now),
     db.update(schema.slotSwitchRequests)
       .set({ status: 'CANCELLED', updatedAt: now })
       .where(and(
