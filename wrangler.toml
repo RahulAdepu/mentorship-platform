@@ -32,7 +32,8 @@ database_id = "352e67e3-8e12-423f-8e1c-299fc89ad69b"
 name = "mentorship-api-staging"
 [env.staging.vars]
 APP_ENV = "staging"
-CORS_ORIGIN = "https://staging.mentorship-platform.pages.dev"
+# Vercel frontend; it proxies /api/*, /auth/*, /health here same-origin (session cookie is SameSite=Lax).
+CORS_ORIGIN = "https://mentorship-platform-gilt.vercel.app"
 # Resend test sender: only delivers to the Resend account owner until a domain is verified.
 EMAIL_FROM = "Mentorship Platform <onboarding@resend.dev>"
 
