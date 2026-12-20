@@ -2,49 +2,111 @@
 
 Lightweight, mobile-first web application for managing Saturday mentorship interviews, evaluations, technical demos, Change Requests (CRs), notifications, and reporting across four role-based portals: **Founder**, **Co-Founder**, **Interviewer**, and **Candidate**.
 
-## Current Status
+## Architecture
 
-- **Phases 1–11 are built** in the frontend, the local adapter and the Apps Script backend.
-- **Phase 12 (production deployment) has not been done.** It needs the owner's Google and hosting accounts: see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
-- The Apps Script code is tested against in-memory stand-ins for Google's services. It has not yet run against real Sheets, Gmail or Calendar.
-- What was checked in each phase is in [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
+```mermaid
+graph LR
+    Browser["Browser (React SPA)"]
+    Pages["Cloudflare Pages"]
+    Workers["Cloudflare Workers (Hono API)"]
+    D1["Cloudflare D1 (SQLite)"]
+    Resend["Resend (Email)"]
+    Google["Google OIDC"]
 
-## Architectural Decisions & Assumptions
-
-1. **Frontend:** React 18 + TypeScript + Vite + Tailwind CSS (minimal runtime dependencies: `react`, `react-dom`, `react-router-dom`, `lucide-react`).
-2. **Backend (target):** Google Apps Script (GAS) Web App + private Google Sheets + Gmail + Google Calendar (`backend/gas/`), kept decoupled behind `src/services/contract.ts` for future PostgreSQL/Supabase migration.
-3. **Authentication:** Primary login via **Email OTP (6-digit code sent via Gmail)**, hashed in storage with expiry and attempt limits. Google Sign-In can be added as a later enhancement.
-4. **Google Quota Posture:** Designed defensively for free `@gmail.com` limits (~100 emails/day) via queued, idempotent notifications with retry backoff; works seamlessly on Workspace too.
-5. **Hosting:** Static build ready for **Vercel** (`vercel.json` with SPA rewrite and security headers) and **GitHub Pages** (`HashRouter`, relative `base: './'`).
-6. **Candidate Registration:** Configurable in `system_settings` (`INVITE_ONLY` | `OPEN_SELF_SIGNUP`), defaulting to `INVITE_ONLY`.
-7. **Local Dev Mode:** When `VITE_API_MODE=local`, the app uses an explicitly badged in-browser Local Dev Adapter that mirrors backend RBAC and validation. Live Gmail/Calendar integrations are **not** faked as real.
-
-## Quick Start
-
-```bash
-cd R:\Website\mentorship-platform
-npm install
-cp .env.example .env
-npm run dev
+    Browser --> Pages
+    Browser --> Workers
+    Workers --> D1
+    Workers --> Resend
+    Workers --> Google
 ```
 
-In local dev mode, OTP verification codes are displayed inside a clear dev-only notice banner (never in production GAS mode).
+| Layer | Technology |
+|-------|-----------|
+| Frontend | React 18 + TypeScript + Vite + Tailwind CSS |
+| API | Cloudflare Workers + Hono + Zod validation |
+| Database | Cloudflare D1 (SQLite, FK enforced) |
+| Auth | Google OIDC + Email OTP fallback, HttpOnly session cookies |
+| Email | Resend API (free 100/day) |
+| Hosting | Cloudflare Pages (frontend) + Workers (API) |
+
+## Local Development Setup
+
+```bash
+# 1. Clone
+git clone https://github.com/RahulAdepu/mentorship-platform.git
+cd mentorship-platform
+
+# 2. Install dependencies
+npm install
+
+# 3. Configure secrets
+cp .dev.vars.example .dev.vars
+# Edit .dev.vars with your Google OAuth credentials, Resend API key, etc.
+
+# 4. Create local D1 database
+npx wrangler d1 create mentorship-dev
+# Copy the database_id into wrangler.toml under [env.dev]
+
+# 5. Apply migrations
+npx wrangler d1 migrations apply mentorship-dev --local
+
+# 6. Start dev servers
+npm run dev          # Frontend (Vite) on :5173
+npx wrangler dev     # API (Workers) on :8787
+```
+
+### Environment Variables
+
+See [.dev.vars.example](.dev.vars.example) for all required secrets. Never commit `.dev.vars`.
 
 ## Scripts
 
 | Command | Purpose |
-| :--- | :--- |
+|---------|---------|
 | `npm run dev` | Start Vite dev server |
 | `npm run typecheck` | Run strict TypeScript checking |
 | `npm test` | Run Vitest unit & integration tests |
 | `npm run build` | Typecheck and build production static bundle (`dist/`) |
 | `npm run preview` | Preview built `dist/` bundle locally |
+| `npx wrangler dev` | Start Workers API locally |
+| `npx wrangler deploy` | Deploy Workers API to Cloudflare |
+
+## Deployment
+
+Deployments are managed via GitHub Actions:
+
+- **PR:** Lint + typecheck + test
+- **Merge to main:** Auto-deploy to staging
+- **Production:** Manual approval in GitHub Actions
+
+See [docs/CUTOVER.md](docs/CUTOVER.md) for the full cutover plan from Google Sheets.
+
+## Data Migration
+
+To migrate existing data from Google Sheets to D1:
+
+```bash
+npx tsx scripts/migrate-sheets-to-d1.ts \
+  --credentials service-account.json \
+  --spreadsheet-id <SHEET_ID> \
+  --output scripts/migration.sql --dry-run
+```
+
+See [docs/DATA_MIGRATION.md](docs/DATA_MIGRATION.md) for full instructions.
 
 ## Documentation
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [RBAC Permission Matrix](docs/RBAC_MATRIX.md)
-- [Data Model](docs/DATA_MODEL.md)
-- [API Contract](docs/API_CONTRACT.md)
-- [Test Plan & Verification Log](docs/TEST_PLAN.md)
-- [Deployment Guide](docs/DEPLOYMENT.md)
+| Doc | Description |
+|-----|-------------|
+| [Architecture](docs/ARCHITECTURE.md) | System design and component overview |
+| [Audit](docs/AUDIT.md) | Pre-migration architecture audit |
+| [Migration Plan](docs/MIGRATION_PLAN.md) | Detailed D1 migration plan |
+| [Cutover Plan](docs/CUTOVER.md) | Step-by-step cutover and rollback procedures |
+| [Runbook](docs/RUNBOOK.md) | Common operations and incident response |
+| [Free Tier Estimates](docs/FREE_TIER.md) | Usage projections and upgrade triggers |
+| [Data Migration](docs/DATA_MIGRATION.md) | Google Sheets → D1 migration guide |
+| [RBAC Matrix](docs/RBAC_MATRIX.md) | Role-based permission matrix |
+| [Data Model](docs/DATA_MODEL.md) | Database schema documentation |
+| [API Contract](docs/API_CONTRACT.md) | API endpoint reference |
+| [Test Plan](docs/TEST_PLAN.md) | Test coverage and verification log |
+| [Deployment (Legacy)](docs/DEPLOYMENT.md) | Original GAS deployment guide |

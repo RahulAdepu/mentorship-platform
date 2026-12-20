@@ -1,4 +1,6 @@
-name: Deploy to GitHub Pages
+# Legacy GAS deployment - kept for rollback to Google Sheets backend.
+# Disable this workflow once the Cloudflare D1 migration is confirmed stable.
+name: Deploy to GitHub Pages (Legacy GAS)
 
 on:
   push:

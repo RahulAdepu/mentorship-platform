@@ -1,0 +1,233 @@
+import initSqlJs, { type Database as SqlJsDatabase } from 'sql.js';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
+import { Hono } from 'hono';
+import type { Env, ActorInfo } from './env';
+import { requestId } from './middleware/request-id';
+import { errorHandler, onError } from './middleware/error-handler';
+import { authMiddleware } from './middleware/auth';
+import { healthRoutes } from './routes/health';
+import { authRoutes } from './routes/auth';
+import { usersRoutes } from './routes/users';
+import { slotsRoutes } from './routes/slots';
+import { bookingsRoutes } from './routes/bookings';
+import { evaluationsRoutes } from './routes/evaluations';
+import { adminRoutes } from './routes/admin';
+import { opsRoutes } from './routes/ops';
+import { notificationsRoutes } from './routes/notifications';
+import { reportsRoutes } from './routes/reports';
+
+type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo | null } };
+
+interface D1Result {
+  results: Record<string, unknown>[];
+  success: boolean;
+  meta: Record<string, unknown>;
+}
+
+function wrapSqlJs(sqliteDb: SqlJsDatabase): D1Database {
+  sqliteDb.run('PRAGMA foreign_keys = ON');
+
+  function makePrepared(sql: string): D1PreparedStatement {
+    let bindings: unknown[] = [];
+
+    const stmt: D1PreparedStatement = {
+      bind(...args: unknown[]) {
+        bindings = args;
+        return stmt;
+      },
+      async first<T = Record<string, unknown>>(col?: string): Promise<T | null> {
+        try {
+          const s = sqliteDb.prepare(sql);
+          const params = bindings.map(b => b === undefined ? null : b);
+          s.bind(params as any[]);
+          if (!s.step()) { s.free(); return null; }
+          const row = s.getAsObject() as Record<string, unknown>;
+          s.free();
+          if (col) return (row[col] as T) ?? null;
+          return row as T;
+        } catch {
+          return null;
+        }
+      },
+      async all<T = Record<string, unknown>>(): Promise<D1Result & { results: T[] }> {
+        try {
+          const rows: T[] = [];
+          const s = sqliteDb.prepare(sql);
+          const params = bindings.map(b => b === undefined ? null : b);
+          s.bind(params as any[]);
+          while (s.step()) {
+            rows.push(s.getAsObject() as T);
+          }
+          s.free();
+          return { results: rows, success: true, meta: {} };
+        } catch {
+          return { results: [] as T[], success: false, meta: {} };
+        }
+      },
+      async run(): Promise<D1Result> {
+        const params = bindings.map(b => b === undefined ? null : b);
+        sqliteDb.run(sql, params as any[]);
+        return { results: [], success: true, meta: {} };
+      },
+      async raw<T = unknown[]>(): Promise<T[]> {
+        const params = bindings.map(b => b === undefined ? null : b);
+        const results = sqliteDb.exec(sql, params as any[]);
+        if (!results.length) return [];
+        return results[0]!.values as T[];
+      },
+    };
+    return stmt;
+  }
+
+  return {
+    prepare(sql: string) {
+      return makePrepared(sql);
+    },
+    async exec(sql: string) {
+      sqliteDb.run(sql);
+      return { count: 0, duration: 0 };
+    },
+    async batch(stmts: D1PreparedStatement[]) {
+      const results: D1Result[] = [];
+      for (const stmt of stmts) {
+        results.push(await stmt.run());
+      }
+      return results;
+    },
+    async dump() {
+      return new ArrayBuffer(0);
+    },
+  } as unknown as D1Database;
+}
+
+export async function createTestDb(): Promise<{ db: D1Database; close: () => void }> {
+  const SQL = await initSqlJs();
+  const sqliteDb = new SQL.Database();
+  const migrationSql = readFileSync(
+    resolve(__dirname, '../../migrations/0001_init.sql'),
+    'utf-8',
+  );
+  sqliteDb.run(migrationSql);
+  const db = wrapSqlJs(sqliteDb);
+  return { db, close: () => sqliteDb.close() };
+}
+
+function createTestEnv(db: D1Database): Env {
+  return {
+    DB: db,
+    APP_ENV: 'test',
+    CORS_ORIGIN: '*',
+    GOOGLE_CLIENT_ID: 'test-client-id',
+    GOOGLE_CLIENT_SECRET: 'test-client-secret',
+    SESSION_SECRET: 'test-session-secret-at-least-32-chars',
+    OTP_PEPPER: 'test-otp-pepper-string',
+    FOUNDER_EMAIL: 'founder@test.com',
+    RESEND_API_KEY: 'test-resend-key',
+  };
+}
+
+export function createTestApp(db: D1Database) {
+  const app = new Hono<HonoEnv>();
+  app.onError(onError as any);
+  const env = createTestEnv(db);
+
+  app.use('*', async (c, next) => {
+    // c.env may be undefined in test; set each key explicitly
+    const e = c.env ?? ({} as any);
+    for (const [k, v] of Object.entries(env)) (e as any)[k] = v;
+    (c as any).env = e;
+    await next();
+  });
+
+  app.use('*', requestId());
+  app.use('*', errorHandler());
+
+  app.route('/health', healthRoutes());
+  app.route('/auth', authRoutes());
+
+  app.use('/api/*', authMiddleware());
+  app.route('/api/users', usersRoutes());
+  app.route('/api/slots', slotsRoutes());
+  app.route('/api/bookings', bookingsRoutes());
+  app.route('/api/evaluations', evaluationsRoutes());
+  app.route('/api/admin', adminRoutes());
+  app.route('/api/ops', opsRoutes());
+  app.route('/api/notifications', notificationsRoutes());
+  app.route('/api/reports', reportsRoutes());
+
+  return app;
+}
+
+const FOUNDER_ID = 'usr_founder0001';
+const INTERVIEWER_ID = 'usr_intervw0001';
+const CANDIDATE_ID = 'usr_candidt0001';
+
+export const TEST_IDS = { FOUNDER_ID, INTERVIEWER_ID, CANDIDATE_ID };
+
+export async function seedTestData(db: D1Database) {
+  const now = new Date().toISOString();
+
+  await db.prepare(
+    `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 1, 'ACTIVE', 'Asia/Kolkata', ?, ?)`
+  ).bind(FOUNDER_ID, 'founder@test.com', 'Test Founder', 'FOUNDER', now, now).run();
+
+  await db.prepare(
+    `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 1, 'ACTIVE', 'Asia/Kolkata', ?, ?)`
+  ).bind(INTERVIEWER_ID, 'interviewer@test.com', 'Test Interviewer', 'INTERVIEWER', now, now).run();
+
+  await db.prepare(
+    `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 1, 'ACTIVE', 'Asia/Kolkata', ?, ?)`
+  ).bind(CANDIDATE_ID, 'candidate@test.com', 'Test Candidate', 'CANDIDATE', now, now).run();
+
+  const nextSaturday = getNextSaturday();
+  const slotStart = new Date(nextSaturday + 'T04:30:00Z');
+  const slotEnd = new Date(nextSaturday + 'T05:30:00Z');
+  const deadline = new Date(slotStart.getTime() - 24 * 3600000);
+
+  await db.prepare(
+    `INSERT INTO interview_slots (id, date_ist, start_utc, end_utc, duration_min, buffer_min, capacity, booked_count, slot_type, label, status, booking_deadline_utc, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 60, 15, 2, 0, 'INTERVIEW', 'Slot 1', 'OPEN', ?, ?, ?)`
+  ).bind('slt_test000001', nextSaturday, slotStart.toISOString(), slotEnd.toISOString(), deadline.toISOString(), now, now).run();
+
+  const slot2Start = new Date(nextSaturday + 'T06:00:00Z');
+  const slot2End = new Date(nextSaturday + 'T07:00:00Z');
+  const deadline2 = new Date(slot2Start.getTime() - 24 * 3600000);
+
+  await db.prepare(
+    `INSERT INTO interview_slots (id, date_ist, start_utc, end_utc, duration_min, buffer_min, capacity, booked_count, slot_type, label, status, booking_deadline_utc, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 60, 15, 2, 0, 'INTERVIEW', 'Slot 2', 'OPEN', ?, ?, ?)`
+  ).bind('slt_test000002', nextSaturday, slot2Start.toISOString(), slot2End.toISOString(), deadline2.toISOString(), now, now).run();
+}
+
+export function getNextSaturday(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7));
+  return d.toISOString().slice(0, 10);
+}
+
+export async function insertSession(db: D1Database, userId: string, secret: string): Promise<string> {
+  const { hashToken } = await import('./lib/crypto');
+  const rawToken = crypto.randomUUID();
+  const tokenHash = await hashToken(rawToken, secret);
+  const expiresAt = new Date(Date.now() + 72 * 3600_000).toISOString();
+  await db.prepare(
+    'INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)'
+  ).bind(tokenHash, userId, expiresAt).run();
+  return rawToken;
+}
+
+export function authedRequest(
+  path: string,
+  token: string,
+  opts: RequestInit = {},
+): Request {
+  const headers = new Headers(opts.headers);
+  headers.set('Cookie', `session=${token}`);
+  if (!headers.has('Origin')) headers.set('Origin', 'http://localhost');
+  if (opts.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  return new Request(`http://localhost${path}`, { ...opts, headers });
+}

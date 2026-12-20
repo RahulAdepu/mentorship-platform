@@ -2,7 +2,10 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import type { Env } from './env';
 import { requestId } from './middleware/request-id';
-import { errorHandler } from './middleware/error-handler';
+import { securityHeaders } from './middleware/security';
+import { errorHandler, onError } from './middleware/error-handler';
+import { csrfProtection } from './middleware/csrf';
+import { rateLimit, authRateLimit } from './middleware/rate-limit';
 import { authMiddleware } from './middleware/auth';
 import { healthRoutes } from './routes/health';
 import { authRoutes } from './routes/auth';
@@ -18,6 +21,7 @@ import { reportsRoutes } from './routes/reports';
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: import('./env').ActorInfo | null } };
 
 const app = new Hono<HonoEnv>();
+app.onError(onError);
 
 app.use('*', async (c, next) => {
   // Enable FK enforcement on every D1 connection
@@ -26,6 +30,7 @@ app.use('*', async (c, next) => {
 });
 
 app.use('*', requestId());
+app.use('*', securityHeaders());
 
 app.use('*', cors({
   origin: (origin, c) => {
@@ -39,7 +44,12 @@ app.use('*', cors({
   maxAge: 86400,
 }));
 
+app.use('*', csrfProtection());
+app.use('*', rateLimit());
 app.use('*', errorHandler());
+
+// Auth endpoints get stricter rate limit
+app.use('/auth/*', authRateLimit());
 
 // Public routes
 app.route('/health', healthRoutes());
