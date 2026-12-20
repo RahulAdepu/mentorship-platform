@@ -6,8 +6,6 @@ export default defineConfig({
     include: ['api/src/**/*.test.ts'],
     testTimeout: 10000,
     pool: 'forks',
-    poolOptions: {
-      forks: { singleFork: true },
-    },
+    singleFork: true,
   },
 });
