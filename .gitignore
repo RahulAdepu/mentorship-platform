@@ -11,3 +11,8 @@ Thumbs.db
 .env.production
 .dev.vars
 .wrangler
+
+# Playwright
+dist-e2e/
+test-results/
+playwright-report/
