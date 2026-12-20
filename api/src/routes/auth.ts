@@ -19,6 +19,20 @@ const OTP_MAX_ATTEMPTS = 5;
 const SESSION_TTL_ADMIN_HOURS = 72;
 const SESSION_TTL_USER_HOURS = 24;
 
+/** Rows changed by a Drizzle `.run()` on D1 (the sql.js test fake reports it too). */
+function changes(result: unknown): number {
+  return (result as { meta?: { changes?: number } }).meta?.changes ?? 0;
+}
+
+const OAUTH_STATE_COOKIE = 'oauth_state';
+const OAUTH_STATE_TTL_SECONDS = 600;
+
+function randomState(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
 function toUserDTO(u: typeof schema.users.$inferSelect) {
   return {
     id: u.id,
@@ -150,15 +164,31 @@ export function authRoutes() {
 
     if (!challenge) throw new AppError('UNAUTHORIZED', 'Verification code is invalid or expired.');
     if (new Date(challenge.expiresAt).getTime() < Date.now()) throw new AppError('UNAUTHORIZED', 'Verification code has expired.');
-    if (challenge.attempts >= OTP_MAX_ATTEMPTS) throw new AppError('RATE_LIMITED', 'Too many invalid attempts. Request a new code.');
+    // Reserve an attempt atomically *before* comparing the code. A read-then-write
+    // counter lets parallel requests all see the same `attempts` and blow past
+    // the cap; this conditional UPDATE lets at most OTP_MAX_ATTEMPTS through.
+    const reserved = await db.update(schema.authChallenges)
+      .set({ attempts: sql`${schema.authChallenges.attempts} + 1` })
+      .where(and(
+        eq(schema.authChallenges.id, challenge.id),
+        sql`${schema.authChallenges.attempts} < ${OTP_MAX_ATTEMPTS}`,
+        isNull(schema.authChallenges.consumedAt),
+      )).run();
+    if (!changes(reserved)) throw new AppError('RATE_LIMITED', 'Too many invalid attempts. Request a new code.');
 
     const expectedHash = await hashWithPepper(code, `otp|${email}`, c.env.OTP_PEPPER);
     if (!timingSafeEqual(expectedHash, challenge.codeHash)) {
-      await db.update(schema.authChallenges)
-        .set({ attempts: challenge.attempts + 1 })
-        .where(eq(schema.authChallenges.id, challenge.id)).run();
       throw new AppError('UNAUTHORIZED', 'Incorrect verification code.');
     }
+
+    // Consume exactly once: concurrent requests with the right code race here
+    // and only the one that flips consumed_at may mint a session.
+    const consumedAt = new Date().toISOString();
+    const consumed = await db.update(schema.authChallenges)
+      .set({ consumedAt })
+      .where(and(eq(schema.authChallenges.id, challenge.id), isNull(schema.authChallenges.consumedAt)))
+      .run();
+    if (!changes(consumed)) throw new AppError('UNAUTHORIZED', 'Verification code is invalid or expired.');
 
     await ensureFounderUser(db, c.env.FOUNDER_EMAIL, email);
 
@@ -179,10 +209,7 @@ export function authRoutes() {
     if (!user || user.status === 'SUSPENDED') throw new AppError('FORBIDDEN', 'Account is not active.');
 
     const now = new Date().toISOString();
-    await c.env.DB.batch([
-      c.env.DB.prepare('UPDATE auth_challenges SET consumed_at = ? WHERE id = ?').bind(now, challenge.id),
-      c.env.DB.prepare("UPDATE users SET email_verified = 1, status = 'ACTIVE', last_login_at = ?, updated_at = ? WHERE id = ?").bind(now, now, user.id),
-    ]);
+    await c.env.DB.prepare("UPDATE users SET email_verified = 1, status = 'ACTIVE', last_login_at = ?, updated_at = ? WHERE id = ?").bind(now, now, user.id).run();
 
     const sess = await createSession(db, c.env.DB, user.id, user.role, c.env.SESSION_SECRET);
     const updatedUser = await db.select().from(schema.users).where(eq(schema.users.id, user.id)).get();
@@ -205,12 +232,25 @@ export function authRoutes() {
     url.searchParams.set('scope', 'openid email profile');
     url.searchParams.set('access_type', 'online');
     url.searchParams.set('prompt', 'select_account');
+    // CSRF protection for the OAuth round trip: the callback must present the
+    // same random state in the query string and in this browser-bound cookie,
+    // so an attacker cannot log a victim into the attacker's account.
+    const state = randomState();
+    url.searchParams.set('state', state);
+    c.header('Set-Cookie', `${OAUTH_STATE_COOKIE}=${state}; HttpOnly; Secure; SameSite=Lax; Path=/auth; Max-Age=${OAUTH_STATE_TTL_SECONDS}`);
     return c.redirect(url.toString());
   });
 
   app.get('/callback', async (c) => {
+    if (!c.env.GOOGLE_CLIENT_ID) throw new AppError('INTERNAL_ERROR', 'Google sign-in is not configured.');
     const code = c.req.query('code');
     if (!code) throw new AppError('VALIDATION_ERROR', 'Missing authorization code.');
+
+    const state = c.req.query('state') ?? '';
+    const expectedState = getCookie(c, OAUTH_STATE_COOKIE) ?? '';
+    if (!state || !expectedState || !timingSafeEqual(state, expectedState)) {
+      throw new AppError('UNAUTHORIZED', 'Sign-in session expired or invalid. Please try again.');
+    }
 
     const db = getDb(c.env.DB);
     const origin = c.env.CORS_ORIGIN?.split(',')[0]?.trim() || '';
@@ -230,6 +270,9 @@ export function authRoutes() {
     const payload = JSON.parse(atob(payloadB64.replace(/-/g, '+').replace(/_/g, '/')));
     const email = normalizeEmail(payload.email ?? '');
     if (!email) throw new AppError('UNAUTHORIZED', 'No email in Google token.');
+    // Only trust addresses Google has verified; otherwise anyone could claim a
+    // registered user's email on an unverified Google account.
+    if (payload.email_verified !== true) throw new AppError('UNAUTHORIZED', 'Your Google email address is not verified.');
 
     let user = await db.select().from(schema.users).where(eq(schema.users.email, email)).get();
     const settings = await loadSettings(db);
@@ -253,6 +296,7 @@ export function authRoutes() {
 
     const sess = await createSession(db, c.env.DB, user.id, user.role, c.env.SESSION_SECRET);
     setSessionCookie(c, sess.rawToken, sess.expiresAt);
+    c.header('Set-Cookie', `${OAUTH_STATE_COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/auth; Max-Age=0`, { append: true });
     return c.redirect(`${origin}/#/dashboard`);
   });
 
