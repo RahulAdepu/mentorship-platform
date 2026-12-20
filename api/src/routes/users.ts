@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { eq, and, like, or, desc, sql } from 'drizzle-orm';
 import type { Env, ActorInfo } from '../env';
 import { AppError } from '../lib/errors';
 import { generateId } from '../lib/crypto';
@@ -7,24 +8,21 @@ import { ok } from '../lib/response';
 import { appendAudit } from '../db/audit';
 import { authorize } from '../middleware/rbac';
 import { enqueueNotifications } from '../services/notifications';
+import { getDb } from '../db/drizzle';
+import * as schema from '../db/schema';
 import type { Role } from '../../../shared/types';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
 
 const VALID_ROLES: Role[] = ['FOUNDER', 'CO_FOUNDER', 'INTERVIEWER', 'CANDIDATE'];
 
-function toUserDTO(u: Record<string, unknown>) {
+function toUserDTO(u: typeof schema.users.$inferSelect) {
   return {
-    id: u.id as string,
-    email: u.email as string,
-    fullName: u.full_name as string,
-    role: u.role as string,
-    emailVerified: !!(u.email_verified),
-    status: u.status as string,
-    timezone: u.timezone as string,
-    lastLoginAt: (u.last_login_at as string) || null,
-    createdAt: u.created_at as string,
-    updatedAt: u.updated_at as string,
+    id: u.id, email: u.email, fullName: u.fullName,
+    role: u.role, emailVerified: !!u.emailVerified,
+    status: u.status, timezone: u.timezone,
+    lastLoginAt: u.lastLoginAt || null,
+    createdAt: u.createdAt, updatedAt: u.updatedAt,
   };
 }
 
@@ -34,28 +32,32 @@ export function usersRoutes() {
   app.get('/', async (c) => {
     const actor = c.get('actor');
     authorize(actor.role, 'users.manage');
-    const db = c.env.DB;
+    const db = getDb(c.env.DB);
 
     const role = c.req.query('role') || '';
     const status = c.req.query('status') || '';
     const search = (c.req.query('search') || '').toLowerCase();
 
-    let sql = 'SELECT * FROM users WHERE 1=1';
-    const binds: unknown[] = [];
+    const conditions = [];
+    if (role && role !== 'ALL') conditions.push(eq(schema.users.role, role as any));
+    if (status && status !== 'ALL') conditions.push(eq(schema.users.status, status as any));
+    if (search) conditions.push(or(
+      like(sql`LOWER(${schema.users.email})`, `%${search}%`),
+      like(sql`LOWER(${schema.users.fullName})`, `%${search}%`),
+    ));
 
-    if (role && role !== 'ALL') { sql += ' AND role = ?'; binds.push(role); }
-    if (status && status !== 'ALL') { sql += ' AND status = ?'; binds.push(status); }
-    if (search) { sql += ' AND (LOWER(email) LIKE ? OR LOWER(full_name) LIKE ?)'; binds.push(`%${search}%`, `%${search}%`); }
-
-    sql += ' ORDER BY created_at DESC LIMIT 500';
-    const rows = await db.prepare(sql).bind(...binds).all();
-    return ok(c, rows.results.map(toUserDTO));
+    const rows = await db.select().from(schema.users)
+      .where(conditions.length ? and(...conditions) : undefined)
+      .orderBy(desc(schema.users.createdAt))
+      .limit(500)
+      .all();
+    return ok(c, rows.map(toUserDTO));
   });
 
   app.post('/invite', async (c) => {
     const actor = c.get('actor');
     authorize(actor.role, 'users.manage');
-    const db = c.env.DB;
+    const db = getDb(c.env.DB);
     const body = await c.req.json();
 
     const email = normalizeEmail(body.email ?? '');
@@ -69,61 +71,63 @@ export function usersRoutes() {
       throw new AppError('FORBIDDEN', 'Only a Founder can invite another Founder.');
     }
 
-    const existing = await db.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
+    const existing = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email)).get();
     if (existing) throw new AppError('CONFLICT', 'A user with this email already exists.');
 
     const userId = generateId('usr');
     const now = new Date().toISOString();
     const tz = sanitize(body.timezone || 'Asia/Kolkata', 64);
 
-    await db.prepare(
-      `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 0, 'INVITED', ?, ?, ?)`
-    ).bind(userId, email, fullName, role, tz, now, now).run();
+    await db.insert(schema.users).values({
+      id: userId, email, fullName, role, emailVerified: false, status: 'INVITED',
+      timezone: tz, createdAt: now, updatedAt: now,
+    }).run();
 
     await appendAudit(db, actor, 'users.invite', 'user', userId, `Invited ${email} as ${role}`, { email, role });
     await enqueueNotifications(db, [{ channel: 'EMAIL', template: 'user.invited', entityId: userId, email }]);
 
-    const created = await db.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first();
+    const created = await db.select().from(schema.users).where(eq(schema.users.id, userId)).get();
     return ok(c, toUserDTO(created!), 201);
   });
 
   app.patch('/:id/role', async (c) => {
     const actor = c.get('actor');
     authorize(actor.role, 'users.manage');
-    const db = c.env.DB;
+    const db = getDb(c.env.DB);
     const targetId = c.req.param('id');
     const body = await c.req.json();
     const nextRole = sanitize(body.role, 20) as Role;
 
     if (!VALID_ROLES.includes(nextRole)) throw new AppError('VALIDATION_ERROR', 'Invalid role.');
 
-    const target = await db.prepare('SELECT * FROM users WHERE id = ?').bind(targetId).first();
+    const target = await db.select().from(schema.users).where(eq(schema.users.id, targetId)).get();
     if (!target) throw new AppError('NOT_FOUND', 'User not found.');
 
     if (target.role === 'FOUNDER' && actor.role !== 'FOUNDER') {
       throw new AppError('FORBIDDEN', 'Only the Founder can change another Founder.');
     }
     if (target.role === 'FOUNDER' && nextRole !== 'FOUNDER') {
-      const founderCount = await db.prepare("SELECT COUNT(*) as cnt FROM users WHERE role = 'FOUNDER' AND status = 'ACTIVE'").first() as { cnt: number };
-      if (founderCount.cnt <= 1) throw new AppError('CONFLICT', 'Cannot demote the only active Founder.');
+      const founderCount = await db.get<{ cnt: number }>(
+        sql`SELECT COUNT(*) as cnt FROM users WHERE role = 'FOUNDER' AND status = 'ACTIVE'`
+      );
+      if (founderCount && founderCount.cnt <= 1) throw new AppError('CONFLICT', 'Cannot demote the only active Founder.');
     }
     if (actor.role === 'CO_FOUNDER' && nextRole === 'FOUNDER') {
       throw new AppError('FORBIDDEN', 'Only a Founder can promote to Founder.');
     }
 
     const now = new Date().toISOString();
-    await db.prepare('UPDATE users SET role = ?, updated_at = ? WHERE id = ?').bind(nextRole, now, targetId).run();
+    await db.update(schema.users).set({ role: nextRole, updatedAt: now }).where(eq(schema.users.id, targetId)).run();
     await appendAudit(db, actor, 'users.updateRole', 'user', targetId, `Changed ${target.email} role to ${nextRole}`, { fromRole: target.role, toRole: nextRole });
 
-    const updated = await db.prepare('SELECT * FROM users WHERE id = ?').bind(targetId).first();
+    const updated = await db.select().from(schema.users).where(eq(schema.users.id, targetId)).get();
     return ok(c, toUserDTO(updated!));
   });
 
   app.patch('/:id/status', async (c) => {
     const actor = c.get('actor');
     authorize(actor.role, 'users.manage');
-    const db = c.env.DB;
+    const db = getDb(c.env.DB);
     const targetId = c.req.param('id');
     const body = await c.req.json();
     const nextStatus = sanitize(body.status, 20);
@@ -132,61 +136,64 @@ export function usersRoutes() {
       throw new AppError('VALIDATION_ERROR', 'Status must be ACTIVE or SUSPENDED.');
     }
 
-    const target = await db.prepare('SELECT * FROM users WHERE id = ?').bind(targetId).first();
+    const target = await db.select().from(schema.users).where(eq(schema.users.id, targetId)).get();
     if (!target) throw new AppError('NOT_FOUND', 'User not found.');
 
     if (target.role === 'FOUNDER' && actor.role !== 'FOUNDER') {
       throw new AppError('FORBIDDEN', 'Only the Founder can change a Founder.');
     }
     if (target.role === 'FOUNDER' && nextStatus === 'SUSPENDED') {
-      const founderCount = await db.prepare("SELECT COUNT(*) as cnt FROM users WHERE role = 'FOUNDER' AND status = 'ACTIVE'").first() as { cnt: number };
-      if (founderCount.cnt <= 1) throw new AppError('CONFLICT', 'Cannot suspend the only active Founder.');
+      const founderCount = await db.get<{ cnt: number }>(
+        sql`SELECT COUNT(*) as cnt FROM users WHERE role = 'FOUNDER' AND status = 'ACTIVE'`
+      );
+      if (founderCount && founderCount.cnt <= 1) throw new AppError('CONFLICT', 'Cannot suspend the only active Founder.');
     }
 
     const now = new Date().toISOString();
-    await db.prepare('UPDATE users SET status = ?, updated_at = ? WHERE id = ?').bind(nextStatus, now, targetId).run();
+    await db.update(schema.users).set({ status: nextStatus as any, updatedAt: now }).where(eq(schema.users.id, targetId)).run();
 
     if (nextStatus === 'SUSPENDED') {
-      await db.prepare("UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").bind(now, targetId).run();
+      await db.update(schema.sessions).set({ revokedAt: now })
+        .where(and(eq(schema.sessions.userId, targetId), sql`revoked_at IS NULL`)).run();
     }
 
     await appendAudit(db, actor, 'users.updateStatus', 'user', targetId, `Changed ${target.email} status to ${nextStatus}`, { status: nextStatus });
 
-    const updated = await db.prepare('SELECT * FROM users WHERE id = ?').bind(targetId).first();
+    const updated = await db.select().from(schema.users).where(eq(schema.users.id, targetId)).get();
     return ok(c, toUserDTO(updated!));
   });
 
   app.post('/transfer-ownership', async (c) => {
     const actor = c.get('actor');
     authorize(actor.role, 'ownership.manage');
-    const db = c.env.DB;
+    const db = getDb(c.env.DB);
     const body = await c.req.json();
 
-    const target = await db.prepare('SELECT * FROM users WHERE id = ?').bind(body.targetUserId).first();
+    const target = await db.select().from(schema.users).where(eq(schema.users.id, body.targetUserId)).get();
     if (!target) throw new AppError('NOT_FOUND', 'Target user not found.');
     if (target.status !== 'ACTIVE') throw new AppError('VALIDATION_ERROR', 'Target user must be active.');
     if (target.role === 'CANDIDATE') throw new AppError('VALIDATION_ERROR', 'Cannot transfer ownership to a candidate.');
 
-    if (normalizeEmail(body.confirmEmail ?? '') !== normalizeEmail(target.email as string)) {
+    if (normalizeEmail(body.confirmEmail ?? '') !== normalizeEmail(target.email)) {
       throw new AppError('VALIDATION_ERROR', 'Confirmation email does not match.');
     }
 
     const now = new Date().toISOString();
-    await db.batch([
-      db.prepare("UPDATE users SET role = 'CO_FOUNDER', updated_at = ? WHERE id = ?").bind(now, actor.id),
-      db.prepare("UPDATE users SET role = 'FOUNDER', updated_at = ? WHERE id = ?").bind(now, target.id),
+    await c.env.DB.batch([
+      c.env.DB.prepare("UPDATE users SET role = 'CO_FOUNDER', updated_at = ? WHERE id = ?").bind(now, actor.id),
+      c.env.DB.prepare("UPDATE users SET role = 'FOUNDER', updated_at = ? WHERE id = ?").bind(now, target.id),
     ]);
 
-    await appendAudit(db, actor, 'ownership.transfer', 'user', target.id as string, `Transferred ownership to ${target.email}`, { previousOwnerId: actor.id, newOwnerId: target.id });
+    await appendAudit(db, actor, 'ownership.transfer', 'user', target.id, `Transferred ownership to ${target.email}`, { previousOwnerId: actor.id, newOwnerId: target.id });
 
-    const prevOwner = await db.prepare('SELECT * FROM users WHERE id = ?').bind(actor.id).first();
-    const newOwner = await db.prepare('SELECT * FROM users WHERE id = ?').bind(target.id).first();
+    const prevOwner = await db.select().from(schema.users).where(eq(schema.users.id, actor.id)).get();
+    const newOwner = await db.select().from(schema.users).where(eq(schema.users.id, target.id)).get();
     return ok(c, { previousOwner: toUserDTO(prevOwner!), newOwner: toUserDTO(newOwner!) });
   });
 
   app.patch('/profile', async (c) => {
     const actor = c.get('actor');
-    const db = c.env.DB;
+    const db = getDb(c.env.DB);
     const body = await c.req.json();
 
     const fullName = sanitize(body.fullName, 100);
@@ -194,32 +201,30 @@ export function usersRoutes() {
     if (fullName.length < 2) throw new AppError('VALIDATION_ERROR', 'Full name must be at least 2 characters.');
 
     const now = new Date().toISOString();
-    await db.prepare('UPDATE users SET full_name = ?, timezone = ?, updated_at = ? WHERE id = ?').bind(fullName, timezone, now, actor.id).run();
+    await db.update(schema.users).set({ fullName, timezone, updatedAt: now }).where(eq(schema.users.id, actor.id)).run();
     await appendAudit(db, actor, 'profile.updateSelf', 'user', actor.id, 'Updated own profile details');
 
-    const updated = await db.prepare('SELECT * FROM users WHERE id = ?').bind(actor.id).first();
+    const updated = await db.select().from(schema.users).where(eq(schema.users.id, actor.id)).get();
     return ok(c, toUserDTO(updated!));
   });
 
   app.get('/audit', async (c) => {
     const actor = c.get('actor');
     authorize(actor.role, 'audit.view');
-    const db = c.env.DB;
+    const db = getDb(c.env.DB);
 
-    const rows = await db.prepare(
-      'SELECT id, timestamp_utc, actor_id, actor_role, action, entity_type, entity_id, summary FROM audit_logs ORDER BY timestamp_utc DESC LIMIT 200'
-    ).all();
+    const rows = await db.select({
+      id: schema.auditLogs.id,
+      timestampUtc: schema.auditLogs.timestampUtc,
+      actorId: schema.auditLogs.actorId,
+      actorRole: schema.auditLogs.actorRole,
+      action: schema.auditLogs.action,
+      entityType: schema.auditLogs.entityType,
+      entityId: schema.auditLogs.entityId,
+      summary: schema.auditLogs.summary,
+    }).from(schema.auditLogs).orderBy(desc(schema.auditLogs.timestampUtc)).limit(200).all();
 
-    return ok(c, rows.results.map(e => ({
-      id: e.id as string,
-      timestampUtc: e.timestamp_utc as string,
-      actorId: e.actor_id as string,
-      actorRole: e.actor_role as string,
-      action: e.action as string,
-      entityType: e.entity_type as string,
-      entityId: e.entity_id as string,
-      summary: e.summary as string,
-    })));
+    return ok(c, rows);
   });
 
   return app;

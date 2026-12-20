@@ -1,4 +1,6 @@
 import type { PlatformSettings } from '../../../shared/types';
+import type { DrizzleDb } from '../db/drizzle';
+import * as schema from '../db/schema';
 
 const DEFAULTS: PlatformSettings = {
   bookingsOpen: true,
@@ -28,11 +30,11 @@ function tryParse(val: string): unknown {
   try { return JSON.parse(val); } catch { return val; }
 }
 
-export async function loadSettings(db: D1Database): Promise<PlatformSettings> {
-  const rows = await db.prepare('SELECT key, value FROM system_settings').all();
+export async function loadSettings(db: DrizzleDb): Promise<PlatformSettings> {
+  const rows = await db.select().from(schema.systemSettings).all();
   const stored: Record<string, unknown> = {};
-  for (const r of rows.results) {
-    stored[r.key as string] = tryParse(r.value as string);
+  for (const r of rows) {
+    stored[r.key] = tryParse(r.value);
   }
   return { ...DEFAULTS, ...stored } as PlatformSettings;
 }

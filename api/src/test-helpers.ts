@@ -42,38 +42,38 @@ function wrapSqlJs(sqliteDb: SqlJsDatabase): D1Database {
         return stmt;
       },
       async first<T = Record<string, unknown>>(col?: string): Promise<T | null> {
+        // Real D1 rejects on SQL errors; do not swallow them here.
+        const s = sqliteDb.prepare(sql);
         try {
-          const s = sqliteDb.prepare(sql);
           const params = bindings.map(b => b === undefined ? null : b);
           s.bind(params as any[]);
-          if (!s.step()) { s.free(); return null; }
+          if (!s.step()) return null;
           const row = s.getAsObject() as Record<string, unknown>;
-          s.free();
           if (col) return (row[col] as T) ?? null;
           return row as T;
-        } catch {
-          return null;
+        } finally {
+          s.free();
         }
       },
       async all<T = Record<string, unknown>>(): Promise<D1Result<T>> {
+        const rows: T[] = [];
+        const s = sqliteDb.prepare(sql);
         try {
-          const rows: T[] = [];
-          const s = sqliteDb.prepare(sql);
           const params = bindings.map(b => b === undefined ? null : b);
           s.bind(params as any[]);
           while (s.step()) {
             rows.push(s.getAsObject() as T);
           }
+        } finally {
           s.free();
-          return { results: rows, success: true, meta: EMPTY_D1_META };
-        } catch {
-          return { results: [], success: true, meta: EMPTY_D1_META };
         }
+        return { results: rows, success: true, meta: EMPTY_D1_META };
       },
       async run<T = Record<string, unknown>>(): Promise<D1Result<T>> {
         const params = bindings.map(b => b === undefined ? null : b);
         sqliteDb.run(sql, params as any[]);
-        return { results: [], success: true, meta: EMPTY_D1_META };
+        const changes = sqliteDb.getRowsModified();
+        return { results: [], success: true, meta: { ...EMPTY_D1_META, changes, changed_db: changes > 0 } };
       },
       async raw<T = unknown[]>(): Promise<T[]> {
         const params = bindings.map(b => b === undefined ? null : b);
@@ -94,9 +94,17 @@ function wrapSqlJs(sqliteDb: SqlJsDatabase): D1Database {
       return { count: 0, duration: 0 };
     },
     async batch(stmts: D1PreparedStatement[]) {
+      // Real D1 runs a batch as a single transaction: all statements commit or none do.
       const results: D1Result[] = [];
-      for (const stmt of stmts) {
-        results.push(await stmt.run());
+      sqliteDb.run('BEGIN');
+      try {
+        for (const stmt of stmts) {
+          results.push(await stmt.run());
+        }
+        sqliteDb.run('COMMIT');
+      } catch (err) {
+        sqliteDb.run('ROLLBACK');
+        throw err;
       }
       return results;
     },

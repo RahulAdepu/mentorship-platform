@@ -1,4 +1,6 @@
 import { Hono } from 'hono';
+import { and, desc, eq, ne } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import type { Env, ActorInfo } from '../env';
 import { AppError } from '../lib/errors';
 import { generateId } from '../lib/crypto';
@@ -7,8 +9,13 @@ import { ok } from '../lib/response';
 import { appendAudit } from '../db/audit';
 import { authorize, isAdmin } from '../middleware/rbac';
 import { enqueueNotifications } from '../services/notifications';
+import { getDb, type DrizzleDb } from '../db/drizzle';
+import * as schema from '../db/schema';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
+
+type ChangeRequestRow = typeof schema.changeRequests.$inferSelect;
+type DemoRow = typeof schema.technicalDemos.$inferSelect;
 
 const PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
 const CR_TRANSITIONS: Record<string, string[]> = {
@@ -21,29 +28,65 @@ const CR_TRANSITIONS: Record<string, string[]> = {
   REJECTED: ['PROPOSED'],
 };
 
-function toCrDTO(r: Record<string, unknown>) {
+const requestedByUser = alias(schema.users, 'ru');
+const assignedToUser = alias(schema.users, 'au');
+
+function toCrDTO(row: { cr: ChangeRequestRow; requestedByName: string | null; assignedToName: string | null }) {
+  const r = row.cr;
   return {
     id: r.id, title: r.title, description: r.description ?? '',
     category: r.category ?? '', priority: r.priority, status: r.status,
-    requestedByName: r.requested_by_name ?? '',
-    assignedTo: r.assigned_to || null,
-    assignedToName: r.assigned_to_name || null,
-    devNotes: r.dev_notes ?? '', qaNotes: r.qa_notes ?? '',
-    createdAt: r.created_at, updatedAt: r.updated_at,
+    requestedByName: row.requestedByName ?? '',
+    assignedTo: r.assignedTo || null,
+    assignedToName: row.assignedToName || null,
+    devNotes: r.devNotes ?? '', qaNotes: r.qaNotes ?? '',
+    createdAt: r.createdAt, updatedAt: r.updatedAt,
   };
 }
 
-function toDemoDTO(d: Record<string, unknown>) {
-  const ids: string[] = JSON.parse((d.attendee_ids as string) || '[]');
+function toDemoDTO(d: DemoRow, presenterName: string | null, attendeeNames: string[]) {
+  const ids: string[] = JSON.parse(d.attendeeIds || '[]');
   return {
     id: d.id, title: d.title,
-    presenterId: d.presenter_id, presenterName: d.presenter_name ?? '',
-    startUtc: d.start_utc, endUtc: d.end_utc,
-    meetingLink: d.meeting_link ?? '',
-    attendeeIds: ids, attendeeNames: JSON.parse((d.attendee_names as string) || '[]'),
-    status: d.status, summaryNotes: d.summary_notes ?? '',
-    calendarSyncStatus: d.calendar_sync_status ?? 'NOT_STARTED',
+    presenterId: d.presenterId, presenterName: presenterName ?? '',
+    startUtc: d.startUtc, endUtc: d.endUtc,
+    meetingLink: d.meetingLink ?? '',
+    attendeeIds: ids, attendeeNames,
+    status: d.status, summaryNotes: d.summaryNotes ?? '',
+    calendarSyncStatus: d.calendarSyncStatus ?? 'NOT_STARTED',
   };
+}
+
+function changeRequestQuery(db: DrizzleDb) {
+  return db.select({
+    cr: schema.changeRequests,
+    requestedByName: requestedByUser.fullName,
+    assignedToName: assignedToUser.fullName,
+  })
+    .from(schema.changeRequests)
+    .leftJoin(requestedByUser, eq(schema.changeRequests.requestedBy, requestedByUser.id))
+    .leftJoin(assignedToUser, eq(schema.changeRequests.assignedTo, assignedToUser.id));
+}
+
+function demoQuery(db: DrizzleDb) {
+  return db.select({ d: schema.technicalDemos, presenterName: schema.users.fullName })
+    .from(schema.technicalDemos)
+    .leftJoin(schema.users, eq(schema.technicalDemos.presenterId, schema.users.id));
+}
+
+async function attendeeNames(db: DrizzleDb, ids: string[]): Promise<string[]> {
+  const names: string[] = [];
+  for (const id of ids) {
+    const u = await db.select({ fullName: schema.users.fullName }).from(schema.users).where(eq(schema.users.id, id)).get();
+    names.push(u ? u.fullName : 'Unknown');
+  }
+  return names;
+}
+
+async function findActiveStaff(db: DrizzleDb, userId: string) {
+  return db.select().from(schema.users)
+    .where(and(eq(schema.users.id, userId), eq(schema.users.status, 'ACTIVE'), ne(schema.users.role, 'CANDIDATE')))
+    .get();
 }
 
 export function opsRoutes() {
@@ -54,22 +97,16 @@ export function opsRoutes() {
   app.get('/change-requests', async (c) => {
     const actor = c.get('actor');
     authorize(actor.role, 'ops.cr_manage');
-    const db = c.env.DB;
+    const ddb = getDb(c.env.DB);
 
-    const rows = await db.prepare(
-      `SELECT cr.*, ru.full_name as requested_by_name, au.full_name as assigned_to_name
-       FROM change_requests cr
-       LEFT JOIN users ru ON cr.requested_by = ru.id
-       LEFT JOIN users au ON cr.assigned_to = au.id
-       ORDER BY cr.created_at DESC`
-    ).all();
-    return ok(c, rows.results.map(toCrDTO));
+    const rows = await changeRequestQuery(ddb).orderBy(desc(schema.changeRequests.createdAt)).all();
+    return ok(c, rows.map(toCrDTO));
   });
 
   app.post('/change-requests', async (c) => {
     const actor = c.get('actor');
     authorize(actor.role, 'ops.cr_manage');
-    const db = c.env.DB;
+    const ddb = getDb(c.env.DB);
     const body = await c.req.json();
 
     const title = sanitize(body.title, 100);
@@ -79,65 +116,61 @@ export function opsRoutes() {
 
     const id = generateId('crq');
     const now = new Date().toISOString();
-    await db.prepare(
-      `INSERT INTO change_requests (id, title, description, category, priority, status, requested_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 'PROPOSED', ?, ?, ?)`
-    ).bind(id, title, description, sanitize(body.category, 100) || 'General', body.priority, actor.id, now, now).run();
+    await ddb.insert(schema.changeRequests).values({
+      id, title, description,
+      category: sanitize(body.category, 100) || 'General',
+      priority: body.priority,
+      status: 'PROPOSED',
+      requestedBy: actor.id,
+      createdAt: now, updatedAt: now,
+    }).run();
 
-    await appendAudit(db, actor, 'changeRequests.create', 'change_requests', id, `${body.priority} ${title}`);
+    await appendAudit(ddb, actor, 'changeRequests.create', 'change_requests', id, `${body.priority} ${title}`);
 
-    const created = await db.prepare(
-      `SELECT cr.*, ru.full_name as requested_by_name, au.full_name as assigned_to_name
-       FROM change_requests cr LEFT JOIN users ru ON cr.requested_by = ru.id LEFT JOIN users au ON cr.assigned_to = au.id WHERE cr.id = ?`
-    ).bind(id).first();
+    const created = await changeRequestQuery(ddb).where(eq(schema.changeRequests.id, id)).get();
     return ok(c, toCrDTO(created!), 201);
   });
 
   app.patch('/change-requests/:id', async (c) => {
     const actor = c.get('actor');
     authorize(actor.role, 'ops.cr_manage');
-    const db = c.env.DB;
+    const ddb = getDb(c.env.DB);
     const crId = c.req.param('id');
     const body = await c.req.json();
 
-    const cr = await db.prepare('SELECT * FROM change_requests WHERE id = ?').bind(crId).first();
+    const cr = await ddb.select().from(schema.changeRequests).where(eq(schema.changeRequests.id, crId)).get();
     if (!cr) throw new AppError('NOT_FOUND', 'Change request not found.');
 
-    const updates: string[] = [];
-    const binds: unknown[] = [];
+    const updates: Partial<typeof schema.changeRequests.$inferInsert> = {};
 
     if (body.status !== undefined && body.status !== cr.status) {
-      const allowed = CR_TRANSITIONS[cr.status as string] || [];
+      const allowed = CR_TRANSITIONS[cr.status] || [];
       if (!allowed.includes(body.status)) throw new AppError('CONFLICT', `Cannot go from ${cr.status} to ${body.status}.`);
-      updates.push('status = ?'); binds.push(body.status);
+      updates.status = body.status;
     }
     if (body.priority !== undefined) {
       if (!PRIORITIES.includes(body.priority)) throw new AppError('VALIDATION_ERROR', 'Choose a priority from P0 to P3.');
-      updates.push('priority = ?'); binds.push(body.priority);
+      updates.priority = body.priority;
     }
     if (body.assignedTo !== undefined) {
       if (body.assignedTo) {
-        const staff = await db.prepare("SELECT id FROM users WHERE id = ? AND status = 'ACTIVE' AND role != 'CANDIDATE'").bind(body.assignedTo).first();
+        const staff = await findActiveStaff(ddb, String(body.assignedTo));
         if (!staff) throw new AppError('VALIDATION_ERROR', 'Assign an active team member.');
       }
-      updates.push('assigned_to = ?'); binds.push(body.assignedTo || null);
+      updates.assignedTo = body.assignedTo || null;
     }
-    if (body.devNotes !== undefined) { updates.push('dev_notes = ?'); binds.push(sanitize(body.devNotes, 4000)); }
-    if (body.qaNotes !== undefined) { updates.push('qa_notes = ?'); binds.push(sanitize(body.qaNotes, 4000)); }
+    if (body.devNotes !== undefined) updates.devNotes = sanitize(body.devNotes, 4000);
+    if (body.qaNotes !== undefined) updates.qaNotes = sanitize(body.qaNotes, 4000);
 
-    if (updates.length) {
-      updates.push('updated_at = ?'); binds.push(new Date().toISOString());
-      binds.push(crId);
-      await db.prepare(`UPDATE change_requests SET ${updates.join(', ')} WHERE id = ?`).bind(...binds).run();
+    if (Object.keys(updates).length) {
+      updates.updatedAt = new Date().toISOString();
+      await ddb.update(schema.changeRequests).set(updates).where(eq(schema.changeRequests.id, crId)).run();
     }
 
     const summary = body.status && body.status !== cr.status ? `${cr.status} → ${body.status}` : 'Updated details';
-    await appendAudit(db, actor, 'changeRequests.update', 'change_requests', crId, summary);
+    await appendAudit(ddb, actor, 'changeRequests.update', 'change_requests', crId, summary);
 
-    const updated = await db.prepare(
-      `SELECT cr.*, ru.full_name as requested_by_name, au.full_name as assigned_to_name
-       FROM change_requests cr LEFT JOIN users ru ON cr.requested_by = ru.id LEFT JOIN users au ON cr.assigned_to = au.id WHERE cr.id = ?`
-    ).bind(crId).first();
+    const updated = await changeRequestQuery(ddb).where(eq(schema.changeRequests.id, crId)).get();
     return ok(c, toCrDTO(updated!));
   });
 
@@ -146,34 +179,24 @@ export function opsRoutes() {
   app.get('/demos', async (c) => {
     const actor = c.get('actor');
     authorize(actor.role, 'ops.demos_manage');
-    const db = c.env.DB;
+    const ddb = getDb(c.env.DB);
     const admin = isAdmin(actor.role);
 
-    const rows = await db.prepare(
-      `SELECT d.*, u.full_name as presenter_name FROM technical_demos d LEFT JOIN users u ON d.presenter_id = u.id ORDER BY d.start_utc DESC`
-    ).all();
+    const rows = await demoQuery(ddb).orderBy(desc(schema.technicalDemos.startUtc)).all();
 
-    const enriched = [];
-    for (const d of rows.results) {
-      const ids: string[] = JSON.parse((d.attendee_ids as string) || '[]');
-      if (!admin && d.presenter_id !== actor.id && !ids.includes(actor.id)) continue;
-      const names: string[] = [];
-      for (const id of ids) {
-        const u = await db.prepare('SELECT full_name FROM users WHERE id = ?').bind(id).first();
-        names.push(u ? u.full_name as string : 'Unknown');
-      }
-      enriched.push({
-        ...d,
-        attendee_names: JSON.stringify(names),
-      });
+    const out = [];
+    for (const { d, presenterName } of rows) {
+      const ids: string[] = JSON.parse(d.attendeeIds || '[]');
+      if (!admin && d.presenterId !== actor.id && !ids.includes(actor.id)) continue;
+      out.push(toDemoDTO(d, presenterName, await attendeeNames(ddb, ids)));
     }
-    return ok(c, enriched.map(toDemoDTO));
+    return ok(c, out);
   });
 
   app.post('/demos', async (c) => {
     const actor = c.get('actor');
     authorize(actor.role, 'ops.cr_manage');
-    const db = c.env.DB;
+    const ddb = getDb(c.env.DB);
     const body = await c.req.json();
 
     const title = sanitize(body.title, 100);
@@ -185,7 +208,7 @@ export function opsRoutes() {
     const link = sanitize(body.meetingLink, 500);
     if (link && !isSafeUrl(link)) throw new AppError('VALIDATION_ERROR', 'The meeting link must start with http:// or https://.');
 
-    const presenter = await db.prepare("SELECT * FROM users WHERE id = ? AND status = 'ACTIVE' AND role != 'CANDIDATE'").bind(body.presenterId).first();
+    const presenter = await findActiveStaff(ddb, String(body.presenterId ?? ''));
     if (!presenter) throw new AppError('VALIDATION_ERROR', 'Choose an active presenter.');
 
     const attendeeIds: string[] = (Array.isArray(body.attendeeIds) ? body.attendeeIds : [])
@@ -193,76 +216,68 @@ export function opsRoutes() {
       .filter((id: string, i: number, all: string[]) => id !== presenter.id && all.indexOf(id) === i);
 
     for (const id of attendeeIds) {
-      const staff = await db.prepare("SELECT id FROM users WHERE id = ? AND status = 'ACTIVE' AND role != 'CANDIDATE'").bind(id).first();
+      const staff = await findActiveStaff(ddb, id);
       if (!staff) throw new AppError('VALIDATION_ERROR', 'Attendees must be active team members.');
     }
 
     const id = generateId('dmo');
     const now = new Date().toISOString();
-    await db.prepare(
-      `INSERT INTO technical_demos (id, title, presenter_id, start_utc, end_utc, meeting_link, attendee_ids, status, summary_notes, calendar_sync_status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'SCHEDULED', '', 'PENDING', ?, ?)`
-    ).bind(id, title, presenter.id, new Date(start).toISOString(), new Date(end).toISOString(), link, JSON.stringify(attendeeIds), now, now).run();
+    await ddb.insert(schema.technicalDemos).values({
+      id, title, presenterId: presenter.id,
+      startUtc: new Date(start).toISOString(), endUtc: new Date(end).toISOString(),
+      meetingLink: link, attendeeIds: JSON.stringify(attendeeIds),
+      status: 'SCHEDULED', summaryNotes: '', calendarSyncStatus: 'PENDING',
+      createdAt: now, updatedAt: now,
+    }).run();
 
-    await enqueueNotifications(db, [
-      { channel: 'CALENDAR', template: 'demo.upsert', entityId: id, revision: 1, email: presenter.email as string },
+    await enqueueNotifications(ddb, [
+      { channel: 'CALENDAR', template: 'demo.upsert', entityId: id, revision: 1, email: presenter.email },
     ]);
-    await appendAudit(db, actor, 'demos.create', 'technical_demos', id, `Scheduled ${title}`);
+    await appendAudit(ddb, actor, 'demos.create', 'technical_demos', id, `Scheduled ${title}`);
 
-    const created = await db.prepare('SELECT d.*, u.full_name as presenter_name FROM technical_demos d LEFT JOIN users u ON d.presenter_id = u.id WHERE d.id = ?').bind(id).first();
-    const names: string[] = [];
-    for (const aid of attendeeIds) {
-      const u = await db.prepare('SELECT full_name FROM users WHERE id = ?').bind(aid).first();
-      names.push(u ? u.full_name as string : 'Unknown');
-    }
-    return ok(c, toDemoDTO({ ...created!, attendee_names: JSON.stringify(names) }), 201);
+    const created = await demoQuery(ddb).where(eq(schema.technicalDemos.id, id)).get();
+    return ok(c, toDemoDTO(created!.d, created!.presenterName, await attendeeNames(ddb, attendeeIds)), 201);
   });
 
   app.patch('/demos/:id', async (c) => {
     const actor = c.get('actor');
     authorize(actor.role, 'ops.cr_manage');
-    const db = c.env.DB;
+    const ddb = getDb(c.env.DB);
     const demoId = c.req.param('id');
     const body = await c.req.json();
 
-    const demo = await db.prepare('SELECT * FROM technical_demos WHERE id = ?').bind(demoId).first();
+    const demo = await ddb.select().from(schema.technicalDemos).where(eq(schema.technicalDemos.id, demoId)).get();
     if (!demo) throw new AppError('NOT_FOUND', 'Demo not found.');
 
-    const updates: string[] = [];
-    const binds: unknown[] = [];
+    const updates: Partial<typeof schema.technicalDemos.$inferInsert> = {};
 
     if (body.status !== undefined) {
       if (!['COMPLETED', 'CANCELLED'].includes(body.status)) throw new AppError('VALIDATION_ERROR', 'Demos can be completed or cancelled.');
       if (demo.status !== 'SCHEDULED') throw new AppError('CONFLICT', 'This demo is already closed.');
-      updates.push('status = ?'); binds.push(body.status);
+      updates.status = body.status;
     }
-    if (body.summaryNotes !== undefined) { updates.push('summary_notes = ?'); binds.push(sanitize(body.summaryNotes, 4000)); }
+    if (body.summaryNotes !== undefined) updates.summaryNotes = sanitize(body.summaryNotes, 4000);
 
-    if (updates.length) {
-      updates.push('updated_at = ?'); binds.push(new Date().toISOString());
-      binds.push(demoId);
-      await db.prepare(`UPDATE technical_demos SET ${updates.join(', ')} WHERE id = ?`).bind(...binds).run();
+    if (Object.keys(updates).length) {
+      updates.updatedAt = new Date().toISOString();
+      await ddb.update(schema.technicalDemos).set(updates).where(eq(schema.technicalDemos.id, demoId)).run();
     }
 
     if (body.status === 'CANCELLED') {
-      const presenter = await db.prepare('SELECT email FROM users WHERE id = ?').bind(demo.presenter_id).first();
+      const presenter = await ddb.select({ email: schema.users.email }).from(schema.users)
+        .where(eq(schema.users.id, demo.presenterId)).get();
       if (presenter) {
-        await enqueueNotifications(db, [
-          { channel: 'CALENDAR', template: 'demo.delete', entityId: demoId, email: presenter.email as string },
+        await enqueueNotifications(ddb, [
+          { channel: 'CALENDAR', template: 'demo.delete', entityId: demoId, email: presenter.email },
         ]);
       }
     }
 
-    await appendAudit(db, actor, 'demos.update', 'technical_demos', demoId, `Updated ${demo.title} (${body.status || demo.status})`);
+    await appendAudit(ddb, actor, 'demos.update', 'technical_demos', demoId, `Updated ${demo.title} (${body.status || demo.status})`);
 
-    const updated = await db.prepare('SELECT d.*, u.full_name as presenter_name FROM technical_demos d LEFT JOIN users u ON d.presenter_id = u.id WHERE d.id = ?').bind(demoId).first();
-    const ids: string[] = JSON.parse((updated!.attendee_ids as string) || '[]');
-    const names: string[] = [];
-    for (const aid of ids) {
-      const u = await db.prepare('SELECT full_name FROM users WHERE id = ?').bind(aid).first();
-      names.push(u ? u.full_name as string : 'Unknown');
-    }
-    return ok(c, toDemoDTO({ ...updated!, attendee_names: JSON.stringify(names) }));
+    const updated = await demoQuery(ddb).where(eq(schema.technicalDemos.id, demoId)).get();
+    const ids: string[] = JSON.parse(updated!.d.attendeeIds || '[]');
+    return ok(c, toDemoDTO(updated!.d, updated!.presenterName, await attendeeNames(ddb, ids)));
   });
 
   return app;

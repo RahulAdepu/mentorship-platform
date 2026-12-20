@@ -1,4 +1,6 @@
 import { Hono } from 'hono';
+import { and, asc, eq, ne, inArray } from 'drizzle-orm';
+import type { BatchItem } from 'drizzle-orm/batch';
 import type { Env, ActorInfo } from '../env';
 import { AppError } from '../lib/errors';
 import { generateId } from '../lib/crypto';
@@ -7,6 +9,8 @@ import { ok } from '../lib/response';
 import { appendAudit } from '../db/audit';
 import { authorize } from '../middleware/rbac';
 import { loadSettings } from '../services/settings';
+import { getDb } from '../db/drizzle';
+import * as schema from '../db/schema';
 import type { PlatformSettings } from '../../../shared/types';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
@@ -82,23 +86,25 @@ function buildTemplate(dateIst: string, settings: PlatformSettings): SlotTemplat
   return out;
 }
 
-function toSlotDTO(s: Record<string, unknown>) {
+type SlotRow = typeof schema.interviewSlots.$inferSelect;
+
+function toSlotDTO(s: SlotRow) {
   const cap = Number(s.capacity ?? 0);
-  const booked = Number(s.booked_count ?? 0);
+  const booked = Number(s.bookedCount ?? 0);
   return {
-    id: s.id as string,
-    dateIst: s.date_ist as string,
-    startUtc: s.start_utc as string,
-    endUtc: s.end_utc as string,
-    durationMin: Number(s.duration_min) === 45 ? 45 : 60,
-    bufferMin: Number(s.buffer_min ?? 0),
+    id: s.id,
+    dateIst: s.dateIst,
+    startUtc: s.startUtc,
+    endUtc: s.endUtc,
+    durationMin: Number(s.durationMin) === 45 ? 45 : 60,
+    bufferMin: Number(s.bufferMin ?? 0),
     capacity: cap,
     bookedCount: booked,
     availableSeats: Math.max(0, cap - booked),
-    slotType: s.slot_type as string,
-    label: s.label as string,
+    slotType: s.slotType as string,
+    label: s.label,
     status: s.status as string,
-    bookingDeadlineUtc: s.booking_deadline_utc as string,
+    bookingDeadlineUtc: s.bookingDeadlineUtc,
   };
 }
 
@@ -106,86 +112,105 @@ export function slotsRoutes() {
   const app = new Hono<HonoEnv>();
 
   app.get('/', async (c) => {
-    const db = c.env.DB;
+    const ddb = getDb(c.env.DB);
     const dateIst = c.req.query('dateIst') || '';
 
-    let sql = "SELECT * FROM interview_slots WHERE status != 'CANCELLED'";
-    const binds: string[] = [];
-    if (dateIst) { sql += ' AND date_ist = ?'; binds.push(dateIst); }
-    sql += ' ORDER BY start_utc ASC';
-
-    const rows = await db.prepare(sql).bind(...binds).all();
-    return ok(c, rows.results.map(toSlotDTO));
+    const rows = await ddb.select().from(schema.interviewSlots)
+      .where(and(
+        ne(schema.interviewSlots.status, 'CANCELLED'),
+        dateIst ? eq(schema.interviewSlots.dateIst, dateIst) : undefined,
+      ))
+      .orderBy(asc(schema.interviewSlots.startUtc))
+      .all();
+    return ok(c, rows.map(toSlotDTO));
   });
 
   app.post('/generate', async (c) => {
     const actor = c.get('actor');
     authorize(actor.role, 'slots.manage');
-    const db = c.env.DB;
+    const ddb = getDb(c.env.DB);
     const body = await c.req.json();
     const dateIst = String(body.dateIst ?? '');
 
     if (!isSaturdayIst(dateIst)) throw new AppError('VALIDATION_ERROR', 'Only Saturday dates are permitted for interview slots.');
 
-    const existing = await db.prepare(
-      "SELECT * FROM interview_slots WHERE date_ist = ? AND status != 'CANCELLED'"
-    ).bind(dateIst).all();
+    const existing = await ddb.select().from(schema.interviewSlots)
+      .where(and(eq(schema.interviewSlots.dateIst, dateIst), ne(schema.interviewSlots.status, 'CANCELLED')))
+      .all();
 
-    if (existing.results.some(s => Number(s.booked_count ?? 0) > 0)) {
+    if (existing.some(s => Number(s.bookedCount ?? 0) > 0)) {
       throw new AppError('CONFLICT', 'This Saturday already has booked interviews. Edit slots or block breaks individually.');
     }
-    if (existing.results.length > 0 && body.replaceOpenUnbooked !== true) {
+    if (existing.length > 0 && body.replaceOpenUnbooked !== true) {
       throw new AppError('CONFLICT', 'Slots already exist for this Saturday. Choose replace to regenerate from template.');
     }
 
-    const bookingsWithSlots = await db.prepare(
-      "SELECT DISTINCT slot_id FROM bookings WHERE slot_id IN (SELECT id FROM interview_slots WHERE date_ist = ?)"
-    ).bind(dateIst).all();
-    const referenced = new Set(bookingsWithSlots.results.map(r => r.slot_id as string));
+    const bookingsWithSlots = await ddb.selectDistinct({ slotId: schema.bookings.slotId }).from(schema.bookings)
+      .where(inArray(
+        schema.bookings.slotId,
+        ddb.select({ id: schema.interviewSlots.id }).from(schema.interviewSlots).where(eq(schema.interviewSlots.dateIst, dateIst)),
+      ))
+      .all();
+    const referenced = new Set(bookingsWithSlots.map(r => r.slotId));
 
-    const stmts: D1PreparedStatement[] = [];
-    for (const s of existing.results) {
-      if (referenced.has(s.id as string)) {
-        stmts.push(db.prepare("UPDATE interview_slots SET status = 'CANCELLED', updated_at = ? WHERE id = ?").bind(new Date().toISOString(), s.id));
+    // Deletes/cancels/inserts all go through one D1 batch (single implicit transaction).
+    const stmts: BatchItem<'sqlite'>[] = [];
+    for (const s of existing) {
+      if (referenced.has(s.id)) {
+        stmts.push(ddb.update(schema.interviewSlots)
+          .set({ status: 'CANCELLED', updatedAt: new Date().toISOString() })
+          .where(eq(schema.interviewSlots.id, s.id)));
       } else {
-        stmts.push(db.prepare('DELETE FROM interview_slots WHERE id = ?').bind(s.id));
+        stmts.push(ddb.delete(schema.interviewSlots).where(eq(schema.interviewSlots.id, s.id)));
       }
     }
 
-    const settings = await loadSettings(db);
+    const settings = await loadSettings(ddb);
     const template = buildTemplate(dateIst, settings);
     const now = new Date().toISOString();
 
     for (const slot of template) {
-      const id = generateId('slt');
-      stmts.push(db.prepare(
-        `INSERT INTO interview_slots (id, date_ist, start_utc, end_utc, duration_min, buffer_min, capacity, booked_count, slot_type, label, status, booking_deadline_utc, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`
-      ).bind(id, dateIst, slot.startUtc, slot.endUtc, slot.durationMin, slot.bufferMin, slot.capacity, slot.slotType, slot.label, slot.status, slot.bookingDeadlineUtc, now, now));
+      stmts.push(ddb.insert(schema.interviewSlots).values({
+        id: generateId('slt'),
+        dateIst,
+        startUtc: slot.startUtc,
+        endUtc: slot.endUtc,
+        durationMin: slot.durationMin,
+        bufferMin: slot.bufferMin,
+        capacity: slot.capacity,
+        bookedCount: 0,
+        slotType: slot.slotType as SlotRow['slotType'],
+        label: slot.label,
+        status: slot.status as SlotRow['status'],
+        bookingDeadlineUtc: slot.bookingDeadlineUtc,
+        createdAt: now,
+        updatedAt: now,
+      }));
     }
 
-    if (stmts.length) await db.batch(stmts);
+    if (stmts.length) await ddb.batch(stmts as [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]]);
 
-    await appendAudit(db, actor, 'slots.generateSaturday', 'interview_slots', dateIst, `Generated ${template.length} slots for ${dateIst}`);
+    await appendAudit(ddb, actor, 'slots.generateSaturday', 'interview_slots', dateIst, `Generated ${template.length} slots for ${dateIst}`);
 
-    const created = await db.prepare(
-      "SELECT * FROM interview_slots WHERE date_ist = ? AND status != 'CANCELLED' ORDER BY start_utc ASC"
-    ).bind(dateIst).all();
-    return ok(c, created.results.map(toSlotDTO));
+    const created = await ddb.select().from(schema.interviewSlots)
+      .where(and(eq(schema.interviewSlots.dateIst, dateIst), ne(schema.interviewSlots.status, 'CANCELLED')))
+      .orderBy(asc(schema.interviewSlots.startUtc))
+      .all();
+    return ok(c, created.map(toSlotDTO));
   });
 
   app.patch('/:id', async (c) => {
     const actor = c.get('actor');
     authorize(actor.role, 'slots.manage');
-    const db = c.env.DB;
+    const ddb = getDb(c.env.DB);
     const slotId = c.req.param('id');
     const body = await c.req.json();
 
-    const slot = await db.prepare('SELECT * FROM interview_slots WHERE id = ?').bind(slotId).first();
+    const slot = await ddb.select().from(schema.interviewSlots).where(eq(schema.interviewSlots.id, slotId)).get();
     if (!slot) throw new AppError('NOT_FOUND', 'Slot not found.');
 
-    const isBreak = slot.slot_type === 'BREAK';
-    let booked = Number(slot.booked_count ?? 0);
+    const isBreak = slot.slotType === 'BREAK';
+    const booked = Number(slot.bookedCount ?? 0);
     let capacity = Number(slot.capacity ?? 0);
 
     if (body.status !== undefined && !['OPEN', 'BLOCKED', 'CANCELLED'].includes(body.status)) {
@@ -200,18 +225,19 @@ export function slotsRoutes() {
       if (capacity < booked) throw new AppError('CONFLICT', 'Capacity cannot be lower than current booked count.');
     }
 
-    let status = body.status ?? slot.status as string;
+    let status: string = body.status ?? slot.status;
     if (status === 'OPEN' || status === 'FULL') status = booked >= capacity ? 'FULL' : 'OPEN';
 
     const now = new Date().toISOString();
-    const label = body.label !== undefined ? sanitize(body.label, 100) : slot.label as string;
-    await db.prepare(
-      'UPDATE interview_slots SET capacity = ?, status = ?, label = ?, updated_at = ? WHERE id = ?'
-    ).bind(capacity, status, label, now, slotId).run();
+    const label = body.label !== undefined ? sanitize(body.label, 100) : slot.label;
+    await ddb.update(schema.interviewSlots)
+      .set({ capacity, status: status as SlotRow['status'], label, updatedAt: now })
+      .where(eq(schema.interviewSlots.id, slotId))
+      .run();
 
-    await appendAudit(db, actor, 'slots.update', 'interview_slots', slotId, `Updated ${label} (${status})`);
+    await appendAudit(ddb, actor, 'slots.update', 'interview_slots', slotId, `Updated ${label} (${status})`);
 
-    const updated = await db.prepare('SELECT * FROM interview_slots WHERE id = ?').bind(slotId).first();
+    const updated = await ddb.select().from(schema.interviewSlots).where(eq(schema.interviewSlots.id, slotId)).get();
     return ok(c, toSlotDTO(updated!));
   });
 

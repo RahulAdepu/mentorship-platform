@@ -1,4 +1,6 @@
 import { generateId } from '../lib/crypto';
+import type { DrizzleDb } from '../db/drizzle';
+import * as schema from '../db/schema';
 
 interface QueueItem {
   channel: 'EMAIL' | 'CALENDAR';
@@ -8,22 +10,22 @@ interface QueueItem {
   revision?: number;
 }
 
-export async function enqueueNotifications(db: D1Database, items: QueueItem[]): Promise<void> {
+export async function enqueueNotifications(db: DrizzleDb, items: QueueItem[]): Promise<void> {
   if (!items.length) return;
   for (const item of items) {
     const key = [item.template, item.entityId, item.revision ?? 0, item.email].join('|');
     try {
-      await db.prepare(
-        `INSERT OR IGNORE INTO notifications (id, event_key, channel, recipient_email, template, payload, status, attempts, last_error)
-         VALUES (?, ?, ?, ?, ?, ?, 'PENDING', 0, '')`
-      ).bind(
-        generateId('ntf'),
-        key,
-        item.channel,
-        item.email,
-        item.template,
-        JSON.stringify({ entityId: item.entityId }),
-      ).run();
+      await db.insert(schema.notifications).values({
+        id: generateId('ntf'),
+        eventKey: key,
+        channel: item.channel,
+        recipientEmail: item.email,
+        template: item.template,
+        payload: JSON.stringify({ entityId: item.entityId }),
+        status: 'PENDING',
+        attempts: 0,
+        lastError: '',
+      }).onConflictDoNothing().run();
     } catch {
       // duplicate event_key — skip
     }

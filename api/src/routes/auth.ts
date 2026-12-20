@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
+import { eq, and, isNull, gt, sql, desc } from 'drizzle-orm';
 import type { Env, ActorInfo } from '../env';
 import { AppError } from '../lib/errors';
 import { hashToken, hashWithPepper, generateId, generateOtp, timingSafeEqual } from '../lib/crypto';
@@ -8,6 +9,8 @@ import { ok } from '../lib/response';
 import { appendAudit } from '../db/audit';
 import { loadSettings } from '../services/settings';
 import { sendEmail } from '../services/email';
+import { getDb } from '../db/drizzle';
+import * as schema from '../db/schema';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo | null } };
 
@@ -16,30 +19,32 @@ const OTP_MAX_ATTEMPTS = 5;
 const SESSION_TTL_ADMIN_HOURS = 72;
 const SESSION_TTL_USER_HOURS = 24;
 
-function toUserDTO(u: Record<string, unknown>) {
+function toUserDTO(u: typeof schema.users.$inferSelect) {
   return {
-    id: u.id as string,
-    email: u.email as string,
-    fullName: u.full_name as string,
-    role: u.role as string,
-    emailVerified: !!(u.email_verified),
-    status: u.status as string,
-    timezone: u.timezone as string,
-    lastLoginAt: (u.last_login_at as string) || null,
-    createdAt: u.created_at as string,
-    updatedAt: u.updated_at as string,
+    id: u.id,
+    email: u.email,
+    fullName: u.fullName,
+    role: u.role,
+    emailVerified: !!u.emailVerified,
+    status: u.status,
+    timezone: u.timezone,
+    lastLoginAt: u.lastLoginAt || null,
+    createdAt: u.createdAt,
+    updatedAt: u.updatedAt,
   };
 }
 
-async function createSession(db: D1Database, userId: string, role: string, secret: string): Promise<{ rawToken: string; expiresAt: Date }> {
+async function createSession(db: ReturnType<typeof getDb>, rawD1: D1Database, userId: string, role: string, secret: string): Promise<{ rawToken: string; expiresAt: Date }> {
   const rawToken = crypto.randomUUID();
   const tokenHash = await hashToken(rawToken, secret);
   const isAdmin = role === 'FOUNDER' || role === 'CO_FOUNDER';
   const ttlHours = isAdmin ? SESSION_TTL_ADMIN_HOURS : SESSION_TTL_USER_HOURS;
   const expiresAt = new Date(Date.now() + ttlHours * 3600_000);
-  await db.prepare(
-    'INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)'
-  ).bind(tokenHash, userId, expiresAt.toISOString()).run();
+  await db.insert(schema.sessions).values({
+    tokenHash,
+    userId,
+    expiresAt: expiresAt.toISOString(),
+  }).run();
   return { rawToken, expiresAt };
 }
 
@@ -55,18 +60,18 @@ export function authRoutes() {
     const email = normalizeEmail(body.email ?? '');
     if (!isValidEmail(email)) throw new AppError('VALIDATION_ERROR', 'Please enter a valid email address.');
 
-    const db = c.env.DB;
+    const db = getDb(c.env.DB);
     const genericOk = ok(c, { sent: true, expiresInSeconds: OTP_TTL_SECONDS });
 
     const fiveMinAgo = new Date(Date.now() - 300_000).toISOString();
-    const recentCount = await db.prepare(
-      'SELECT COUNT(*) as cnt FROM auth_challenges WHERE email = ? AND created_at > ?'
-    ).bind(email, fiveMinAgo).first() as { cnt: number } | null;
+    const recentCount = await db.get<{ cnt: number }>(
+      sql`SELECT COUNT(*) as cnt FROM auth_challenges WHERE email = ${email} AND created_at > ${fiveMinAgo}`
+    );
     if (recentCount && recentCount.cnt >= 3) {
       throw new AppError('RATE_LIMITED', 'Too many code requests. Please wait a few minutes.');
     }
 
-    const user = await db.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
+    const user = await db.select().from(schema.users).where(eq(schema.users.email, email)).get();
     if (user && user.status === 'SUSPENDED') return genericOk;
 
     if (!user) {
@@ -78,9 +83,12 @@ export function authRoutes() {
     const codeHash = await hashWithPepper(otpCode, `otp|${email}`, c.env.OTP_PEPPER);
     const expiresAt = new Date(Date.now() + OTP_TTL_SECONDS * 1000).toISOString();
 
-    await db.prepare(
-      'INSERT INTO auth_challenges (id, email, code_hash, expires_at) VALUES (?, ?, ?, ?)'
-    ).bind(generateId('otp'), email, codeHash, expiresAt).run();
+    await db.insert(schema.authChallenges).values({
+      id: generateId('otp'),
+      email,
+      codeHash,
+      expiresAt,
+    }).run();
 
     try {
       await sendEmail(c.env.RESEND_API_KEY, email, 'Your Mentorship Platform verification code',
@@ -100,46 +108,51 @@ export function authRoutes() {
       throw new AppError('VALIDATION_ERROR', 'Enter a valid email and 6-digit code.');
     }
 
-    const db = c.env.DB;
-    const challenge = await db.prepare(
-      'SELECT * FROM auth_challenges WHERE email = ? AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1'
-    ).bind(email).first();
+    const db = getDb(c.env.DB);
+    const challenge = await db.select().from(schema.authChallenges)
+      .where(and(eq(schema.authChallenges.email, email), isNull(schema.authChallenges.consumedAt)))
+      .orderBy(desc(schema.authChallenges.createdAt))
+      .limit(1)
+      .get();
 
     if (!challenge) throw new AppError('UNAUTHORIZED', 'Verification code is invalid or expired.');
-    if (new Date(challenge.expires_at as string).getTime() < Date.now()) throw new AppError('UNAUTHORIZED', 'Verification code has expired.');
-    if ((challenge.attempts as number) >= OTP_MAX_ATTEMPTS) throw new AppError('RATE_LIMITED', 'Too many invalid attempts. Request a new code.');
+    if (new Date(challenge.expiresAt).getTime() < Date.now()) throw new AppError('UNAUTHORIZED', 'Verification code has expired.');
+    if (challenge.attempts >= OTP_MAX_ATTEMPTS) throw new AppError('RATE_LIMITED', 'Too many invalid attempts. Request a new code.');
 
     const expectedHash = await hashWithPepper(code, `otp|${email}`, c.env.OTP_PEPPER);
-    if (!timingSafeEqual(expectedHash, challenge.code_hash as string)) {
-      await db.prepare('UPDATE auth_challenges SET attempts = attempts + 1 WHERE id = ?').bind(challenge.id).run();
+    if (!timingSafeEqual(expectedHash, challenge.codeHash)) {
+      await db.update(schema.authChallenges)
+        .set({ attempts: challenge.attempts + 1 })
+        .where(eq(schema.authChallenges.id, challenge.id)).run();
       throw new AppError('UNAUTHORIZED', 'Incorrect verification code.');
     }
 
-    let user = await db.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
+    let user = await db.select().from(schema.users).where(eq(schema.users.email, email)).get();
     const settings = await loadSettings(db);
 
     if (!user && settings.registrationMode === 'OPEN_SELF_SIGNUP') {
       const userId = generateId('usr');
       const now = new Date().toISOString();
-      await db.prepare(
-        `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, last_login_at, created_at, updated_at)
-         VALUES (?, ?, ?, 'CANDIDATE', 1, 'ACTIVE', 'Asia/Kolkata', ?, ?, ?)`
-      ).bind(userId, email, email.split('@')[0], now, now, now).run();
-      user = await db.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first();
+      await db.insert(schema.users).values({
+        id: userId, email, fullName: email.split('@')[0]!, role: 'CANDIDATE',
+        emailVerified: true, status: 'ACTIVE', timezone: 'Asia/Kolkata',
+        lastLoginAt: now, createdAt: now, updatedAt: now,
+      }).run();
+      user = await db.select().from(schema.users).where(eq(schema.users.id, userId)).get();
     }
 
     if (!user || user.status === 'SUSPENDED') throw new AppError('FORBIDDEN', 'Account is not active.');
 
     const now = new Date().toISOString();
-    await db.batch([
-      db.prepare('UPDATE auth_challenges SET consumed_at = ? WHERE id = ?').bind(now, challenge.id),
-      db.prepare("UPDATE users SET email_verified = 1, status = 'ACTIVE', last_login_at = ?, updated_at = ? WHERE id = ?").bind(now, now, user.id),
+    await c.env.DB.batch([
+      c.env.DB.prepare('UPDATE auth_challenges SET consumed_at = ? WHERE id = ?').bind(now, challenge.id),
+      c.env.DB.prepare("UPDATE users SET email_verified = 1, status = 'ACTIVE', last_login_at = ?, updated_at = ? WHERE id = ?").bind(now, now, user.id),
     ]);
 
-    const sess = await createSession(db, user.id as string, user.role as string, c.env.SESSION_SECRET);
-    const updatedUser = await db.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first();
+    const sess = await createSession(db, c.env.DB, user.id, user.role, c.env.SESSION_SECRET);
+    const updatedUser = await db.select().from(schema.users).where(eq(schema.users.id, user.id)).get();
 
-    await appendAudit(db, { id: user.id, email: user.email, fullName: user.full_name, role: user.role, status: 'ACTIVE', timezone: user.timezone } as unknown as ActorInfo, 'auth.login', 'user', user.id as string, 'Signed in via Email OTP');
+    await appendAudit(db, { id: user.id, email: user.email, fullName: user.fullName, role: user.role, status: 'ACTIVE', timezone: user.timezone } as unknown as ActorInfo, 'auth.login', 'user', user.id, 'Signed in via Email OTP');
 
     setSessionCookie(c, sess.rawToken, sess.expiresAt);
     return ok(c, { token: sess.rawToken, expiresAt: sess.expiresAt.toISOString(), user: toUserDTO(updatedUser!) });
@@ -164,7 +177,7 @@ export function authRoutes() {
     const code = c.req.query('code');
     if (!code) throw new AppError('VALIDATION_ERROR', 'Missing authorization code.');
 
-    const db = c.env.DB;
+    const db = getDb(c.env.DB);
     const origin = c.env.CORS_ORIGIN?.split(',')[0]?.trim() || '';
     const redirectUri = `${origin}/auth/callback`;
 
@@ -183,27 +196,27 @@ export function authRoutes() {
     const email = normalizeEmail(payload.email ?? '');
     if (!email) throw new AppError('UNAUTHORIZED', 'No email in Google token.');
 
-    let user = await db.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
+    let user = await db.select().from(schema.users).where(eq(schema.users.email, email)).get();
     const settings = await loadSettings(db);
 
     if (!user && settings.registrationMode === 'OPEN_SELF_SIGNUP') {
       const userId = generateId('usr');
       const now = new Date().toISOString();
-      await db.prepare(
-        `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, last_login_at, created_at, updated_at)
-         VALUES (?, ?, ?, 'CANDIDATE', 1, 'ACTIVE', 'Asia/Kolkata', ?, ?, ?)`
-      ).bind(userId, email, payload.name || email.split('@')[0], now, now, now).run();
-      user = await db.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first();
+      await db.insert(schema.users).values({
+        id: userId, email, fullName: payload.name || email.split('@')[0]!, role: 'CANDIDATE',
+        emailVerified: true, status: 'ACTIVE', timezone: 'Asia/Kolkata',
+        lastLoginAt: now, createdAt: now, updatedAt: now,
+      }).run();
+      user = await db.select().from(schema.users).where(eq(schema.users.id, userId)).get();
     }
 
     if (!user) throw new AppError('FORBIDDEN', 'You are not registered. Contact an administrator.');
     if (user.status === 'SUSPENDED') throw new AppError('FORBIDDEN', 'Account is suspended.');
 
     const now = new Date().toISOString();
-    await db.prepare("UPDATE users SET email_verified = 1, status = 'ACTIVE', full_name = COALESCE(NULLIF(?, ''), full_name), last_login_at = ?, updated_at = ? WHERE id = ?")
-      .bind(payload.name || '', now, now, user.id).run();
+    await db.run(sql`UPDATE users SET email_verified = 1, status = 'ACTIVE', full_name = COALESCE(NULLIF(${payload.name || ''}, ''), full_name), last_login_at = ${now}, updated_at = ${now} WHERE id = ${user.id}`);
 
-    const sess = await createSession(db, user.id as string, user.role as string, c.env.SESSION_SECRET);
+    const sess = await createSession(db, c.env.DB, user.id, user.role, c.env.SESSION_SECRET);
     setSessionCookie(c, sess.rawToken, sess.expiresAt);
     return c.redirect(`${origin}/#/dashboard`);
   });
@@ -211,8 +224,11 @@ export function authRoutes() {
   app.post('/logout', async (c) => {
     const sessionToken = getCookie(c, '__Host-session') ?? getCookie(c, 'session');
     if (sessionToken) {
+      const db = getDb(c.env.DB);
       const tokenHash = await hashToken(sessionToken, c.env.SESSION_SECRET);
-      await c.env.DB.prepare('UPDATE sessions SET revoked_at = ? WHERE token_hash = ?').bind(new Date().toISOString(), tokenHash).run();
+      await db.update(schema.sessions)
+        .set({ revokedAt: new Date().toISOString() })
+        .where(eq(schema.sessions.tokenHash, tokenHash)).run();
     }
     c.header('Set-Cookie', 'session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0');
     return ok(c, { revoked: true });
@@ -222,13 +238,21 @@ export function authRoutes() {
     const sessionToken = getCookie(c, '__Host-session') ?? getCookie(c, 'session');
     if (!sessionToken) throw new AppError('UNAUTHORIZED', 'No active session.');
 
+    const db = getDb(c.env.DB);
     const tokenHash = await hashToken(sessionToken, c.env.SESSION_SECRET);
-    const session = await c.env.DB.prepare(
-      `SELECT u.* FROM sessions s JOIN users u ON s.user_id = u.id WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?`
-    ).bind(tokenHash, new Date().toISOString()).first();
+    const now = new Date().toISOString();
 
-    if (!session || session.status !== 'ACTIVE') throw new AppError('UNAUTHORIZED', 'Session expired or invalid.');
-    return ok(c, toUserDTO(session));
+    const result = await db.select().from(schema.sessions)
+      .innerJoin(schema.users, eq(schema.sessions.userId, schema.users.id))
+      .where(and(
+        eq(schema.sessions.tokenHash, tokenHash),
+        isNull(schema.sessions.revokedAt),
+        gt(schema.sessions.expiresAt, now),
+      ))
+      .get();
+
+    if (!result || result.users.status !== 'ACTIVE') throw new AppError('UNAUTHORIZED', 'Session expired or invalid.');
+    return ok(c, toUserDTO(result.users));
   });
 
   return app;
