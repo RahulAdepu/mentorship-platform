@@ -1,21 +1,20 @@
-import { useCallback, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Download } from 'lucide-react';
-import { ErrorState, LoadingState } from '@/components/feedback/States';
+import { LoadingState } from '@/components/feedback/States';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { Stat } from '@/components/ui/Stat';
+import { useAuth } from '@/features/auth/AuthContext';
 import { humanize } from '@/features/shared/format';
 import { PageHeader } from '@/features/shared/PageHeader';
-import { useAction, useLoad } from '@/features/shared/useApi';
+import { useReport, useExport } from '@/hooks/useReports';
 import { buildCsv, downloadCsv } from '@/lib/csv';
 import { OUTCOME_LABELS } from '@/lib/evaluations';
 import { CANONICAL_TIMEZONE } from '@/lib/timezone';
-import { apiClient } from '@/services/apiClient';
 import type { EvaluationOutcome, ExportKind } from '@/types/domain';
 
-/** Calendar date in India, offset by whole days. */
 function istDate(offsetDays: number): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: CANONICAL_TIMEZONE }).format(
     new Date(Date.now() + offsetDays * 86_400_000),
@@ -45,28 +44,37 @@ function Breakdown({ title, rows }: { title: string; rows: Array<[string, number
 }
 
 export function ReportsPage() {
+  const { token } = useAuth();
   const [range, setRange] = useState(() => ({ fromDateIst: istDate(-30), toDateIst: istDate(30) }));
   const [form, setForm] = useState(range);
-  const load = useCallback((token: string) => ({ report: apiClient.getReport(token, range) }), [range]);
-  const { data, error, reload } = useLoad(load);
-  const action = useAction();
+
+  const reportMut = useReport(token);
+  const exportMut = useExport(token);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    reportMut.mutate(range);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [range]);
 
   function apply(e: FormEvent) {
     e.preventDefault();
-    action.clear();
+    setNotice(null);
     setRange({ ...form });
   }
 
   async function exportCsv(kind: ExportKind) {
-    const file = await action.run(
-      kind,
-      (t) => apiClient.exportReport(t, { ...range, kind }),
-      (d) => `${d.filename} downloaded with ${d.rows.length} ${d.rows.length === 1 ? 'row' : 'rows'}.`,
-    );
-    if (file) downloadCsv(file.filename, buildCsv(file.headers, file.rows));
+    setNotice(null);
+    try {
+      const file = await exportMut.mutateAsync({ ...range, kind });
+      downloadCsv(file.filename, buildCsv(file.headers, file.rows));
+      setNotice(`${file.filename} downloaded with ${file.rows.length} ${file.rows.length === 1 ? 'row' : 'rows'}.`);
+    } catch {
+      // exportMut.error will show
+    }
   }
 
-  const report = data?.report;
+  const report = reportMut.data;
   const attended = report ? report.attendance.PRESENT + report.attendance.LATE : 0;
   const marked = report ? attended + report.attendance.NO_SHOW + report.attendance.EXCUSED : 0;
   const percent = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '–');
@@ -95,12 +103,12 @@ export function ReportsPage() {
         </Button>
       </form>
 
-      {action.error && <Alert tone="error">{action.error}</Alert>}
-      {action.notice && <Alert tone="success">{action.notice}</Alert>}
-      {error && <ErrorState message={error} onRetry={() => void reload()} />}
-      {!report && !error && <LoadingState label="Building report..." />}
+      {exportMut.error && <Alert tone="error">{exportMut.error instanceof Error ? exportMut.error.message : 'Export failed.'}</Alert>}
+      {reportMut.error && <Alert tone="error">{reportMut.error instanceof Error ? reportMut.error.message : 'Failed to load report.'}</Alert>}
+      {notice && <Alert tone="success">{notice}</Alert>}
+      {reportMut.isPending && <LoadingState label="Building report..." />}
 
-      {report && !error && (
+      {report && !reportMut.isPending && (
         <>
           <p className="text-sm text-ink-muted">
             Interviews from {report.fromDateIst} to {report.toDateIst}
@@ -174,8 +182,8 @@ export function ReportsPage() {
                 <Button
                   key={x.kind}
                   variant="secondary"
-                  isLoading={action.busy === x.kind}
-                  disabled={action.busy !== null}
+                  isLoading={exportMut.isPending}
+                  disabled={exportMut.isPending}
                   leftIcon={<Download className="h-4 w-4" aria-hidden="true" />}
                   onClick={() => void exportCsv(x.kind)}
                 >

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Plus, Send } from 'lucide-react';
-import { ErrorState, LoadingState } from '@/components/feedback/States';
+import { LoadingState } from '@/components/feedback/States';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -12,22 +12,16 @@ import { Modal } from '@/components/ui/Modal';
 import { Select } from '@/components/ui/Select';
 import { Tabs } from '@/components/ui/Tabs';
 import { Textarea } from '@/components/ui/Textarea';
+import { useAuth } from '@/features/auth/AuthContext';
 import { activeStaff, formatIst, humanize, statusTone } from '@/features/shared/format';
 import { PageHeader } from '@/features/shared/PageHeader';
-import { useAction, useLoad } from '@/features/shared/useApi';
+import { useChangeRequests, useCreateChangeRequest, useUpdateChangeRequest, useDemos, useCreateDemo, useUpdateDemo } from '@/hooks/useOps';
+import { useNotifications, useRetryNotification, useProcessNotifications } from '@/hooks/useNotifications';
+import { useAuditLog, useUsers } from '@/hooks/useUsers';
 import { CHANGE_REQUEST_TRANSITIONS } from '@/lib/evaluations';
 import { istDateMinutesToUtcIso, parseHHMMToMinutes } from '@/lib/scheduling';
 import { isSafeHttpUrl } from '@/lib/validators';
-import { apiClient } from '@/services/apiClient';
 import type { ChangeRequestDTO, ChangeRequestPriority, TechnicalDemoDTO } from '@/types/domain';
-
-const load = (token: string) => ({
-  changes: apiClient.listChangeRequests(token),
-  demos: apiClient.listDemos(token),
-  notifications: apiClient.listNotifications(token),
-  audit: apiClient.listIdentityAudit(token),
-  users: apiClient.listUsers(token),
-});
 
 type Tab = 'changes' | 'demos' | 'notifications' | 'audit';
 const TABS: Tab[] = ['changes', 'demos', 'notifications', 'audit'];
@@ -52,27 +46,50 @@ const DIALOG_TITLES: Record<Dialog['kind'], string> = {
 };
 
 export function OpsPage() {
+  const { token } = useAuth();
   const [params, setParams] = useSearchParams();
   const tab = TABS.find((t) => t === params.get('tab')) ?? 'changes';
-  const { data, error, reload } = useLoad(load);
-  const action = useAction();
+
+  const { data: changes = [], isLoading: changesLoading } = useChangeRequests(token);
+  const { data: demos = [], isLoading: demosLoading } = useDemos(token);
+  const { data: notifications = [], isLoading: notifsLoading } = useNotifications(token);
+  const { data: audit = [], isLoading: auditLoading } = useAuditLog(token);
+  const { data: users = [] } = useUsers(token);
+
+  const createChange = useCreateChangeRequest(token);
+  const updateChange = useUpdateChangeRequest(token);
+  const createDemo = useCreateDemo(token);
+  const updateDemo = useUpdateDemo(token);
+  const retryNotification = useRetryNotification(token);
+  const processNotifications = useProcessNotifications(token);
+
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [attendees, setAttendees] = useState<string[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const staff = activeStaff(data?.users ?? []);
-  const names = new Map(data?.users.map((u) => [u.id, u.fullName]));
+  const isLoading = changesLoading || demosLoading || notifsLoading || auditLoading;
+  const anyMutating = createChange.isPending || updateChange.isPending || createDemo.isPending || updateDemo.isPending || retryNotification.isPending || processNotifications.isPending;
+
+  const staff = activeStaff(users);
+  const names = new Map(users.map((u) => [u.id, u.fullName]));
 
   function open(next: Dialog) {
-    action.clear();
+    setError(null);
+    setNotice(null);
     setAttendees([]);
     setDialog(next);
   }
 
-  async function change(...args: Parameters<typeof action.run>) {
-    const result = await action.run(...args);
-    if (result !== null) setDialog(null);
-    // Refresh after a failed delivery run too, since attempts may have been recorded.
-    await reload();
+  async function runMutation(fn: () => Promise<unknown>, successMsg: string, closeDialog = true) {
+    setError(null);
+    try {
+      await fn();
+      setNotice(successMsg);
+      if (closeDialog) setDialog(null);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Something went wrong.');
+    }
   }
 
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -83,53 +100,23 @@ export function OpsPage() {
     const priority = field('priority') as ChangeRequestPriority;
     switch (dialog.kind) {
       case 'newChange':
-        return void change(
-          'dialog',
-          (t) =>
-            apiClient.createChangeRequest(t, {
-              title: field('title'),
-              description: field('description'),
-              category: field('category'),
-              priority,
-            }),
+        return void runMutation(
+          () => createChange.mutateAsync({ title: field('title'), description: field('description'), category: field('category'), priority }),
           'Change request created.',
         );
       case 'editChange':
-        return void change(
-          'dialog',
-          (t) =>
-            apiClient.updateChangeRequest(t, {
-              changeRequestId: dialog.change.id,
-              priority,
-              assignedTo: field('assignedTo') || null,
-              devNotes: field('devNotes'),
-              qaNotes: field('qaNotes'),
-            }),
+        return void runMutation(
+          () => updateChange.mutateAsync({ changeRequestId: dialog.change.id, priority, assignedTo: field('assignedTo') || null, devNotes: field('devNotes'), qaNotes: field('qaNotes') }),
           'Change request updated.',
         );
       case 'newDemo':
-        return void change(
-          'dialog',
-          (t) =>
-            apiClient.createDemo(t, {
-              title: field('title'),
-              presenterId: field('presenterId'),
-              startUtc: istDateMinutesToUtcIso(field('date'), parseHHMMToMinutes(field('start')) ?? 0),
-              endUtc: istDateMinutesToUtcIso(field('date'), parseHHMMToMinutes(field('end')) ?? 0),
-              meetingLink: field('meetingLink'),
-              attendeeIds: attendees,
-            }),
+        return void runMutation(
+          () => createDemo.mutateAsync({ title: field('title'), presenterId: field('presenterId'), startUtc: istDateMinutesToUtcIso(field('date'), parseHHMMToMinutes(field('start')) ?? 0), endUtc: istDateMinutesToUtcIso(field('date'), parseHHMMToMinutes(field('end')) ?? 0), meetingLink: field('meetingLink'), attendeeIds: attendees }),
           'Demo scheduled.',
         );
       case 'completeDemo':
-        return void change(
-          'dialog',
-          (t) =>
-            apiClient.updateDemo(t, {
-              demoId: dialog.demo.id,
-              status: 'COMPLETED',
-              summaryNotes: field('summaryNotes'),
-            }),
+        return void runMutation(
+          () => updateDemo.mutateAsync({ demoId: dialog.demo.id, status: 'COMPLETED', summaryNotes: field('summaryNotes') }),
           'Demo marked complete.',
         );
     }
@@ -142,12 +129,11 @@ export function OpsPage() {
         description="Change requests, team demos, message delivery and the audit trail."
       />
 
-      {!dialog && action.error && <Alert tone="error">{action.error}</Alert>}
-      {action.notice && <Alert tone="success">{action.notice}</Alert>}
-      {error && <ErrorState message={error} onRetry={() => void reload()} />}
-      {!data && !error && <LoadingState label="Loading operations..." />}
+      {!dialog && error && <Alert tone="error">{error}</Alert>}
+      {notice && <Alert tone="success">{notice}</Alert>}
+      {isLoading && <LoadingState label="Loading operations..." />}
 
-      {data && (
+      {!isLoading && (
         <>
           <Tabs<Tab>
             label="Operations sections"
@@ -157,13 +143,13 @@ export function OpsPage() {
               {
                 value: 'changes',
                 label: 'Change requests',
-                count: data.changes.filter((c) => c.status !== 'DEPLOYED' && c.status !== 'REJECTED').length,
+                count: changes.filter((c) => c.status !== 'DEPLOYED' && c.status !== 'REJECTED').length,
               },
-              { value: 'demos', label: 'Demos', count: data.demos.filter((d) => d.status === 'SCHEDULED').length },
+              { value: 'demos', label: 'Demos', count: demos.filter((d) => d.status === 'SCHEDULED').length },
               {
                 value: 'notifications',
                 label: 'Notifications',
-                count: data.notifications.filter((n) => n.status !== 'SENT').length,
+                count: notifications.filter((n) => n.status !== 'SENT').length,
               },
               { value: 'audit', label: 'Audit trail' },
             ]}
@@ -177,10 +163,10 @@ export function OpsPage() {
               >
                 New change request
               </Button>
-              {data.changes.length === 0 && (
+              {changes.length === 0 && (
                 <EmptyState title="No change requests" description="Track fixes and improvements to the platform here." />
               )}
-              {data.changes.map((c) => (
+              {changes.map((c) => (
                 <Card key={c.id} className="space-y-3 p-4 text-sm">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -203,12 +189,12 @@ export function OpsPage() {
                         key={next}
                         size="sm"
                         variant="secondary"
-                        disabled={action.busy !== null}
+                        disabled={anyMutating}
                         onClick={() =>
-                          void change(
-                            c.id,
-                            (t) => apiClient.updateChangeRequest(t, { changeRequestId: c.id, status: next }),
+                          void runMutation(
+                            () => updateChange.mutateAsync({ changeRequestId: c.id, status: next }),
                             `Moved to ${humanize(next).toLowerCase()}.`,
+                            false,
                           )
                         }
                       >
@@ -232,10 +218,10 @@ export function OpsPage() {
               >
                 Schedule a demo
               </Button>
-              {data.demos.length === 0 && (
+              {demos.length === 0 && (
                 <EmptyState title="No demos" description="Schedule a walkthrough and invite the team." />
               )}
-              {data.demos.map((d) => (
+              {demos.map((d) => (
                 <Card key={d.id} className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -266,12 +252,12 @@ export function OpsPage() {
                       <Button
                         size="sm"
                         variant="secondary"
-                        disabled={action.busy !== null}
+                        disabled={anyMutating}
                         onClick={() =>
-                          void change(
-                            d.id,
-                            (t) => apiClient.updateDemo(t, { demoId: d.id, status: 'CANCELLED' }),
+                          void runMutation(
+                            () => updateDemo.mutateAsync({ demoId: d.id, status: 'CANCELLED' }),
                             'Demo cancelled.',
+                            false,
                           )
                         }
                       >
@@ -288,13 +274,13 @@ export function OpsPage() {
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-3">
                 <Button
-                  isLoading={action.busy === 'process'}
+                  isLoading={processNotifications.isPending}
                   leftIcon={<Send className="h-4 w-4" aria-hidden="true" />}
                   onClick={() =>
-                    void change(
-                      'process',
-                      (t) => apiClient.processNotifications(t),
+                    void runMutation(
+                      () => processNotifications.mutateAsync(),
                       'Delivery run finished. See the list for results.',
+                      false,
                     )
                   }
                 >
@@ -302,10 +288,10 @@ export function OpsPage() {
                 </Button>
                 <p className="text-sm text-ink-muted">Email and calendar updates also go out every 5 minutes.</p>
               </div>
-              {data.notifications.length === 0 && (
+              {notifications.length === 0 && (
                 <EmptyState title="Nothing queued" description="Booking emails and calendar updates appear here." />
               )}
-              {data.notifications.map((n) => (
+              {notifications.map((n) => (
                 <Card key={n.id} className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -324,9 +310,13 @@ export function OpsPage() {
                     <Button
                       size="sm"
                       variant="secondary"
-                      isLoading={action.busy === n.id}
+                      isLoading={retryNotification.isPending}
                       onClick={() =>
-                        void change(n.id, (t) => apiClient.retryNotification(t, n.id), 'Queued for another try.')
+                        void runMutation(
+                          () => retryNotification.mutateAsync(n.id),
+                          'Queued for another try.',
+                          false,
+                        )
                       }
                     >
                       Retry
@@ -350,7 +340,7 @@ export function OpsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {data.audit.map((a) => (
+                  {audit.map((a) => (
                     <tr key={a.id} className="align-top">
                       <td className="whitespace-nowrap px-4 py-2.5 text-ink-muted">{formatIst(a.timestampUtc)}</td>
                       <td className="px-4 py-2.5 text-ink">{names.get(a.actorId) ?? humanize(a.actorRole)}</td>
@@ -368,7 +358,7 @@ export function OpsPage() {
       <Modal open={dialog !== null} title={dialog ? DIALOG_TITLES[dialog.kind] : ''} onClose={() => setDialog(null)}>
         {dialog && (
           <form onSubmit={submit} className="space-y-4">
-            {action.error && <Alert tone="error">{action.error}</Alert>}
+            {error && <Alert tone="error">{error}</Alert>}
 
             {(dialog.kind === 'newChange' || dialog.kind === 'newDemo') && (
               <Input label="Title" name="title" required minLength={3} maxLength={100} />
@@ -447,7 +437,7 @@ export function OpsPage() {
               <Button variant="secondary" onClick={() => setDialog(null)}>
                 Cancel
               </Button>
-              <Button type="submit" isLoading={action.busy === 'dialog'}>
+              <Button type="submit" isLoading={createChange.isPending || updateChange.isPending || createDemo.isPending || updateDemo.isPending}>
                 {dialog.kind === 'newDemo' ? 'Schedule demo' : dialog.kind === 'completeDemo' ? 'Mark complete' : 'Save'}
               </Button>
             </div>
