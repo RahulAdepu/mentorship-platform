@@ -17,7 +17,7 @@ CORS_ORIGIN = "http://localhost:5173"
 [[env.dev.d1_databases]]
 binding = "DB"
 database_name = "mentorship-dev"
-database_id = "LOCAL"
+database_id = "a9f1299e-271a-46b3-b981-5617f973b21f"
 
 # ── Staging ──────────────────────────────────────────────────────
 [env.staging]
@@ -29,10 +29,10 @@ CORS_ORIGIN = "https://staging.mentorship-platform.pages.dev"
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "mentorship-staging"
-database_id = "TO_BE_SET"
+database_id = "a9f1299e-271a-46b3-b981-5617f973b21f"
 
 # ── Production ───────────────────────────────────────────────────
 [[d1_databases]]
 binding = "DB"
 database_name = "mentorship-prod"
-database_id = "TO_BE_SET"
+database_id = "03e5abab-048e-4509-85bd-b9e87e2d19bf"
