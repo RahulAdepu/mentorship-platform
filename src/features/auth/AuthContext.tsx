@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { detectUserTimezone } from '@/lib/timezone';
 import { apiClient } from '@/services/apiClient';
+import { queryClient } from '@/lib/queryClient';
 import type { ApiResult, RequestOtpResponse } from '@/services/contract';
 import type { SessionDTO, UserDTO } from '@/types/domain';
 
@@ -91,6 +92,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       timezone: detectUserTimezone(),
     });
     if (result.ok) {
+      queryClient.clear();
       writeStoredToken(result.data.token);
       setToken(result.data.token);
       setUser(result.data.user);
@@ -104,6 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (result.ok) {
       setUser(result.data);
     } else {
+      queryClient.clear();
       writeStoredToken(null);
       setToken(null);
       setUser(null);
@@ -118,6 +121,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (token) {
       await apiClient.logout(token);
     }
+    // Query keys aren't per-user; drop cached data so the next person can't see it.
+    queryClient.clear();
     writeStoredToken(null);
     setToken(null);
     setUser(null);

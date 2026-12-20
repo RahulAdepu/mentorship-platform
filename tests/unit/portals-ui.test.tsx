@@ -5,10 +5,15 @@ import { buildIcs } from '@/lib/ics';
 
 /** The app's local backend lives for the whole file, so people can hand work to each other. */
 async function signIn(email: string) {
-  vi.setSystemTime(Date.now() + 10_000); // past the resend cooldown
   sessionStorage.clear();
   window.location.hash = '#/login';
   render(<App />);
+  await completeLogin(email);
+}
+
+/** Runs the OTP login form that is currently on screen. */
+async function completeLogin(email: string) {
+  vi.setSystemTime(Date.now() + 10_000); // past the resend cooldown
   fireEvent.change(await screen.findByLabelText(/email address/i), { target: { value: email } });
   fireEvent.click(screen.getByRole('button', { name: /send verification code/i }));
   const preview = await screen.findByText(/local dev otp preview/i);
@@ -19,6 +24,12 @@ async function signIn(email: string) {
 }
 
 const go = (name: RegExp) => fireEvent.click(screen.getAllByRole('link', { name })[0]!);
+// Radix tabs activate on mousedown, which fireEvent.click alone doesn't send.
+const openTab = (name: RegExp) => {
+  const tab = screen.getByRole('tab', { name });
+  fireEvent.mouseDown(tab);
+  fireEvent.click(tab);
+};
 
 beforeAll(() => void vi.useFakeTimers({ toFake: ['Date'], now: Date.now() }));
 afterAll(() => void vi.useRealTimers());
@@ -32,7 +43,7 @@ describe('Portals', () => {
     expect(await screen.findByText('Attendance saved for Dev Patel.')).toBeInTheDocument();
 
     // The schedule links straight into the open scorecard.
-    const row = screen.getByText('Dev Patel').closest('.rounded-xl') as HTMLElement;
+    const row = screen.getByText('Dev Patel').closest('.bg-card') as HTMLElement;
     fireEvent.click(within(row).getByRole('link', { name: /scorecard/i }));
     const dialog = await screen.findByRole('dialog', { name: 'Scorecard: Dev Patel' });
     for (const group of within(dialog).getAllByRole('group')) {
@@ -52,7 +63,7 @@ describe('Portals', () => {
     go(/evaluations/i);
     const name = await screen.findByText('Dev Patel');
     fireEvent.click(
-      within(name.closest('.rounded-xl') as HTMLElement).getByRole('button', { name: 'Publish to candidate' }),
+      within(name.closest('.bg-card') as HTMLElement).getByRole('button', { name: 'Publish to candidate' }),
     );
     expect(await screen.findByText('Published to Dev Patel.')).toBeInTheDocument();
     cleanup();
@@ -60,6 +71,16 @@ describe('Portals', () => {
     await signIn('dev.patel@example.com');
     expect(await screen.findByText('Good structure. Work on trade-offs.')).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('STAFF-ONLY');
+  });
+
+  it("doesn't show the previous person's data after sign-out on the same browser", async () => {
+    await signIn('dev.patel@example.com');
+    expect(await screen.findByText('Good structure. Work on trade-offs.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Sign out' })[0]!);
+    await completeLogin('candidate@example.com');
+    expect(screen.queryByText('Good structure. Work on trade-offs.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/dev patel/i)).not.toBeInTheDocument();
   });
 
   it('lets an admin book a candidate and assign an interviewer', async () => {
@@ -101,10 +122,10 @@ describe('Portals', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Move to triaged' }));
     expect(await screen.findByText('Moved to triaged.')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: /notifications/i }));
+    openTab(/notifications/i);
     fireEvent.click(screen.getByRole('button', { name: 'Deliver now' }));
     expect(await screen.findByText(/never sends email or calendar events/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: /audit trail/i }));
+    openTab(/audit trail/i);
     expect(screen.getByText('P2 Fix reminders')).toBeInTheDocument();
   });
 
