@@ -1,5 +1,5 @@
-import { useRef, type KeyboardEvent } from 'react';
-import { cn } from '@/lib/validators';
+import * as React from 'react';
+import { cn } from '@/lib/utils';
 
 export interface TabItem<T extends string> {
   value: T;
@@ -18,9 +18,9 @@ export function Tabs<T extends string>({
   value: T;
   onChange: (value: T) => void;
 }) {
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = React.useRef<HTMLDivElement>(null);
 
-  function handleKey(e: KeyboardEvent) {
+  function handleKey(e: React.KeyboardEvent) {
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (!step) return;
     e.preventDefault();
@@ -36,7 +36,7 @@ export function Tabs<T extends string>({
       role="tablist"
       aria-label={label}
       onKeyDown={handleKey}
-      className="flex gap-1 overflow-x-auto border-b border-border"
+      className="inline-flex h-10 items-center gap-1 overflow-x-auto border-b border-border"
     >
       {items.map((item) => {
         const selected = item.value === value;
@@ -49,14 +49,16 @@ export function Tabs<T extends string>({
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(item.value)}
             className={cn(
-              'min-h-[44px] shrink-0 border-b-2 px-3 text-sm font-medium transition-colors',
+              'inline-flex min-h-[44px] shrink-0 items-center justify-center border-b-2 px-3 text-sm font-medium ring-offset-surface transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2',
               selected
                 ? 'border-brand-600 text-brand-700 dark:border-brand-400 dark:text-brand-200'
                 : 'border-transparent text-ink-muted hover:text-ink',
             )}
           >
             {item.label}
-            {item.count ? <span className="ml-1.5 tabular-nums text-ink-muted">{item.count}</span> : null}
+            {item.count != null && (
+              <span className="ml-1.5 tabular-nums text-ink-muted">{item.count}</span>
+            )}
           </button>
         );
       })}

@@ -1,10 +1,13 @@
-import { cn } from '@/lib/validators';
+import { cn } from '@/lib/utils';
 
-export function Skeleton({ className }: { className?: string }) {
+function Skeleton({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       aria-hidden="true"
       className={cn('animate-pulse rounded-md bg-surface-muted', className)}
+      {...props}
     />
   );
 }
+
+export { Skeleton };

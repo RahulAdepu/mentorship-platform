@@ -1,10 +1,10 @@
-# Legacy GAS deployment - kept for rollback to Google Sheets backend.
-# Disable this workflow once the Cloudflare D1 migration is confirmed stable.
+# DEPRECATED: Legacy GitHub Pages deployment for GAS backend.
+# Frontend now deploys via Vercel (deploy-vercel.yml).
+# Kept for rollback to GAS version if needed.
+# Disabled: runs only on manual dispatch, not on push.
 name: Deploy to GitHub Pages (Legacy GAS)
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

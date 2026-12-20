@@ -7,13 +7,13 @@ Lightweight, mobile-first web application for managing Saturday mentorship inter
 ```mermaid
 graph LR
     Browser["Browser (React SPA)"]
-    Pages["Cloudflare Pages"]
+    Vercel["Vercel (Frontend)"]
     Workers["Cloudflare Workers (Hono API)"]
     D1["Cloudflare D1 (SQLite)"]
     Resend["Resend (Email)"]
     Google["Google OIDC"]
 
-    Browser --> Pages
+    Browser --> Vercel
     Browser --> Workers
     Workers --> D1
     Workers --> Resend
@@ -27,7 +27,7 @@ graph LR
 | Database | Cloudflare D1 (SQLite, FK enforced) |
 | Auth | Google OIDC + Email OTP fallback, HttpOnly session cookies |
 | Email | Resend API (free 100/day) |
-| Hosting | Cloudflare Pages (frontend) + Workers (API) |
+| Hosting | Vercel (frontend) + Cloudflare Workers (API) |
 
 ## Local Development Setup
 
@@ -73,11 +73,43 @@ See [.dev.vars.example](.dev.vars.example) for all required secrets. Never commi
 
 ## Deployment
 
-Deployments are managed via GitHub Actions:
+### Frontend (Vercel)
 
-- **PR:** Lint + typecheck + test
-- **Merge to main:** Auto-deploy to staging
-- **Production:** Manual approval in GitHub Actions
+```bash
+# Option 1: CLI
+npm i -g vercel
+vercel link
+vercel --prod
+
+# Option 2: Connect GitHub repo in Vercel dashboard for automatic deploys
+```
+
+Set these environment variables in Vercel dashboard:
+- `VITE_API_MODE` = `d1`
+- `VITE_API_URL` = `https://your-worker.workers.dev`
+
+### API (Cloudflare Workers)
+
+```bash
+npx wrangler d1 migrations apply mentorship-prod --remote
+npx wrangler deploy --env production
+```
+
+### CI/CD via GitHub Actions
+
+- **PR:** Lint + typecheck + test (ci.yml)
+- **Push to main:** Auto-deploy frontend to Vercel (deploy-vercel.yml)
+- **Production API:** Manual approval (deploy-production.yml)
+
+#### Required GitHub Secrets
+
+| Secret | Source |
+|--------|--------|
+| `VERCEL_TOKEN` | [vercel.com/account/tokens](https://vercel.com/account/tokens) |
+| `VERCEL_ORG_ID` | `.vercel/project.json` after `vercel link` |
+| `VERCEL_PROJECT_ID` | `.vercel/project.json` after `vercel link` |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare dashboard |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard |
 
 See [docs/CUTOVER.md](docs/CUTOVER.md) for the full cutover plan from Google Sheets.
 

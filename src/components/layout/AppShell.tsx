@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { DemoBanner } from '@/components/layout/DemoBanner';
 import { useAuth } from '@/features/auth/AuthContext';
 import { ROLE_LABELS } from '@/lib/rbac';
-import { cn } from '@/lib/validators';
+import { cn } from '@/lib/utils';
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
