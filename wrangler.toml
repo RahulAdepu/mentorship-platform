@@ -17,7 +17,7 @@ CORS_ORIGIN = "http://localhost:5173"
 [[env.dev.d1_databases]]
 binding = "DB"
 database_name = "mentorship-dev"
-database_id = "a9f1299e-271a-46b3-b981-5617f973b21f"
+database_id = "352e67e3-8e12-423f-8e1c-299fc89ad69b"
 
 # ── Staging ──────────────────────────────────────────────────────
 [env.staging]
