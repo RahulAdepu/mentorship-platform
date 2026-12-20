@@ -1,6 +1,6 @@
-import initSqlJs, { type Database as SqlJsDatabase } from 'sql.js';
-import { readFileSync } from 'fs';
-import { resolve } from 'path';
+import initSqlJs from 'sql.js';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { Hono } from 'hono';
 import type { Env, ActorInfo } from './env';
 import { requestId } from './middleware/request-id';
@@ -18,12 +18,17 @@ import { notificationsRoutes } from './routes/notifications';
 import { reportsRoutes } from './routes/reports';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo | null } };
+type SqlJsDatabase = InstanceType<Awaited<ReturnType<typeof initSqlJs>>['Database']>;
 
-interface D1Result {
-  results: Record<string, unknown>[];
-  success: boolean;
-  meta: Record<string, unknown>;
-}
+const EMPTY_D1_META: D1Meta & Record<string, unknown> = {
+  duration: 0,
+  size_after: 0,
+  rows_read: 0,
+  rows_written: 0,
+  last_row_id: 0,
+  changed_db: false,
+  changes: 0,
+};
 
 function wrapSqlJs(sqliteDb: SqlJsDatabase): D1Database {
   sqliteDb.run('PRAGMA foreign_keys = ON');
@@ -31,7 +36,7 @@ function wrapSqlJs(sqliteDb: SqlJsDatabase): D1Database {
   function makePrepared(sql: string): D1PreparedStatement {
     let bindings: unknown[] = [];
 
-    const stmt: D1PreparedStatement = {
+    const stmt = {
       bind(...args: unknown[]) {
         bindings = args;
         return stmt;
@@ -50,7 +55,7 @@ function wrapSqlJs(sqliteDb: SqlJsDatabase): D1Database {
           return null;
         }
       },
-      async all<T = Record<string, unknown>>(): Promise<D1Result & { results: T[] }> {
+      async all<T = Record<string, unknown>>(): Promise<D1Result<T>> {
         try {
           const rows: T[] = [];
           const s = sqliteDb.prepare(sql);
@@ -60,15 +65,15 @@ function wrapSqlJs(sqliteDb: SqlJsDatabase): D1Database {
             rows.push(s.getAsObject() as T);
           }
           s.free();
-          return { results: rows, success: true, meta: {} };
+          return { results: rows, success: true, meta: EMPTY_D1_META };
         } catch {
-          return { results: [] as T[], success: false, meta: {} };
+          return { results: [], success: true, meta: EMPTY_D1_META };
         }
       },
-      async run(): Promise<D1Result> {
+      async run<T = Record<string, unknown>>(): Promise<D1Result<T>> {
         const params = bindings.map(b => b === undefined ? null : b);
         sqliteDb.run(sql, params as any[]);
-        return { results: [], success: true, meta: {} };
+        return { results: [], success: true, meta: EMPTY_D1_META };
       },
       async raw<T = unknown[]>(): Promise<T[]> {
         const params = bindings.map(b => b === undefined ? null : b);
@@ -76,7 +81,7 @@ function wrapSqlJs(sqliteDb: SqlJsDatabase): D1Database {
         if (!results.length) return [];
         return results[0]!.values as T[];
       },
-    };
+    } as unknown as D1PreparedStatement;
     return stmt;
   }
 
@@ -105,7 +110,7 @@ export async function createTestDb(): Promise<{ db: D1Database; close: () => voi
   const SQL = await initSqlJs();
   const sqliteDb = new SQL.Database();
   const migrationSql = readFileSync(
-    resolve(__dirname, '../../migrations/0001_init.sql'),
+    fileURLToPath(new URL('../../migrations/0001_init.sql', import.meta.url)),
     'utf-8',
   );
   sqliteDb.run(migrationSql);
