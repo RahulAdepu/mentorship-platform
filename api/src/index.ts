@@ -16,6 +16,7 @@ import { evaluationsRoutes } from './routes/evaluations';
 import { adminRoutes } from './routes/admin';
 import { opsRoutes } from './routes/ops';
 import { notificationsRoutes } from './routes/notifications';
+import { scheduled } from './scheduled';
 import { reportsRoutes } from './routes/reports';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: import('./env').ActorInfo | null } };
@@ -66,4 +67,4 @@ app.route('/api/ops', opsRoutes());
 app.route('/api/notifications', notificationsRoutes());
 app.route('/api/reports', reportsRoutes());
 
-export default app;
+export default { fetch: app.fetch, scheduled } satisfies ExportedHandler<Env>;

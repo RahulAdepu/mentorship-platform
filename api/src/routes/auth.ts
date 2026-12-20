@@ -52,6 +52,33 @@ function setSessionCookie(c: { header: (n: string, v: string) => void }, value: 
   c.header('Set-Cookie', `session=${value}; HttpOnly; Secure; SameSite=Lax; Path=/; Expires=${expires.toUTCString()}`);
 }
 
+/**
+ * Bootstrap the first admin: on a fresh database registration is invite-only,
+ * so nobody could ever sign in. The configured FOUNDER_EMAIL (and only that
+ * address) is provisioned as an ACTIVE FOUNDER the first time it asks for a
+ * code. Existing users are never touched or promoted, and ON CONFLICT keeps
+ * concurrent requests from creating duplicates.
+ */
+export async function ensureFounderUser(db: ReturnType<typeof getDb>, founderEmail: string | undefined, email: string): Promise<void> {
+  const founder = normalizeEmail(founderEmail ?? '');
+  if (!founder || founder !== email) return;
+
+  const existing = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email)).get();
+  if (existing) return;
+
+  const userId = generateId('usr');
+  const now = new Date().toISOString();
+  const result = await db.insert(schema.users).values({
+    id: userId, email, fullName: email.split('@')[0]!, role: 'FOUNDER',
+    emailVerified: false, status: 'ACTIVE', timezone: 'Asia/Kolkata',
+    createdAt: now, updatedAt: now,
+  }).onConflictDoNothing({ target: schema.users.email }).run();
+
+  if ((result as { meta?: { changes?: number } }).meta?.changes) {
+    await appendAudit(db, null, 'user.founder_bootstrap', 'user', userId, 'Provisioned founder account from FOUNDER_EMAIL', { role: 'FOUNDER' });
+  }
+}
+
 export function authRoutes() {
   const app = new Hono<HonoEnv>();
 
@@ -70,6 +97,8 @@ export function authRoutes() {
     if (recentCount && recentCount.cnt >= 3) {
       throw new AppError('RATE_LIMITED', 'Too many code requests. Please wait a few minutes.');
     }
+
+    await ensureFounderUser(db, c.env.FOUNDER_EMAIL, email);
 
     const user = await db.select().from(schema.users).where(eq(schema.users.email, email)).get();
     if (user && user.status === 'SUSPENDED') return genericOk;
@@ -90,11 +119,15 @@ export function authRoutes() {
       expiresAt,
     }).run();
 
+    // Delivery failures (including a missing RESEND_API_KEY) are logged without
+    // the recipient address and never change the response, so the endpoint
+    // cannot be used to probe which emails are registered.
     try {
       await sendEmail(c.env.RESEND_API_KEY, email, 'Your Mentorship Platform verification code',
-        `Your one-time verification code is: ${otpCode}\n\nThis code expires in 10 minutes. If you did not request it, ignore this email.`);
+        `Your one-time verification code is: ${otpCode}\n\nThis code expires in 10 minutes. If you did not request it, ignore this email.`,
+        c.env.EMAIL_FROM || undefined);
     } catch (err) {
-      console.error('Failed to send OTP email:', err);
+      console.error(JSON.stringify({ event: 'otp_email_failed', requestId: c.get('requestId'), error: (err as Error).message }));
     }
 
     return genericOk;
@@ -126,6 +159,8 @@ export function authRoutes() {
         .where(eq(schema.authChallenges.id, challenge.id)).run();
       throw new AppError('UNAUTHORIZED', 'Incorrect verification code.');
     }
+
+    await ensureFounderUser(db, c.env.FOUNDER_EMAIL, email);
 
     let user = await db.select().from(schema.users).where(eq(schema.users.email, email)).get();
     const settings = await loadSettings(db);

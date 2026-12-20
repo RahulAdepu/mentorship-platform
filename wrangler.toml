@@ -3,6 +3,11 @@ main = "api/src/index.ts"
 compatibility_date = "2024-12-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Notification queue delivery (see scheduled() in api/src/index.ts).
+# Triggers are not inherited, so each [env.X.triggers] repeats it.
+[triggers]
+crons = ["*/5 * * * *"]
+
 [vars]
 APP_ENV = "production"
 CORS_ORIGIN = "https://mentorship-platform.pages.dev"
@@ -13,6 +18,9 @@ name = "mentorship-api-dev"
 [env.dev.vars]
 APP_ENV = "development"
 CORS_ORIGIN = "http://localhost:5173"
+
+[env.dev.triggers]
+crons = ["*/5 * * * *"]
 
 [[env.dev.d1_databases]]
 binding = "DB"
@@ -25,6 +33,11 @@ name = "mentorship-api-staging"
 [env.staging.vars]
 APP_ENV = "staging"
 CORS_ORIGIN = "https://staging.mentorship-platform.pages.dev"
+# Resend test sender: only delivers to the Resend account owner until a domain is verified.
+EMAIL_FROM = "Mentorship Platform <onboarding@resend.dev>"
+
+[env.staging.triggers]
+crons = ["*/5 * * * *"]
 
 [[env.staging.d1_databases]]
 binding = "DB"

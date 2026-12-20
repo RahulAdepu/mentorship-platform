@@ -8,6 +8,8 @@ export interface Env {
   OTP_PEPPER: string;
   FOUNDER_EMAIL: string;
   RESEND_API_KEY: string;
+  /** Sender for outgoing mail; must be on a domain verified in Resend. */
+  EMAIL_FROM?: string;
   GOOGLE_CALENDAR_CREDENTIALS?: string;
   GOOGLE_CALENDAR_ID?: string;
 }

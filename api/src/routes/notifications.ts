@@ -6,7 +6,7 @@ import { ok } from '../lib/response';
 import { appendAudit } from '../db/audit';
 import { authorize } from '../middleware/rbac';
 import { sendEmail } from '../services/email';
-import { getDb } from '../db/drizzle';
+import { getDb, type DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
@@ -35,6 +35,68 @@ function renderEmailBody(template: string): { subject: string; body: string } {
     case 'evaluation.published': return { subject: 'Your interview feedback is ready', body: 'Feedback from your mentorship interview is now available. Sign in to read it.' };
     default: return { subject: `Notification: ${template}`, body: 'You have a new notification. Please sign in to the app.' };
   }
+}
+
+export interface ProcessResult {
+  sent: number;
+  failed: number;
+  processed: number;
+  skipped?: 'EMAIL_NOT_CONFIGURED';
+}
+
+/**
+ * Deliver due notifications (PENDING, or FAILED whose backoff has elapsed).
+ * Shared by the admin "Deliver now" endpoint and the Worker's cron trigger.
+ * Without a RESEND_API_KEY nothing is attempted, so queued mail is not burned
+ * through its retry budget and dead-lettered before email is configured.
+ */
+export async function processNotificationQueue(
+  db: DrizzleDb,
+  mail: Partial<Pick<Env, 'RESEND_API_KEY' | 'EMAIL_FROM'>>,
+): Promise<ProcessResult> {
+  const resendApiKey = mail.RESEND_API_KEY;
+  if (!resendApiKey) return { sent: 0, failed: 0, processed: 0, skipped: 'EMAIL_NOT_CONFIGURED' };
+
+  const now = new Date().toISOString();
+  const due = await db.select().from(schema.notifications)
+    .where(and(
+      or(eq(schema.notifications.status, 'PENDING'), eq(schema.notifications.status, 'FAILED')),
+      or(isNull(schema.notifications.nextRetryAt), lte(schema.notifications.nextRetryAt, now)),
+    ))
+    .orderBy(asc(schema.notifications.createdAt))
+    .limit(50)
+    .all();
+
+  let sent = 0, failed = 0;
+  for (const n of due) {
+    if (n.channel !== 'EMAIL') continue;
+
+    const attempt = n.attempts + 1;
+    await db.update(schema.notifications).set({
+      attempts: attempt, nextRetryAt: new Date(Date.now() + 10 * 60_000).toISOString(), updatedAt: now,
+    }).where(eq(schema.notifications.id, n.id)).run();
+
+    try {
+      const rendered = renderEmailBody(n.template);
+      await sendEmail(resendApiKey, n.recipientEmail, rendered.subject, rendered.body, mail.EMAIL_FROM || undefined);
+      await db.update(schema.notifications).set({
+        status: 'SENT', lastError: '', nextRetryAt: null, sentAt: now, updatedAt: now,
+      }).where(eq(schema.notifications.id, n.id)).run();
+      sent++;
+    } catch (err) {
+      const dead = attempt >= MAX_ATTEMPTS;
+      const backoffMin = BACKOFF_MINUTES[Math.min(attempt - 1, BACKOFF_MINUTES.length - 1)]!;
+      const nextRetry = dead ? null : new Date(Date.now() + backoffMin * 60_000).toISOString();
+      await db.update(schema.notifications).set({
+        status: dead ? 'DEAD_LETTER' : 'FAILED',
+        lastError: String((err as Error).message).slice(0, 300),
+        nextRetryAt: nextRetry, updatedAt: now,
+      }).where(eq(schema.notifications.id, n.id)).run();
+      failed++;
+    }
+  }
+
+  return { sent, failed, processed: due.length };
 }
 
 export function notificationsRoutes() {
@@ -74,48 +136,8 @@ export function notificationsRoutes() {
   app.post('/process', async (c) => {
     const actor = c.get('actor');
     authorize(actor.role, 'notifications.manage');
-    const db = getDb(c.env.DB);
-
-    const now = new Date().toISOString();
-    const due = await db.select().from(schema.notifications)
-      .where(and(
-        or(eq(schema.notifications.status, 'PENDING'), eq(schema.notifications.status, 'FAILED')),
-        or(isNull(schema.notifications.nextRetryAt), lte(schema.notifications.nextRetryAt, now)),
-      ))
-      .orderBy(asc(schema.notifications.createdAt))
-      .limit(50)
-      .all();
-
-    let sent = 0, failed = 0;
-    for (const n of due) {
-      if (n.channel !== 'EMAIL') continue;
-
-      const attempt = n.attempts + 1;
-      await db.update(schema.notifications).set({
-        attempts: attempt, nextRetryAt: new Date(Date.now() + 10 * 60_000).toISOString(), updatedAt: now,
-      }).where(eq(schema.notifications.id, n.id)).run();
-
-      try {
-        const mail = renderEmailBody(n.template);
-        await sendEmail(c.env.RESEND_API_KEY, n.recipientEmail, mail.subject, mail.body);
-        await db.update(schema.notifications).set({
-          status: 'SENT', lastError: '', nextRetryAt: null, sentAt: now, updatedAt: now,
-        }).where(eq(schema.notifications.id, n.id)).run();
-        sent++;
-      } catch (err) {
-        const dead = attempt >= MAX_ATTEMPTS;
-        const backoffMin = BACKOFF_MINUTES[Math.min(attempt - 1, BACKOFF_MINUTES.length - 1)]!;
-        const nextRetry = dead ? null : new Date(Date.now() + backoffMin * 60_000).toISOString();
-        await db.update(schema.notifications).set({
-          status: dead ? 'DEAD_LETTER' : 'FAILED',
-          lastError: String((err as Error).message).slice(0, 300),
-          nextRetryAt: nextRetry, updatedAt: now,
-        }).where(eq(schema.notifications.id, n.id)).run();
-        failed++;
-      }
-    }
-
-    return ok(c, { sent, failed, processed: due.length });
+    const result = await processNotificationQueue(getDb(c.env.DB), c.env);
+    return ok(c, result);
   });
 
   return app;
