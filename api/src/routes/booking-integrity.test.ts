@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { createTestApp, createTestDb, seedTestData, insertSession, authedRequest } from '../test-helpers';
+import { createTestApp, createTestDb, seedTestData, insertSession, authedRequest, TEST_IDS } from '../test-helpers';
 
 vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ id: 'mock' }), { status: 200 })));
 
@@ -48,5 +48,45 @@ describe('Slot capacity enforcement', () => {
     expect(slot?.status).toBe('FULL');
     const confirmed = await db.db.prepare("SELECT COUNT(*) AS n FROM bookings WHERE slot_id = ? AND status = 'CONFIRMED'").bind(SLOT).first<{ n: number }>();
     expect(confirmed?.n).toBe(1);
+  });
+});
+
+describe('Booking uniqueness and per-candidate limit', () => {
+  let db: Awaited<ReturnType<typeof createTestDb>>;
+  let app: ReturnType<typeof createTestApp>;
+  let token: string;
+
+  beforeAll(async () => {
+    db = await createTestDb();
+    app = createTestApp(db.db);
+    await seedTestData(db.db);
+    token = await insertSession(db.db, TEST_IDS.CANDIDATE_ID, SECRET);
+  });
+  afterAll(() => db.close());
+
+  const book = (slotId: string, key: string) => app.request(authedRequest('/api/bookings', token, {
+    method: 'POST', body: JSON.stringify({ slotId, idempotencyKey: key, topicNote: '' }),
+  }));
+  const cancel = (id: string) => app.request(authedRequest(`/api/bookings/${id}`, token, {
+    method: 'DELETE', body: JSON.stringify({ reason: 'Changed my plans' }),
+  }));
+
+  it('allows cancelling the same slot more than once', async () => {
+    for (let round = 0; round < 2; round++) {
+      const res = await book(SLOT, `cycle-${round}`);
+      expect(res.status).toBe(201);
+      const { data } = await res.json() as { data: { id: string } };
+      expect((await cancel(data.id)).status).toBe(200);
+    }
+  });
+
+  it('concurrent bookings by one candidate respect the active-booking limit', async () => {
+    const results = await Promise.all([book(SLOT, 'dual-a'), book('slt_test000002', 'dual-b')]);
+    const statuses = results.map(r => r.status).sort();
+    expect(statuses).toEqual([201, 409]);
+    const active = await db.db.prepare(
+      "SELECT COUNT(*) AS n FROM bookings WHERE candidate_id = ? AND status = 'CONFIRMED'",
+    ).bind(TEST_IDS.CANDIDATE_ID).first<{ n: number }>();
+    expect(active?.n).toBe(1);
   });
 });
