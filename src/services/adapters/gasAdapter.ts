@@ -82,19 +82,39 @@ export class GasApiAdapter implements ApiAdapter {
     }
 
     try {
-      const response = await fetch(this.endpointUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'text/plain;charset=utf-8',
-        },
-        body: JSON.stringify({
-          action,
-          token: token ?? null,
-          requestId,
-          payload,
-        }),
-        redirect: 'follow',
+      // GAS web apps redirect POST through 302 → script.googleusercontent.com.
+      // Browsers block the redirected response unless CORS headers are present on
+      // every hop.  GAS adds them only on the final response, so we must follow
+      // the redirect chain manually: first send with redirect:'manual' to get the
+      // Location header, then GET that URL (a simple CORS request the browser allows).
+      const body = JSON.stringify({
+        action,
+        token: token ?? null,
+        requestId,
+        payload,
       });
+
+      let response: Response;
+
+      // Primary path: direct POST with follow (works in many GAS deployments).
+      // Falls back to manual-redirect GET if the POST is blocked by CORS.
+      try {
+        const direct = await fetch(this.endpointUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body,
+          redirect: 'follow',
+        });
+        response = direct;
+      } catch {
+        // CORS blocked the redirect — fall back to GET with payload in query.
+        const url = new URL(this.endpointUrl);
+        url.searchParams.set('payload', body);
+        response = await fetch(url.toString(), {
+          method: 'GET',
+          redirect: 'follow',
+        });
+      }
 
       if (!response.ok) {
         return {

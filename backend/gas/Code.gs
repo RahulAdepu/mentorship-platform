@@ -10,7 +10,14 @@ function jsonOutput(payload) {
   );
 }
 
-function doGet() {
+function doGet(e) {
+  // If a 'payload' query parameter is present, treat it as a POST body.
+  // This is the CORS fallback: browsers that cannot follow the GAS 302
+  // redirect on POST send the JSON payload as a GET query parameter instead.
+  var payloadParam = e && e.parameter && e.parameter.payload;
+  if (payloadParam) {
+    return doPost({ postData: { contents: payloadParam } });
+  }
   return jsonOutput({
     ok: true,
     service: 'mentorship-platform-api',
