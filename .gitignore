@@ -9,3 +9,5 @@ coverage/
 Thumbs.db
 .vercel/
 .env.production
+.dev.vars
+.wrangler

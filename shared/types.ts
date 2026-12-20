@@ -1,0 +1,73 @@
+// Shared types between frontend and API — single source of truth.
+// Re-exports everything from the existing domain types plus API contract types.
+// The frontend's src/types/domain.ts and src/services/contract.ts remain canonical
+// until the full migration; this file re-declares the subset the API needs.
+
+export type Role = 'FOUNDER' | 'CO_FOUNDER' | 'INTERVIEWER' | 'CANDIDATE';
+export type UserStatus = 'ACTIVE' | 'SUSPENDED' | 'INVITED';
+export type SlotStatus = 'OPEN' | 'FULL' | 'BLOCKED' | 'CANCELLED';
+export type SlotType = 'INTERVIEW' | 'BREAK';
+export type BookingStatus = 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED' | 'COMPLETED' | 'NO_SHOW';
+export type AttendanceStatus = 'PENDING' | 'PRESENT' | 'LATE' | 'NO_SHOW' | 'EXCUSED';
+export type EvaluationOutcome = 'STRONG_YES' | 'YES' | 'MAYBE' | 'NO' | 'NEEDS_FOLLOWUP';
+export type WaitlistStatus = 'WAITING' | 'OFFERED' | 'CONVERTED' | 'EXPIRED' | 'CANCELLED';
+export type SwitchRequestStatus = 'PENDING' | 'COUNTERPARTY_ACCEPTED' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+export type ChangeRequestPriority = 'P0' | 'P1' | 'P2' | 'P3';
+export type ChangeRequestStatus = 'PROPOSED' | 'TRIAGED' | 'IN_PROGRESS' | 'IN_REVIEW' | 'APPROVED' | 'DEPLOYED' | 'REJECTED';
+export type DemoStatus = 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
+export type NotificationChannel = 'EMAIL' | 'CALENDAR';
+export type NotificationStatus = 'PENDING' | 'SENT' | 'FAILED' | 'DEAD_LETTER';
+export type CalendarSyncStatus = 'NOT_STARTED' | 'PENDING' | 'SYNCED' | 'FAILED';
+export type RegistrationMode = 'INVITE_ONLY' | 'OPEN_SELF_SIGNUP';
+export type ExportKind = 'bookings' | 'evaluations' | 'interviewers';
+
+export type Permission =
+  | 'ownership.manage' | 'users.manage' | 'settings.manage'
+  | 'slots.manage' | 'slots.view'
+  | 'bookings.manage_all' | 'bookings.view_assigned' | 'bookings.book_self'
+  | 'evaluations.submit' | 'evaluations.view_private' | 'evaluations.publish'
+  | 'results.view_own'
+  | 'waitlist.manage_all' | 'waitlist.join_self'
+  | 'switch_requests.approve' | 'switch_requests.create'
+  | 'ops.cr_manage' | 'ops.demos_manage'
+  | 'reports.export' | 'audit.view' | 'notifications.manage';
+
+export interface CriterionScore {
+  criterionId: string;
+  label: string;
+  score: number;
+  maxScore: number;
+}
+
+export interface PanelBreakSetting {
+  id: string;
+  label: string;
+  startMinuteIst: number;
+  endMinuteIst: number;
+}
+
+export interface PlatformSettings {
+  bookingsOpen: boolean;
+  registrationMode: RegistrationMode;
+  defaultDurationMin: 45 | 60;
+  bufferMinutes: number;
+  windowStartHourIst: number;
+  windowEndHourIst: number;
+  cancelCutoffHours: number;
+  bookingDeadlineHours: number;
+  maxActiveBookingsPerCandidate: number;
+  defaultCapacityPerSlot: number;
+  defaultBreaks: PanelBreakSetting[];
+  defaultRubric: Array<{ id: string; label: string; maxScore: number }>;
+}
+
+export type ApiErrorCode =
+  | 'UNAUTHORIZED' | 'FORBIDDEN' | 'NOT_FOUND' | 'VALIDATION_ERROR'
+  | 'CONFLICT' | 'DUPLICATE_BOOKING' | 'SLOT_FULL' | 'CUTOFF_PASSED'
+  | 'RATE_LIMITED' | 'BUSY_RETRY' | 'INTEGRATION_FAILED' | 'INTERNAL_ERROR';
+
+export interface ApiError { code: ApiErrorCode; message: string; }
+
+export type ApiResult<T> =
+  | { ok: true; requestId: string; data: T }
+  | { ok: false; requestId: string; error: ApiError };

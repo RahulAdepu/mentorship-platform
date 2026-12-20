@@ -1,0 +1,38 @@
+name = "mentorship-platform-api"
+main = "api/src/index.ts"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+APP_ENV = "production"
+CORS_ORIGIN = "https://mentorship-platform.pages.dev"
+
+# ── Dev ──────────────────────────────────────────────────────────
+[env.dev]
+name = "mentorship-api-dev"
+[env.dev.vars]
+APP_ENV = "development"
+CORS_ORIGIN = "http://localhost:5173"
+
+[[env.dev.d1_databases]]
+binding = "DB"
+database_name = "mentorship-dev"
+database_id = "LOCAL"
+
+# ── Staging ──────────────────────────────────────────────────────
+[env.staging]
+name = "mentorship-api-staging"
+[env.staging.vars]
+APP_ENV = "staging"
+CORS_ORIGIN = "https://staging.mentorship-platform.pages.dev"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "mentorship-staging"
+database_id = "TO_BE_SET"
+
+# ── Production ───────────────────────────────────────────────────
+[[d1_databases]]
+binding = "DB"
+database_name = "mentorship-prod"
+database_id = "TO_BE_SET"

@@ -1,0 +1,59 @@
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import type { Env } from './env';
+import { requestId } from './middleware/request-id';
+import { errorHandler } from './middleware/error-handler';
+import { authMiddleware } from './middleware/auth';
+import { healthRoutes } from './routes/health';
+import { authRoutes } from './routes/auth';
+import { usersRoutes } from './routes/users';
+import { slotsRoutes } from './routes/slots';
+import { bookingsRoutes } from './routes/bookings';
+import { evaluationsRoutes } from './routes/evaluations';
+import { adminRoutes } from './routes/admin';
+import { opsRoutes } from './routes/ops';
+import { notificationsRoutes } from './routes/notifications';
+import { reportsRoutes } from './routes/reports';
+
+type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: import('./env').ActorInfo | null } };
+
+const app = new Hono<HonoEnv>();
+
+app.use('*', async (c, next) => {
+  // Enable FK enforcement on every D1 connection
+  await c.env.DB.exec('PRAGMA foreign_keys = ON');
+  await next();
+});
+
+app.use('*', requestId());
+
+app.use('*', cors({
+  origin: (origin, c) => {
+    const allowed = c.env.CORS_ORIGIN;
+    if (!allowed || allowed === '*') return '*';
+    return allowed.split(',').map((s: string) => s.trim()).includes(origin) ? origin : '';
+  },
+  allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowHeaders: ['Content-Type', 'Authorization'],
+  credentials: true,
+  maxAge: 86400,
+}));
+
+app.use('*', errorHandler());
+
+// Public routes
+app.route('/health', healthRoutes());
+app.route('/auth', authRoutes());
+
+// Authenticated routes
+app.use('/api/*', authMiddleware());
+app.route('/api/users', usersRoutes());
+app.route('/api/slots', slotsRoutes());
+app.route('/api/bookings', bookingsRoutes());
+app.route('/api/evaluations', evaluationsRoutes());
+app.route('/api/admin', adminRoutes());
+app.route('/api/ops', opsRoutes());
+app.route('/api/notifications', notificationsRoutes());
+app.route('/api/reports', reportsRoutes());
+
+export default app;

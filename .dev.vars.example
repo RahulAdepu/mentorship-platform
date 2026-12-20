@@ -1,0 +1,20 @@
+# Copy to .dev.vars and fill in values
+# Google OIDC (get from console.cloud.google.com → Credentials)
+GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=your-client-secret
+
+# Session cookie signing key (generate: openssl rand -hex 32)
+SESSION_SECRET=generate-a-64-char-hex-string
+
+# OTP pepper for email OTP fallback (reuse from GAS or generate new)
+OTP_PEPPER=your-otp-pepper-string
+
+# Founder email — first admin account
+FOUNDER_EMAIL=founder@example.com
+
+# Resend API key for transactional email (https://resend.com)
+RESEND_API_KEY=re_your_api_key
+
+# Google Calendar service account JSON (optional, for calendar sync)
+# GOOGLE_CALENDAR_CREDENTIALS={"type":"service_account",...}
+# GOOGLE_CALENDAR_ID=primary

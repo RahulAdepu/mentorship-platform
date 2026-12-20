@@ -1,0 +1,27 @@
+export interface Env {
+  DB: D1Database;
+  APP_ENV: string;
+  CORS_ORIGIN: string;
+  GOOGLE_CLIENT_ID: string;
+  GOOGLE_CLIENT_SECRET: string;
+  SESSION_SECRET: string;
+  OTP_PEPPER: string;
+  FOUNDER_EMAIL: string;
+  RESEND_API_KEY: string;
+  GOOGLE_CALENDAR_CREDENTIALS?: string;
+  GOOGLE_CALENDAR_ID?: string;
+}
+
+export interface AppContext {
+  requestId: string;
+  actor: ActorInfo | null;
+}
+
+export interface ActorInfo {
+  id: string;
+  email: string;
+  fullName: string;
+  role: 'FOUNDER' | 'CO_FOUNDER' | 'INTERVIEWER' | 'CANDIDATE';
+  status: 'ACTIVE' | 'SUSPENDED' | 'INVITED';
+  timezone: string;
+}
