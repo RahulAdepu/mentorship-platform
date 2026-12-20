@@ -19,6 +19,7 @@ import { reportsRoutes } from './routes/reports';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo | null } };
 type SqlJsDatabase = InstanceType<Awaited<ReturnType<typeof initSqlJs>>['Database']>;
+type SqlValue = number | string | Uint8Array | null;
 
 const EMPTY_D1_META: D1Meta & Record<string, unknown> = {
   duration: 0,
@@ -46,7 +47,7 @@ function wrapSqlJs(sqliteDb: SqlJsDatabase): D1Database {
         const s = sqliteDb.prepare(sql);
         try {
           const params = bindings.map(b => b === undefined ? null : b);
-          s.bind(params as any[]);
+          s.bind(params as SqlValue[]);
           if (!s.step()) return null;
           const row = s.getAsObject() as Record<string, unknown>;
           if (col) return (row[col] as T) ?? null;
@@ -60,7 +61,7 @@ function wrapSqlJs(sqliteDb: SqlJsDatabase): D1Database {
         const s = sqliteDb.prepare(sql);
         try {
           const params = bindings.map(b => b === undefined ? null : b);
-          s.bind(params as any[]);
+          s.bind(params as SqlValue[]);
           while (s.step()) {
             rows.push(s.getAsObject() as T);
           }
@@ -71,13 +72,13 @@ function wrapSqlJs(sqliteDb: SqlJsDatabase): D1Database {
       },
       async run<T = Record<string, unknown>>(): Promise<D1Result<T>> {
         const params = bindings.map(b => b === undefined ? null : b);
-        sqliteDb.run(sql, params as any[]);
+        sqliteDb.run(sql, params as SqlValue[]);
         const changes = sqliteDb.getRowsModified();
         return { results: [], success: true, meta: { ...EMPTY_D1_META, changes, changed_db: changes > 0 } };
       },
       async raw<T = unknown[]>(): Promise<T[]> {
         const params = bindings.map(b => b === undefined ? null : b);
-        const results = sqliteDb.exec(sql, params as any[]);
+        const results = sqliteDb.exec(sql, params as SqlValue[]);
         if (!results.length) return [];
         return results[0]!.values as T[];
       },
@@ -141,14 +142,14 @@ function createTestEnv(db: D1Database): Env {
 
 export function createTestApp(db: D1Database) {
   const app = new Hono<HonoEnv>();
-  app.onError(onError as any);
+  app.onError(onError);
   const env = createTestEnv(db);
 
   app.use('*', async (c, next) => {
     // c.env may be undefined in test; set each key explicitly
-    const e = c.env ?? ({} as any);
-    for (const [k, v] of Object.entries(env)) (e as any)[k] = v;
-    (c as any).env = e;
+    const e = (c.env ?? {}) as unknown as Record<string, unknown>;
+    for (const [k, v] of Object.entries(env)) e[k] = v;
+    (c as unknown as { env: unknown }).env = e;
     await next();
   });
 

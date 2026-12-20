@@ -33,7 +33,7 @@ export function InterviewerSchedulePage() {
   const mine = (bookings ?? []).filter((b: BookingDTO) => b.interviewerId === user?.id);
   const upcoming = mine.filter(isUpcoming);
   const past = mine.filter((b: BookingDTO) => !isUpcoming(b)).reverse();
-  const demos = (demosData ?? []).filter((d: any) => d.status === 'SCHEDULED').reverse();
+  const demos = (demosData ?? []).filter((d) => d.status === 'SCHEDULED').reverse();
 
   async function mark(booking: BookingDTO, attendance: string) {
     setActionError(null);

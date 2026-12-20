@@ -161,8 +161,9 @@ async function readTab(
       });
       return obj;
     });
-  } catch (e: any) {
-    if (e?.code === 400 || e?.message?.includes("Unable to parse range")) {
+  } catch (e) {
+    const err = e as { code?: unknown; message?: string } | null;
+    if (err?.code === 400 || err?.message?.includes("Unable to parse range")) {
       console.log(`  ⚠ Tab "${tabName}" not found, skipping.`);
       return [];
     }

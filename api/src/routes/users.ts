@@ -10,7 +10,7 @@ import { authorize } from '../middleware/rbac';
 import { enqueueNotifications } from '../services/notifications';
 import { getDb } from '../db/drizzle';
 import * as schema from '../db/schema';
-import type { Role } from '../../../shared/types';
+import type { Role, UserStatus } from '../../../shared/types';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
 
@@ -39,8 +39,8 @@ export function usersRoutes() {
     const search = (c.req.query('search') || '').toLowerCase();
 
     const conditions = [];
-    if (role && role !== 'ALL') conditions.push(eq(schema.users.role, role as any));
-    if (status && status !== 'ALL') conditions.push(eq(schema.users.status, status as any));
+    if (role && role !== 'ALL') conditions.push(eq(schema.users.role, role as Role));
+    if (status && status !== 'ALL') conditions.push(eq(schema.users.status, status as UserStatus));
     if (search) conditions.push(or(
       like(sql`LOWER(${schema.users.email})`, `%${search}%`),
       like(sql`LOWER(${schema.users.fullName})`, `%${search}%`),
@@ -150,7 +150,7 @@ export function usersRoutes() {
     }
 
     const now = new Date().toISOString();
-    await db.update(schema.users).set({ status: nextStatus as any, updatedAt: now }).where(eq(schema.users.id, targetId)).run();
+    await db.update(schema.users).set({ status: nextStatus, updatedAt: now }).where(eq(schema.users.id, targetId)).run();
 
     if (nextStatus === 'SUSPENDED') {
       await db.update(schema.sessions).set({ revokedAt: now })

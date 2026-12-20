@@ -10,6 +10,7 @@ export function isValidEmail(email: string): boolean {
 }
 
 export function sanitize(value: string | undefined | null, maxLen = 500): string {
+  // eslint-disable-next-line no-control-regex -- stripping ASCII control characters is the point
   const str = String(value ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim();
   return str.length > maxLen ? str.slice(0, maxLen) : str;
 }

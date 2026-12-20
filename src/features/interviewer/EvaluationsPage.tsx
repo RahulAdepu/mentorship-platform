@@ -62,7 +62,7 @@ export function EvaluationsPage() {
     const own = evaluations.find((e: EvaluationDTO) => e.bookingId === linkedBooking && e.interviewerId === user.id);
     if (booking && !own?.isPublished) openCard(booking, own);
     setParams({}, { replace: true });
-  }, [bookings, evaluations, linkedBooking]);
+  }, [bookings, evaluations, linkedBooking, user, setParams]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();

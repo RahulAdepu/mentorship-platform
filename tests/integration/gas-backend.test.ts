@@ -12,6 +12,8 @@ describe('Apps Script backend: storage, delivery and limits', () => {
   let gas: Gas;
   let founder: string;
 
+  // The Apps Script harness returns untyped JSON envelopes; tests poke at arbitrary payload fields.
+  /* eslint-disable @typescript-eslint/no-explicit-any */
   const call = (action: string, payload: object = {}, token: string | null = founder): any =>
     gas.post({ action, token, requestId: 'r1', payload });
   const ok = (action: string, payload: object = {}, token: string | null = founder): any => {
@@ -19,6 +21,7 @@ describe('Apps Script backend: storage, delivery and limits', () => {
     if (!res.ok) throw new Error(`${action}: ${res.error.code} ${res.error.message}`);
     return res.data;
   };
+  /* eslint-enable @typescript-eslint/no-explicit-any */
   const login = (email: string) => {
     ok('auth.requestOtp', { email }, null);
     return ok('auth.verifyOtp', { email, code: gas.lastCode(email), timezone: 'Asia/Kolkata' }, null).token as string;

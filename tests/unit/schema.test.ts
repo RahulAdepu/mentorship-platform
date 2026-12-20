@@ -3,7 +3,7 @@ import { DEFAULT_PLATFORM_SETTINGS, TABLE_SCHEMAS } from '@/services/schema';
 import sheetsRepoSource from '../../backend/gas/SheetsRepo.gs?raw';
 
 function extractGasSchemas(): Record<string, { pk: string; headers: string[] }> {
-  const match = sheetsRepoSource.match(/var SCHEMAS = (\{[\s\S]*?\n  \});/);
+  const match = sheetsRepoSource.match(/var SCHEMAS = (\{[\s\S]*?\n {2}\});/);
   if (!match || !match[1]) {
     throw new Error('Could not locate SCHEMAS block in backend/gas/SheetsRepo.gs');
   }

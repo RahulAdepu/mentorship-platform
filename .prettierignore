@@ -1,0 +1,12 @@
+dist/
+dist-e2e/
+coverage/
+node_modules/
+.wrangler/
+.vercel/
+test-results/
+playwright-report/
+package-lock.json
+migrations/
+backend/gas/
+*.min.js

@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, real, primaryKey, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, real, primaryKey, uniqueIndex, index, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 
 const now = () => new Date().toISOString();
 
@@ -75,7 +75,7 @@ export const bookings = sqliteTable('bookings', {
   cancelReason: text('cancel_reason').notNull().default(''),
   calendarEventId: text('calendar_event_id'),
   calendarSyncStatus: text('calendar_sync_status').notNull().default('NOT_STARTED'),
-  rescheduledFromId: text('rescheduled_from_id').references((): any => bookings.id),
+  rescheduledFromId: text('rescheduled_from_id').references((): AnySQLiteColumn => bookings.id),
   idempotencyKey: text('idempotency_key').notNull(),
   createdAt: text('created_at').notNull().$defaultFn(now),
   updatedAt: text('updated_at').notNull().$defaultFn(now),
