@@ -226,7 +226,7 @@ export interface ExportReportPayload extends ReportRangePayload {
 }
 
 export interface ApiAdapter {
-  readonly mode: 'local' | 'gas';
+  readonly mode: 'local' | 'gas' | 'd1';
   health(): Promise<ApiResult<HealthDTO>>;
   requestOtp(payload: RequestOtpPayload): Promise<ApiResult<RequestOtpResponse>>;
   verifyOtp(payload: VerifyOtpPayload): Promise<ApiResult<SessionDTO>>;
