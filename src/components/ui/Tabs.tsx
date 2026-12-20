@@ -1,5 +1,62 @@
 import * as React from 'react';
+import * as TabsPrimitive from '@radix-ui/react-tabs';
 import { cn } from '@/lib/utils';
+
+/* ------------------------------------------------------------------ */
+/*  Radix Tabs primitives (shadcn/ui pattern)                         */
+/* ------------------------------------------------------------------ */
+
+const TabsRoot = TabsPrimitive.Root;
+
+const TabsList = React.forwardRef<
+  React.ElementRef<typeof TabsPrimitive.List>,
+  React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>
+>(({ className, ...props }, ref) => (
+  <TabsPrimitive.List
+    ref={ref}
+    className={cn(
+      'inline-flex h-10 items-center gap-1 overflow-x-auto border-b border-border',
+      className,
+    )}
+    {...props}
+  />
+));
+TabsList.displayName = TabsPrimitive.List.displayName;
+
+const TabsTrigger = React.forwardRef<
+  React.ElementRef<typeof TabsPrimitive.Trigger>,
+  React.ComponentPropsWithoutRef<typeof TabsPrimitive.Trigger>
+>(({ className, ...props }, ref) => (
+  <TabsPrimitive.Trigger
+    ref={ref}
+    className={cn(
+      'inline-flex min-h-[44px] shrink-0 items-center justify-center border-b-2 px-3 text-sm font-medium ring-offset-surface transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50',
+      'border-transparent text-ink-muted hover:text-ink data-[state=active]:border-brand-600 data-[state=active]:text-brand-700 dark:data-[state=active]:border-brand-400 dark:data-[state=active]:text-brand-200',
+      className,
+    )}
+    {...props}
+  />
+));
+TabsTrigger.displayName = TabsPrimitive.Trigger.displayName;
+
+const TabsContent = React.forwardRef<
+  React.ElementRef<typeof TabsPrimitive.Content>,
+  React.ComponentPropsWithoutRef<typeof TabsPrimitive.Content>
+>(({ className, ...props }, ref) => (
+  <TabsPrimitive.Content
+    ref={ref}
+    className={cn(
+      'mt-2 ring-offset-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2',
+      className,
+    )}
+    {...props}
+  />
+));
+TabsContent.displayName = TabsPrimitive.Content.displayName;
+
+/* ------------------------------------------------------------------ */
+/*  Backward-compatible wrapper (matches existing consumer API)       */
+/* ------------------------------------------------------------------ */
 
 export interface TabItem<T extends string> {
   value: T;
@@ -18,50 +75,20 @@ export function Tabs<T extends string>({
   value: T;
   onChange: (value: T) => void;
 }) {
-  const listRef = React.useRef<HTMLDivElement>(null);
-
-  function handleKey(e: React.KeyboardEvent) {
-    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-    if (!step) return;
-    e.preventDefault();
-    const index = items.findIndex((i) => i.value === value);
-    const next = (index + step + items.length) % items.length;
-    onChange(items[next]!.value);
-    listRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
-  }
-
   return (
-    <div
-      ref={listRef}
-      role="tablist"
-      aria-label={label}
-      onKeyDown={handleKey}
-      className="inline-flex h-10 items-center gap-1 overflow-x-auto border-b border-border"
-    >
-      {items.map((item) => {
-        const selected = item.value === value;
-        return (
-          <button
-            key={item.value}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            tabIndex={selected ? 0 : -1}
-            onClick={() => onChange(item.value)}
-            className={cn(
-              'inline-flex min-h-[44px] shrink-0 items-center justify-center border-b-2 px-3 text-sm font-medium ring-offset-surface transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2',
-              selected
-                ? 'border-brand-600 text-brand-700 dark:border-brand-400 dark:text-brand-200'
-                : 'border-transparent text-ink-muted hover:text-ink',
-            )}
-          >
+    <TabsRoot value={value} onValueChange={(v) => onChange(v as T)}>
+      <TabsList aria-label={label}>
+        {items.map((item) => (
+          <TabsTrigger key={item.value} value={item.value}>
             {item.label}
             {item.count != null && (
               <span className="ml-1.5 tabular-nums text-ink-muted">{item.count}</span>
             )}
-          </button>
-        );
-      })}
-    </div>
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </TabsRoot>
   );
 }
+
+export { TabsRoot, TabsList, TabsTrigger, TabsContent };

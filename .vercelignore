@@ -1,0 +1,6 @@
+api/
+backend/
+migrations/
+scripts/
+docs/
+*.test.ts

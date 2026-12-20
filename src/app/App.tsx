@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ErrorBoundary } from '@/components/feedback/ErrorBoundary';
 import { LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
+import { queryClient } from '@/lib/queryClient';
 import { AdminDashboardPage } from '@/features/admin/AdminDashboardPage';
 import { BookingsPage } from '@/features/admin/BookingsPage';
 import { SettingsPage } from '@/features/admin/SettingsPage';
@@ -52,6 +54,7 @@ function HomeRedirect() {
 export function App() {
   return (
     <ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <HashRouter>
           <Routes>
@@ -72,6 +75,7 @@ export function App() {
           </Routes>
         </HashRouter>
       </AuthProvider>
+      </QueryClientProvider>
     </ErrorBoundary>
   );
 }
