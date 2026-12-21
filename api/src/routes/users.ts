@@ -143,6 +143,9 @@ export function usersRoutes() {
       if (founderCount && founderCount.cnt <= 1)
         throw new AppError('CONFLICT', 'Cannot demote the only active Founder.');
     }
+    if (targetId === actor.id) {
+      throw new AppError('FORBIDDEN', 'You cannot change your own role. Ask another administrator.');
+    }
     if (actor.role === 'CO_FOUNDER' && nextRole === 'FOUNDER') {
       throw new AppError('FORBIDDEN', 'Only a Founder can promote to Founder.');
     }
@@ -182,6 +185,9 @@ export function usersRoutes() {
       );
       if (founderCount && founderCount.cnt <= 1)
         throw new AppError('CONFLICT', 'Cannot suspend the only active Founder.');
+    }
+    if (targetId === actor.id) {
+      throw new AppError('FORBIDDEN', 'You cannot change your own account status. Ask another administrator.');
     }
 
     const now = new Date().toISOString();

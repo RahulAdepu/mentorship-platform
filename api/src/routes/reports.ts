@@ -255,7 +255,7 @@ export function reportsRoutes() {
       'reports.export',
       'reports',
       kind,
-      `Exported ${rows.length} rows (${range.fromDateIst} to ${range.toDateIst})`,
+      `Exported ${rows.length} ${rows.length === 1 ? 'row' : 'rows'} (${range.fromDateIst} to ${range.toDateIst})`,
       { kind, fromDateIst: range.fromDateIst, toDateIst: range.toDateIst, rowCount: rows.length },
     );
 

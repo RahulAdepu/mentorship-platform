@@ -273,7 +273,7 @@ export function slotsRoutes() {
       'slots.generateSaturday',
       'interview_slots',
       dateIst,
-      `Generated ${template.length} slots for ${dateIst}`,
+      `Generated ${template.length} ${template.length === 1 ? 'slot' : 'slots'} for ${dateIst}`,
     );
 
     const created = await ddb
