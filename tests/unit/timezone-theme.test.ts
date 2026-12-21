@@ -21,6 +21,11 @@ describe('timezone labels', () => {
 });
 
 describe('dark mode preference', () => {
+  it('defaults to dark when nothing is stored', () => {
+    localStorage.clear();
+    expect(readStoredDarkMode()).toBe(true);
+  });
+
   it('is applied to the page and remembered', () => {
     applyDarkMode(true);
     expect(document.documentElement.classList.contains('dark')).toBe(true);

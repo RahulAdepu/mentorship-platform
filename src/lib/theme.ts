@@ -1,11 +1,11 @@
 const THEME_KEY = 'miop_theme_v1';
 
-/** The colour scheme the person picked last on this device. */
+/** Dark unless the person picked light on this device. */
 export function readStoredDarkMode(): boolean {
   try {
-    return localStorage.getItem(THEME_KEY) === 'dark';
+    return localStorage.getItem(THEME_KEY) !== 'light';
   } catch {
-    return false;
+    return true;
   }
 }
 
