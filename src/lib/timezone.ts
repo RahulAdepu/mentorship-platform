@@ -28,13 +28,25 @@ export function detectUserTimezone(): string {
   }
 }
 
+/** Asia/Kolkata, or an alias of it such as Asia/Calcutta (what Chromium reports for India). */
+export function isIndiaTimeZone(timeZone: string): boolean {
+  if (timeZone === CANONICAL_TIMEZONE) return true;
+  try {
+    const resolve = (tz: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz }).resolvedOptions().timeZone;
+    return resolve(timeZone) === resolve(CANONICAL_TIMEZONE);
+  } catch {
+    return false;
+  }
+}
+
 export function formatTimeInZone(isoUtc: string, timeZone: string): string {
   const date = new Date(isoUtc);
   if (Number.isNaN(date.getTime())) {
     return 'Invalid time';
   }
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone: safeTimeZone(timeZone),
+  const zone = safeTimeZone(timeZone);
+  const text = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone,
     weekday: 'short',
     month: 'short',
     day: 'numeric',
@@ -43,6 +55,8 @@ export function formatTimeInZone(isoUtc: string, timeZone: string): string {
     hour12: true,
     timeZoneName: 'short',
   }).format(date);
+  // Browsers label India "GMT+5:30"; the product and its users say IST.
+  return isIndiaTimeZone(zone) ? text.replace(/GMT\+5:30$/, 'IST') : text;
 }
 
 export function formatDualTime(
@@ -59,6 +73,6 @@ export function formatDualTime(
   return {
     ist,
     local,
-    sameAsIst: tz === CANONICAL_TIMEZONE,
+    sameAsIst: isIndiaTimeZone(tz),
   };
 }

@@ -7,13 +7,14 @@ import { Button } from '@/components/ui/Button';
 import { DemoBanner } from '@/components/layout/DemoBanner';
 import { useAuth } from '@/features/auth/AuthContext';
 import { ROLE_LABELS } from '@/lib/rbac';
+import { applyDarkMode, isDarkModeActive } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [darkMode, setDarkMode] = useState(false);
+  const [darkMode, setDarkMode] = useState(isDarkModeActive);
 
   if (!user) return null;
 
@@ -23,7 +24,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   function toggleTheme() {
     const next = !darkMode;
     setDarkMode(next);
-    document.documentElement.classList.toggle('dark', next);
+    applyDarkMode(next);
   }
 
   async function handleLogout() {
