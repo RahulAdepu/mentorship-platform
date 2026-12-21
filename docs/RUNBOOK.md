@@ -1,5 +1,7 @@
 # Operations Runbook
 
+> **Production is not deployed yet** (it needs the owner's explicit approval); the live system is staging, behind `https://mentorship-platform-gilt.vercel.app`. Until then, run these with `--env staging` and `mentorship-staging`.
+
 Commands below target **production** (the top-level config in `wrangler.toml`, database `mentorship-prod`). For staging add `--env staging` and use `mentorship-staging`; the staging Worker is `https://mentorship-api-staging.adepurahul04.workers.dev`. `wrangler d1 execute` defaults to the local database, so remote commands need `--remote`.
 
 ## Common Operations
@@ -35,13 +37,10 @@ npx wrangler d1 execute mentorship-prod --command "UPDATE sessions SET revoked_a
 ### Rotate Secrets
 
 ```bash
-# Generate a new secret
-openssl rand -base64 32
-
-# Set it in production
-npx wrangler secret put SESSION_SECRET
-npx wrangler secret put OTP_PEPPER
-npx wrangler secret put RESEND_API_KEY
+# Pipe values in so they are never printed (add --env staging for staging)
+openssl rand -hex 32 | npx wrangler secret put SESSION_SECRET
+openssl rand -hex 16 | npx wrangler secret put OTP_PEPPER
+printf '%s' "$RESEND_API_KEY" | npx wrangler secret put RESEND_API_KEY
 ```
 
 After rotating `SESSION_SECRET`, all existing sessions become invalid — users must sign in again.
@@ -123,5 +122,7 @@ npx wrangler d1 execute mentorship-prod --command "SELECT template, status, last
 
 1. Check Resend dashboard for bounces/blocks: https://resend.com/emails
 2. Verify `RESEND_API_KEY` is set: `npx wrangler secret list`
-3. Check daily limit (100 free): reduce notification frequency or upgrade Resend plan
-4. Retry failed notifications via admin UI: Notifications → Retry
+3. Check that `mail.arvostra.com` is still **Verified** in Resend → Domains (DKIM/SPF/MX records in Cloudflare DNS). If it is not verified, Resend rejects every send from it. The sender is `EMAIL_FROM` in `wrangler.toml`.
+4. Queued emails go out on the `*/5 * * * *` cron; press **Deliver now** under Tech Ops → Notifications to send immediately.
+5. Check daily limit (100 free): reduce notification frequency or upgrade Resend plan
+6. Retry failed notifications via admin UI: Notifications → Retry

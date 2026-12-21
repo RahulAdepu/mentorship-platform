@@ -14,9 +14,9 @@ Browser ──▶ Vercel (static SPA from dist/)
 
 - **Frontend:** React 18 + TypeScript + Vite + Tailwind/shadcn, TanStack Query for data fetching. Hosted on Vercel at `https://mentorship-platform-gilt.vercel.app`. Uses `HashRouter`.
 - **API:** Cloudflare Worker (`api/src/`), Hono routes under `/health`, `/auth` and `/api/*`, Drizzle ORM over D1. Staging Worker: `https://mentorship-api-staging.adepurahul04.workers.dev`.
-- **Same origin:** `vercel.json` rewrites `/api/*`, `/auth/*` and `/health` to the Worker, so the browser only talks to the Vercel origin and the `SameSite=Lax` HttpOnly session cookie works. The frontend is built with `VITE_API_MODE=d1` and an empty `VITE_API_URL` (an absolute `http(s)` URL is also accepted; anything else is ignored).
+- **Same origin:** `vercel.json` rewrites `/api/*`, `/auth/*` and `/health` to the Worker, so the browser only talks to the Vercel origin and the `SameSite=Lax` HttpOnly session cookie works. The frontend is built with `VITE_API_MODE=d1` and no `VITE_API_URL` (an absolute `http(s)` URL is accepted but would make the cookie cross-site; anything else is ignored and the app falls back to same-origin). Locally, `vite.e2e.config.ts` proxies the same paths to a local Worker.
 - **Database:** Cloudflare D1. Schema in `api/src/db/schema.ts`; SQL migrations in `migrations/`, applied with `wrangler d1 migrations apply`.
-- **Email:** Resend, sender `Mentorship Platform <noreply@mail.arvostra.com>` (domain verified in Resend, DNS on Cloudflare). Set via `EMAIL_FROM` in `wrangler.toml`.
+- **Email:** Resend, sender `Mentorship Platform <noreply@mail.arvostra.com>` (domain verified in Resend, DNS on Cloudflare). Set via `EMAIL_FROM` in `wrangler.toml`. In development/test, `EMAIL_API_URL` can point at the local test inbox (`e2e/full/mail-sink.mjs`) instead; it is ignored in staging and production.
 
 ## Layer Separation
 
@@ -31,7 +31,7 @@ Browser ──▶ Vercel (static SPA from dist/)
 
 ## Notification Delivery
 
-Business actions only add rows to `notifications`. The Worker's cron trigger (`*/5 * * * *`, `api/src/scheduled.ts`) delivers due rows through Resend, up to 50 per run; admins can also press **Deliver now** under Tech Ops. Failures retry after 5, 15 and 60 minutes; after the 4th failed attempt a row becomes `DEAD_LETTER`, and admins can requeue it. Delivery is at-least-once.
+Business actions only add rows to `notifications`. The Worker's cron trigger (`*/5 * * * *`, `api/src/scheduled.ts`) delivers due rows through Resend, up to 50 per run; admins can also press **Deliver now** under Tech Ops. Failures retry after 5, 15 and 60 minutes; after the 4th failed attempt a row becomes `DEAD_LETTER`, and admins can requeue it. Delivery is at-least-once. Login codes are sent immediately, not through the queue. (Booking confirmation and reminder emails are in progress.)
 
 ## Assumptions & Explicit Constraints
 

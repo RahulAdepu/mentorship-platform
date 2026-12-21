@@ -36,6 +36,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details.
 
 ## Local Development Setup
 
+Requires **Node.js 22+** (Wrangler does not run on older versions). On Windows, run Vitest and Playwright from PowerShell in `R:\Website\mentorship-platform` (uppercase drive letter); a lowercase `r:` path from Git Bash makes modules load twice and tests fail with "No test suite found".
+
 ```bash
 git clone https://github.com/RahulAdepu/mentorship-platform.git
 cd mentorship-platform
@@ -57,6 +59,8 @@ E2E_WORKER_URL=http://127.0.0.1:8787 VITE_API_MODE=d1 npx vite --config vite.e2e
 
 (On PowerShell, set the variables with `$env:NAME = 'value'` first.)
 
+**Local test inbox:** `node e2e/full/mail-sink.mjs` starts a stand-in for the Resend API on :8794 (`GET /emails` lists what it received). A Worker with `APP_ENV=development` (or `test`) and `EMAIL_API_URL=http://127.0.0.1:8794/emails` sends every email there, including login codes; staging and production always use Resend. `node e2e/full/start-worker.mjs` starts a Worker on :8793 wired to the sink on a fresh local D1 (see `.claude/skills/run-local-stack`).
+
 See [.env.example](.env.example) for frontend settings and [.dev.vars.example](.dev.vars.example) for Worker secrets.
 
 ## Scripts
@@ -77,12 +81,14 @@ See [docs/TEST_PLAN.md](docs/TEST_PLAN.md) for what each suite covers.
 
 ## Deployment
 
-- **Frontend:** Vercel's GitHub integration builds `main` using `vercel.json`. Vercel env: `VITE_API_MODE=d1`, `VITE_API_URL` empty (same origin through the rewrites).
+- **Frontend:** Vercel's GitHub integration builds `main` using `vercel.json`. Vercel env: `VITE_API_MODE=d1`; leave `VITE_API_URL` unset so the app calls the same origin and the rewrites forward to the Worker (the `SameSite=Lax` session cookie only works same-origin; an invalid value is ignored and falls back to same-origin).
 - **API (staging):** `.github/workflows/deploy-staging.yml` applies D1 migrations and deploys the staging Worker on every push to `main`.
-- **API (production):** `.github/workflows/deploy-production.yml`, run manually (type `DEPLOY`); it runs `wrangler d1 migrations apply mentorship-prod --remote` and `wrangler deploy`.
+- **API (production):** not deployed yet, and only with the owner's approval. `.github/workflows/deploy-production.yml`, run manually (type `DEPLOY`); it runs `wrangler d1 migrations apply mentorship-prod --remote` and `wrangler deploy`.
 - **CI:** `.github/workflows/ci.yml` runs lint, format, typechecks, Vitest and the Playwright smoke tests on pushes and PRs to `main`.
 
-GitHub secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. Worker secrets are set with `wrangler secret put`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), and [docs/CUTOVER.md](docs/CUTOVER.md) for the cutover from Google Sheets and its rollback (`sheets-rollback` tag).
+GitHub secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. Worker secrets are set with `wrangler secret put` (pipe the value in; never print it). Email goes through Resend from `noreply@mail.arvostra.com`; the `mail.arvostra.com` domain is verified in Resend (DKIM/SPF/MX records in Cloudflare DNS).
+
+Project skills for Claude Code live in `.claude/skills/`: `run-local-stack`, `deploy-staging`, `d1-migration`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), and [docs/CUTOVER.md](docs/CUTOVER.md) for the cutover from Google Sheets and its rollback (`sheets-rollback` tag).
 
 ## Data Migration
 
