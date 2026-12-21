@@ -31,7 +31,9 @@ Browser ──▶ Vercel (static SPA from dist/)
 
 ## Notification Delivery
 
-Business actions only add rows to `notifications`. The Worker's cron trigger (`*/5 * * * *`, `api/src/scheduled.ts`) delivers due rows through Resend, up to 50 per run; admins can also press **Deliver now** under Tech Ops. Failures retry after 5, 15 and 60 minutes; after the 4th failed attempt a row becomes `DEAD_LETTER`, and admins can requeue it. Delivery is at-least-once. Login codes are sent immediately, not through the queue. (Booking confirmation and reminder emails are in progress.)
+Business actions only add rows to `notifications`. The Worker's cron trigger (`*/5 * * * *`, `api/src/scheduled.ts`) delivers due rows through Resend, up to 50 per run; admins can also press **Deliver now** under Tech Ops. Failures retry after 5, 15 and 60 minutes; after the 4th failed attempt a row becomes `DEAD_LETTER`, and admins can requeue it. Delivery is at-least-once. Login codes are sent immediately, not through the queue.
+
+Booking emails (`api/src/services/booking-email.ts`) are rendered at send time from the booking they point at, so they always show the booked time in IST and the recipient's own time zone, plus an `APP_URL` link. Each cron run first queues reminders (`api/src/services/reminders.ts`) for CONFIRMED bookings starting within `reminderLeadMinutes` (setting, default 120, 0 = off), then delivers the queue. The event key `booking.reminder:<bookingId>:<start_utc>:<recipient>` makes each reminder unique, and a reminder is skipped at send time if the booking was cancelled, moved or reassigned. Bookings made less than lead + 30 minutes before the start get no reminder.
 
 ## Assumptions & Explicit Constraints
 
