@@ -13,7 +13,7 @@ test.describe('My Profile', () => {
     await page.getByLabel('Location').fill('Bengaluru, India');
     await page.getByLabel('Years of experience').fill('2');
     await page.getByLabel('Phone (optional)').fill('+91 98000 11111');
-    await page.getByLabel('Resume link').fill('http://example.com/asha.pdf');
+    await page.getByLabel('Portfolio').fill('http://example.com/asha');
     await page.getByLabel('About you').fill('I like databases.\nAnd distributed systems.');
     for (const [name, level] of [
       ['Go', 'ADVANCED'],
@@ -36,7 +36,7 @@ test.describe('My Profile', () => {
     // The server-mirrored rule: links must be https.
     await page.getByRole('button', { name: 'Save profile' }).click();
     await expect(page.getByText('Please fix the highlighted fields')).toBeVisible();
-    await page.getByLabel('Resume link').fill('https://example.com/asha.pdf');
+    await page.getByLabel('Portfolio').fill('https://example.com/asha');
     await expectNoHorizontalOverflow(page, 'profile editor @1280');
     await page.getByRole('button', { name: 'Save profile' }).click();
 
@@ -49,10 +49,8 @@ test.describe('My Profile', () => {
     await page.reload();
     await waitForLoaded(page);
     await expect(page.getByText('Aspiring backend engineer')).toBeVisible();
-    await expect(page.getByRole('link', { name: /view resume/i })).toHaveAttribute(
-      'href',
-      'https://example.com/asha.pdf',
-    );
+    await expect(page.getByRole('link', { name: /portfolio/i })).toHaveAttribute('href', 'https://example.com/asha');
+    await expect(page.getByText(/resume/i)).toHaveCount(0); // details only: no resume link any more
     await expect(page.getByText('+91 98000 11111')).toBeVisible(); // the owner sees their own number
 
     // Cancelling with unsaved edits asks first.

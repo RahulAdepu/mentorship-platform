@@ -67,7 +67,6 @@ export interface UserProfileDTO {
   linkedinUrl: string | null;
   githubUrl: string | null;
   portfolioUrl: string | null;
-  resumeUrl: string | null;
   yearsExperience: number | null;
   skills: ProfileSkill[];
   experience: ProfileExperience[];
@@ -87,7 +86,6 @@ export interface UpdateMyProfilePayload {
   linkedinUrl: string | null;
   githubUrl: string | null;
   portfolioUrl: string | null;
-  resumeUrl: string | null;
   yearsExperience: number | null;
   skills: ProfileSkill[];
   experience: ProfileExperience[];
@@ -220,7 +218,6 @@ export const updateMyProfileSchema = z.object({
   linkedinUrl: httpsUrl('LinkedIn link'),
   githubUrl: httpsUrl('GitHub link'),
   portfolioUrl: httpsUrl('Portfolio link'),
-  resumeUrl: httpsUrl('Resume link'),
   yearsExperience: z
     .union([
       z

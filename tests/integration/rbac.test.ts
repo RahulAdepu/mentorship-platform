@@ -230,7 +230,6 @@ describe('My Profile — local adapter mirrors the Worker rules', () => {
     linkedinUrl: null,
     githubUrl: 'https://github.com/ananya',
     portfolioUrl: null,
-    resumeUrl: null,
     yearsExperience: 2,
     skills: [{ name: 'React', level: 'ADVANCED' as const }],
     experience: [],

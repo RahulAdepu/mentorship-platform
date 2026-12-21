@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
-import { Briefcase, ExternalLink, FileText, GraduationCap, Github, Globe, Linkedin, MapPin, Phone } from 'lucide-react';
+import { Briefcase, ExternalLink, GraduationCap, Github, Globe, Linkedin, MapPin, Phone } from 'lucide-react';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
-import { buttonVariants } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { ROLE_LABELS } from '@/lib/rbac';
 import type { SkillLevel, UserProfileDTO } from '@/services/contract';
@@ -39,7 +38,7 @@ function Empty({ children }: { children: ReactNode }) {
 }
 
 /**
- * Read-only resume/skills profile. Used on My Profile (view mode) and in the staff "View profile" dialog.
+ * Read-only details/skills profile. Used on My Profile (view mode) and in the staff "View profile" dialog.
  * `emptyHint` is shown in sections the owner has not filled in yet.
  */
 export function ProfileView({
@@ -100,22 +99,11 @@ export function ProfileView({
                 </span>
               )}
             </div>
-            {(links.length > 0 || profile.resumeUrl) && (
+            {links.length > 0 && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
                 {links.map((l) => (
                   <ExternalLinkItem key={l.label} {...l} />
                 ))}
-                {profile.resumeUrl && (
-                  <a
-                    href={profile.resumeUrl}
-                    target="_blank"
-                    rel="noopener noreferrer nofollow"
-                    className={buttonVariants({ size: 'sm', variant: 'outline' })}
-                  >
-                    <FileText aria-hidden="true" />
-                    View resume
-                  </a>
-                )}
               </div>
             )}
           </div>

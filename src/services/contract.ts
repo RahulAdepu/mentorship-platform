@@ -253,7 +253,7 @@ export interface ApiAdapter {
   updateSelfProfile(token: string, payload: UpdateSelfProfilePayload): Promise<ApiResult<UserDTO>>;
   listIdentityAudit(token: string): Promise<ApiResult<AuditEventDTO[]>>;
 
-  // My Profile (self-service resume / skills)
+  // My Profile (self-service details / skills)
   getMyProfile(token: string): Promise<ApiResult<UserProfileDTO>>;
   updateMyProfile(token: string, payload: UpdateMyProfilePayload): Promise<ApiResult<UserProfileDTO>>;
   /** Read-only: admins any user, interviewers assigned candidates, candidates only themselves. */

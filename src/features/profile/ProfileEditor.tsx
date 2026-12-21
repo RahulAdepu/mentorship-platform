@@ -168,15 +168,6 @@ export function ProfileEditor({
       <Section title="Links" description="Full https:// links only.">
         <div className="grid gap-4 sm:grid-cols-2">
           <Input
-            label="Resume link"
-            type="url"
-            placeholder="https://drive.google.com/…"
-            value={form.resumeUrl}
-            maxLength={L.url}
-            onChange={(e) => set('resumeUrl', e.target.value)}
-            error={err('resumeUrl')}
-          />
-          <Input
             label="LinkedIn"
             type="url"
             placeholder="https://www.linkedin.com/in/you"

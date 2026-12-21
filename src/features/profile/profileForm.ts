@@ -23,7 +23,6 @@ export function isProfileEmpty(p: UserProfileDTO): boolean {
     !p.linkedinUrl &&
     !p.githubUrl &&
     !p.portfolioUrl &&
-    !p.resumeUrl &&
     p.yearsExperience === null &&
     !p.skills.length &&
     !p.experience.length &&
@@ -42,7 +41,6 @@ export interface ProfileFormState {
   linkedinUrl: string;
   githubUrl: string;
   portfolioUrl: string;
-  resumeUrl: string;
   yearsExperience: string;
   skills: ProfileSkill[];
   experience: Array<{ company: string; title: string; startDate: string; endDate: string; description: string }>;
@@ -60,7 +58,6 @@ export function toFormState(p: UserProfileDTO): ProfileFormState {
     linkedinUrl: p.linkedinUrl ?? '',
     githubUrl: p.githubUrl ?? '',
     portfolioUrl: p.portfolioUrl ?? '',
-    resumeUrl: p.resumeUrl ?? '',
     yearsExperience: p.yearsExperience === null ? '' : String(p.yearsExperience),
     skills: p.skills.map((s) => ({ ...s })),
     experience: p.experience.map((e) => ({ ...e, endDate: e.endDate ?? '' })),
@@ -86,7 +83,6 @@ export function toPayload(f: ProfileFormState): UpdateMyProfilePayload {
     linkedinUrl: f.linkedinUrl || null,
     githubUrl: f.githubUrl || null,
     portfolioUrl: f.portfolioUrl || null,
-    resumeUrl: f.resumeUrl || null,
     yearsExperience: optionalNumber(f.yearsExperience),
     skills: f.skills,
     experience: f.experience.map((e) => ({ ...e, endDate: e.endDate || null })),

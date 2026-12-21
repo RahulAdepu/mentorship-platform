@@ -876,7 +876,6 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
       linkedinUrl: stored?.linkedinUrl ?? null,
       githubUrl: stored?.githubUrl ?? null,
       portfolioUrl: stored?.portfolioUrl ?? null,
-      resumeUrl: stored?.resumeUrl ?? null,
       yearsExperience: stored?.yearsExperience ?? null,
       skills: copyList(stored?.skills),
       experience: copyList(stored?.experience),
@@ -938,7 +937,6 @@ const SAMPLE_PROFILE: StoredProfile = {
   linkedinUrl: 'https://www.linkedin.com/in/example',
   githubUrl: 'https://github.com/example',
   portfolioUrl: null,
-  resumeUrl: 'https://example.com/dev-patel-resume.pdf',
   yearsExperience: 3,
   skills: [
     { name: 'Go', level: 'ADVANCED' },

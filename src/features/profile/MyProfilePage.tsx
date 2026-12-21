@@ -14,7 +14,7 @@ import { ProfileEditor } from './ProfileEditor';
 import { ProfileView } from './ProfileView';
 import { isProfileEmpty, toFormState, toPayload, type ProfileFormState } from './profileForm';
 
-/** Self-service resume / skills profile, available to every role. */
+/** Self-service details / skills profile, available to every role. */
 export function MyProfilePage() {
   const { user, token, updateLocalUser } = useAuth();
   const profileQuery = useProfile(token);
@@ -28,10 +28,10 @@ export function MyProfilePage() {
   if (!user) return null;
   const isAdmin = isAdminRole(user.role);
   const description = isAdmin
-    ? 'Your resume and skills. Founders and co-founders can see your profile.'
+    ? 'Your details and skills. Founders and co-founders can see your profile.'
     : user.role === 'CANDIDATE'
-      ? 'Your resume and skills. Founders, co-founders and the interviewers assigned to you can see it.'
-      : 'Your resume and skills. Founders and co-founders can see your profile.';
+      ? 'Your details and skills. Founders, co-founders and the interviewers assigned to you can see it.'
+      : 'Your details and skills. Founders and co-founders can see your profile.';
 
   function startEditing() {
     setServerError(null);
@@ -88,7 +88,7 @@ export function MyProfilePage() {
       <EmptyState
         icon={<UserRound className="h-6 w-6" aria-hidden="true" />}
         title="Your profile is empty"
-        description="Add a headline, your skills, experience and a resume link so the people you work with know your background."
+        description="Add a headline, your skills, and experience so the people you work with know your background."
         action={
           <Button onClick={startEditing} leftIcon={<Pencil aria-hidden="true" />}>
             Build your profile

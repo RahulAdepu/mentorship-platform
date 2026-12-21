@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+﻿import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { createTestApp, createTestDb, seedTestData, insertSession, authedRequest, TEST_IDS } from '../test-helpers';
 import type { UserProfileDTO } from '../../../shared/profile';
 
@@ -19,7 +19,6 @@ const FULL_PROFILE = {
   linkedinUrl: 'https://www.linkedin.com/in/test',
   githubUrl: 'https://github.com/test',
   portfolioUrl: '',
-  resumeUrl: 'https://example.com/resume.pdf',
   yearsExperience: 4,
   skills: [
     { name: 'TypeScript', level: 'ADVANCED' },
@@ -106,7 +105,15 @@ describe('Profile routes', () => {
   });
 
   describe('PUT /api/me/profile', () => {
-    it('saves the caller’s profile, trims text and writes an audit entry', async () => {
+    it('has no resume link any more: a stray resumeUrl from an old client is ignored, not stored', async () => {
+      const res = await put(candidateToken, { ...FULL_PROFILE, resumeUrl: 'https://example.com/cv.pdf' });
+      expect(res.status).toBe(200);
+      expect(await data(res)).not.toHaveProperty('resumeUrl');
+      const cols = await db.db.prepare("SELECT name FROM pragma_table_info('user_profiles')").all<{ name: string }>();
+      expect(cols.results.map((c) => c.name)).not.toContain('resume_url');
+    });
+
+    it('saves the callerâ€™s profile, trims text and writes an audit entry', async () => {
       const res = await put(candidateToken, FULL_PROFILE);
       expect(res.status).toBe(200);
       const p = await data(res);
@@ -166,7 +173,7 @@ describe('Profile routes', () => {
       expect(victim.headline).toBe('Platform engineer');
     });
 
-    it('has no route for writing another user’s profile', async () => {
+    it('has no route for writing another userâ€™s profile', async () => {
       const res = await call(`/api/users/${TEST_IDS.CANDIDATE_ID}/profile`, otherCandidateToken, {
         method: 'PUT',
         body: JSON.stringify({ ...FULL_PROFILE, headline: 'Hijack' }),
@@ -178,7 +185,7 @@ describe('Profile routes', () => {
       ['a headline over 120 characters', { headline: 'x'.repeat(121) }, /headline/i],
       ['a bio over 2000 characters', { bio: 'x'.repeat(2001) }, /about/i],
       ['an http:// link', { linkedinUrl: 'http://linkedin.com/in/x' }, /https/i],
-      ['a javascript: link', { resumeUrl: 'javascript:alert(1)' }, /https/i],
+      ['a javascript: link', { portfolioUrl: 'javascript:alert(1)' }, /https/i],
       ['years of experience over 60', { yearsExperience: 61 }, /at most 60/i],
       ['negative years of experience', { yearsExperience: -1 }, /negative/i],
       [

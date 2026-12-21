@@ -30,7 +30,6 @@ export function toProfileDTO(user: UserRow, row: ProfileRow | undefined, include
     linkedinUrl: row?.linkedinUrl ?? null,
     githubUrl: row?.githubUrl ?? null,
     portfolioUrl: row?.portfolioUrl ?? null,
-    resumeUrl: row?.resumeUrl ?? null,
     yearsExperience: row?.yearsExperience ?? null,
     skills: parseJsonList<ProfileSkill>(row?.skills),
     experience: parseJsonList<ProfileExperience>(row?.experience),

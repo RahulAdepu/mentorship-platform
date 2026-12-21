@@ -41,7 +41,8 @@ describe('My Profile', () => {
     type('Headline', 'Frontend engineer');
     type('Location', 'Pune, India');
     type('Years of experience', '61');
-    type('Resume link', 'http://example.com/cv.pdf');
+    type('Portfolio', 'http://example.com/me');
+    expect(screen.queryByLabelText(/resume/i)).not.toBeInTheDocument();
 
     // Skills: add, reject a duplicate, change the level, remove.
     type('New skill', 'React');
@@ -66,11 +67,11 @@ describe('My Profile', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
     expect(await screen.findByText('Please fix the highlighted fields')).toBeInTheDocument();
     expect(screen.getByText('Years of experience must be at most 60.')).toBeInTheDocument();
-    expect(screen.getAllByText('Resume link must be a full https:// link.').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Portfolio link must be a full https:// link.').length).toBeGreaterThan(0);
     expect(screen.getByText('End month cannot be before the start month.')).toBeInTheDocument();
 
     type('Years of experience', '3');
-    type('Resume link', 'https://example.com/cv.pdf');
+    type('Portfolio', 'https://example.com/me');
     type('End month', '');
     fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
 
@@ -82,7 +83,8 @@ describe('My Profile', () => {
     expect(within(skills).getByText('Expert')).toBeInTheDocument();
     expect(screen.getByText('Engineer · Acme')).toBeInTheDocument();
     expect(screen.getByText(/Jun 2022 – Present/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /view resume/i })).toHaveAttribute('href', 'https://example.com/cv.pdf');
+    expect(screen.getByRole('link', { name: /portfolio/i })).toHaveAttribute('href', 'https://example.com/me');
+    expect(screen.queryByText(/resume/i)).not.toBeInTheDocument();
 
     // Cancel with unsaved changes asks first; "Keep editing" keeps the draft.
     fireEvent.click(screen.getByRole('button', { name: 'Edit profile' }));

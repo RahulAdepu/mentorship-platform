@@ -45,7 +45,6 @@ export function meRoutes() {
       linkedinUrl: p.linkedinUrl,
       githubUrl: p.githubUrl,
       portfolioUrl: p.portfolioUrl,
-      resumeUrl: p.resumeUrl,
       yearsExperience: p.yearsExperience,
       skills: JSON.stringify(p.skills),
       experience: JSON.stringify(p.experience),

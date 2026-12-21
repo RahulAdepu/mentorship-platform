@@ -20,7 +20,6 @@ const PROFILE = {
   linkedinUrl: 'https://www.linkedin.com/in/prof',
   githubUrl: null,
   portfolioUrl: '',
-  resumeUrl: 'https://example.com/cv.pdf',
   yearsExperience: 3,
   skills: [
     { name: 'Go', level: 'ADVANCED' },
@@ -110,7 +109,7 @@ describe('GET/PUT /api/me/profile', () => {
   it('rejects invalid input with VALIDATION_ERROR and keeps the stored profile', async () => {
     const bad: Array<Record<string, unknown>> = [
       { headline: 'x'.repeat(121) },
-      { resumeUrl: 'http://example.com/cv.pdf' },
+      { portfolioUrl: 'http://example.com/cv' },
       { yearsExperience: 99 },
       {
         skills: [

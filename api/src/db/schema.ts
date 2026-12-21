@@ -292,7 +292,6 @@ export const userProfiles = sqliteTable('user_profiles', {
   linkedinUrl: text('linkedin_url'),
   githubUrl: text('github_url'),
   portfolioUrl: text('portfolio_url'),
-  resumeUrl: text('resume_url'),
   yearsExperience: integer('years_experience'),
   skills: text('skills').notNull().default('[]'),
   experience: text('experience').notNull().default('[]'),
