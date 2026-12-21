@@ -1,5 +1,33 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { expectNoHorizontalOverflow, newUserContext, openAs, shot, waitForLoaded, type UserKey } from './helpers';
+
+/** Every visible form control has a label, and every button has a name (icon-only ones via aria-label). */
+async function expectAccessibleControls(page: Page, label: string) {
+  const problems = await page.evaluate(() => {
+    const visible = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+    };
+    const named = (el: Element) =>
+      Boolean(
+        el.getAttribute('aria-label')?.trim() ||
+        el.getAttribute('aria-labelledby') ||
+        ((el as HTMLInputElement).labels?.length ?? 0) > 0 ||
+        el.closest('label'),
+      );
+    const out: string[] = [];
+    for (const el of document.querySelectorAll('input:not([type=hidden]), select, textarea')) {
+      if (visible(el) && !named(el))
+        out.push(`unlabelled ${el.tagName.toLowerCase()} ${el.getAttribute('name') ?? ''}`);
+    }
+    for (const el of document.querySelectorAll('button, a[href]')) {
+      if (visible(el) && !el.textContent?.trim() && !el.getAttribute('aria-label')?.trim() && !el.getAttribute('title'))
+        out.push(`unnamed ${el.tagName.toLowerCase()} ${el.outerHTML.slice(0, 80)}`);
+    }
+    return out;
+  });
+  expect(problems, label).toEqual([]);
+}
 
 const PAGES: Array<{ user: UserKey; routes: string[] }> = [
   {
@@ -47,6 +75,7 @@ test.describe('Every page at desktop and phone width', () => {
             0,
           );
           await expectNoHorizontalOverflow(page, `${user} ${route} @${viewport.width}`);
+          await expectAccessibleControls(page, `${user} ${route}`);
           await shot(page, shotName(user, route, viewport.width));
         }
         if (viewport.width < 768) {
@@ -59,6 +88,43 @@ test.describe('Every page at desktop and phone width', () => {
       });
     }
   }
+
+  test('schedule break rows stay on one line with their delete button at 390px', async ({ browser }) => {
+    const { context, page } = await openAs(browser, 'founder', '/admin/schedule', {
+      viewport: { width: 390, height: 844 },
+    });
+    await waitForLoaded(page);
+    const rows = page.getByTestId('break-row');
+    expect(await rows.count()).toBeGreaterThan(0);
+    for (const row of await rows.all()) {
+      const box = (await row.boundingBox())!;
+      const del = (await row.getByRole('button', { name: /^Remove / }).boundingBox())!;
+      // The delete button sits inside the row, on the right, not wrapped onto a line of its own.
+      expect(del.y).toBeGreaterThanOrEqual(box.y);
+      expect(del.y + del.height).toBeLessThanOrEqual(box.y + box.height + 1);
+      expect(del.x).toBeGreaterThan(box.x + box.width / 2);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+      await expect(row).toContainText('IST');
+    }
+    await shot(page, 'schedule-breaks-390');
+    await context.close();
+  });
+
+  test('keyboard focus is visible', async ({ browser }) => {
+    const context = await newUserContext(browser);
+    const page = await context.newPage();
+    await page.goto('/#/login');
+    await page.getByLabel('Email address').focus();
+    await page.keyboard.press('Tab');
+    const ring = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement;
+      const s = getComputedStyle(el);
+      return { tag: el.tagName, outline: s.outlineStyle, shadow: s.boxShadow };
+    });
+    expect(['BUTTON', 'A', 'INPUT', 'SELECT']).toContain(ring.tag);
+    expect(ring.outline !== 'none' || ring.shadow !== 'none').toBe(true);
+    await context.close();
+  });
 
   test('login page at phone width', async ({ browser }) => {
     const context = await newUserContext(browser, undefined, { viewport: { width: 390, height: 844 } });
