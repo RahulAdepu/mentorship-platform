@@ -272,3 +272,24 @@ export const systemSettings = sqliteTable('system_settings', {
   updatedBy: text('updated_by').notNull(),
   updatedAt: text('updated_at').notNull().$defaultFn(now),
 });
+
+/** Self-service profile (migration 0005). List columns hold JSON arrays validated by shared/profile.ts. */
+export const userProfiles = sqliteTable('user_profiles', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  headline: text('headline').notNull().default(''),
+  bio: text('bio').notNull().default(''),
+  location: text('location').notNull().default(''),
+  phone: text('phone'),
+  linkedinUrl: text('linkedin_url'),
+  githubUrl: text('github_url'),
+  portfolioUrl: text('portfolio_url'),
+  resumeUrl: text('resume_url'),
+  yearsExperience: integer('years_experience'),
+  skills: text('skills').notNull().default('[]'),
+  experience: text('experience').notNull().default('[]'),
+  education: text('education').notNull().default('[]'),
+  createdAt: text('created_at').notNull().$defaultFn(now),
+  updatedAt: text('updated_at').notNull().$defaultFn(now),
+});

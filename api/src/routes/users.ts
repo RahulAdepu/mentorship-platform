@@ -7,27 +7,18 @@ import { generateId } from '../lib/crypto';
 import { normalizeEmail, isValidEmail, sanitize } from '../lib/validate';
 import { ok } from '../lib/response';
 import { appendAudit } from '../db/audit';
-import { authorize } from '../middleware/rbac';
+import { authorize, isAdmin } from '../middleware/rbac';
 import { enqueueNotifications } from '../services/notifications';
+import { isInterviewerAssignedToCandidate, loadProfileRow, toProfileDTO } from '../services/profiles';
 import { getDb } from '../db/drizzle';
 import * as schema from '../db/schema';
 import type { Role, UserStatus } from '../../../shared/types';
+import { isValidTimeZone } from '../../../shared/profile';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
 
 const VALID_ROLES: Role[] = ['FOUNDER', 'CO_FOUNDER', 'INTERVIEWER', 'CANDIDATE'];
 const DEFAULT_TIMEZONE = 'Asia/Kolkata';
-
-/** The frontend formats every slot time with Intl in this zone; an unknown one throws RangeError there. */
-function isValidTimeZone(tz: string): boolean {
-  if (!tz) return false;
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 function toUserDTO(u: typeof schema.users.$inferSelect) {
   return {
@@ -283,6 +274,33 @@ export function usersRoutes() {
 
     const updated = await db.select().from(schema.users).where(eq(schema.users.id, actor.id)).get();
     return ok(c, toUserDTO(updated!));
+  });
+
+  /**
+   * Read-only profile of another user. Founders/co-founders may read anyone; interviewers only
+   * candidates they are assigned to; candidates nobody but themselves (GET /api/me/profile).
+   * The phone number is shown to founders/co-founders (and the owner) only.
+   */
+  app.get('/:id/profile', async (c) => {
+    const actor = c.get('actor');
+    const db = getDb(c.env.DB);
+    const targetId = c.req.param('id');
+    const admin = isAdmin(actor.role);
+    const self = actor.id === targetId;
+
+    if (!admin && !self && actor.role !== 'INTERVIEWER') {
+      throw new AppError('FORBIDDEN', 'You do not have permission for this action.');
+    }
+    const target = await db.select().from(schema.users).where(eq(schema.users.id, targetId)).get();
+    if (!admin && !self) {
+      // Same answer whether the user is missing or simply not theirs, so ids can't be probed.
+      const allowed =
+        !!target && target.role === 'CANDIDATE' && (await isInterviewerAssignedToCandidate(db, actor.id, target.id));
+      if (!allowed) throw new AppError('FORBIDDEN', 'You can only view candidates assigned to you.');
+    }
+    if (!target) throw new AppError('NOT_FOUND', 'User not found.');
+
+    return ok(c, toProfileDTO(target, await loadProfileRow(db, target.id), admin || self));
   });
 
   app.get('/audit', async (c) => {

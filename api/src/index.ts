@@ -10,6 +10,7 @@ import { authMiddleware } from './middleware/auth';
 import { healthRoutes } from './routes/health';
 import { authRoutes } from './routes/auth';
 import { usersRoutes } from './routes/users';
+import { meRoutes } from './routes/me';
 import { slotsRoutes } from './routes/slots';
 import { bookingsRoutes } from './routes/bookings';
 import { evaluationsRoutes } from './routes/evaluations';
@@ -79,6 +80,7 @@ app.route('/auth', authRoutes());
 // Authenticated routes
 app.use('/api/*', authMiddleware());
 app.route('/api/users', usersRoutes());
+app.route('/api/me', meRoutes());
 app.route('/api/slots', slotsRoutes());
 app.route('/api/bookings', bookingsRoutes());
 app.route('/api/evaluations', evaluationsRoutes());
