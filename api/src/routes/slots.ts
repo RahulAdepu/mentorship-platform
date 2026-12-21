@@ -88,6 +88,11 @@ function buildTemplate(dateIst: string, settings: PlatformSettings): SlotTemplat
 
 type SlotRow = typeof schema.interviewSlots.$inferSelect;
 
+function isDuplicateSlotStart(err: unknown): boolean {
+  const text = err instanceof Error ? `${err.message} ${String((err as { cause?: unknown }).cause ?? '')}` : String(err);
+  return /UNIQUE constraint failed: interview_slots\.date_ist, interview_slots\.start_utc|idx_slots_one_live_interview_per_start/.test(text);
+}
+
 function toSlotDTO(s: SlotRow) {
   const cap = Number(s.capacity ?? 0);
   const booked = Number(s.bookedCount ?? 0);
@@ -145,13 +150,19 @@ export function slotsRoutes() {
       throw new AppError('CONFLICT', 'Slots already exist for this Saturday. Choose replace to regenerate from template.');
     }
 
-    const bookingsWithSlots = await ddb.selectDistinct({ slotId: schema.bookings.slotId }).from(schema.bookings)
-      .where(inArray(
-        schema.bookings.slotId,
-        ddb.select({ id: schema.interviewSlots.id }).from(schema.interviewSlots).where(eq(schema.interviewSlots.dateIst, dateIst)),
-      ))
-      .all();
-    const referenced = new Set(bookingsWithSlots.map(r => r.slotId));
+    // Any slot another row points at (bookings, waitlist preferences, switch-request targets)
+    // must be cancelled rather than deleted, or the delete fails the foreign key.
+    const slotsOfDay = ddb.select({ id: schema.interviewSlots.id }).from(schema.interviewSlots)
+      .where(eq(schema.interviewSlots.dateIst, dateIst));
+    const [bookingRefs, waitlistRefs, switchRefs] = await Promise.all([
+      ddb.selectDistinct({ slotId: schema.bookings.slotId }).from(schema.bookings)
+        .where(inArray(schema.bookings.slotId, slotsOfDay)).all(),
+      ddb.selectDistinct({ slotId: schema.waitlists.preferredSlotId }).from(schema.waitlists)
+        .where(inArray(schema.waitlists.preferredSlotId, slotsOfDay)).all(),
+      ddb.selectDistinct({ slotId: schema.slotSwitchRequests.targetSlotId }).from(schema.slotSwitchRequests)
+        .where(inArray(schema.slotSwitchRequests.targetSlotId, slotsOfDay)).all(),
+    ]);
+    const referenced = new Set([...bookingRefs, ...waitlistRefs, ...switchRefs].map(r => r.slotId));
 
     // Deletes/cancels/inserts all go through one D1 batch (single implicit transaction).
     const stmts: BatchItem<'sqlite'>[] = [];
@@ -188,7 +199,15 @@ export function slotsRoutes() {
       }));
     }
 
-    if (stmts.length) await ddb.batch(stmts as [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]]);
+    try {
+      if (stmts.length) await ddb.batch(stmts as [BatchItem<'sqlite'>, ...BatchItem<'sqlite'>[]]);
+    } catch (err) {
+      // idx_slots_one_live_interview_per_start (migration 0004): a concurrent generate won.
+      if (isDuplicateSlotStart(err)) {
+        throw new AppError('CONFLICT', 'Slots for this Saturday were just changed by another request. Refresh and try again.');
+      }
+      throw err;
+    }
 
     await appendAudit(ddb, actor, 'slots.generateSaturday', 'interview_slots', dateIst, `Generated ${template.length} slots for ${dateIst}`);
 
@@ -230,10 +249,18 @@ export function slotsRoutes() {
 
     const now = new Date().toISOString();
     const label = body.label !== undefined ? sanitize(body.label, 100) : slot.label;
-    await ddb.update(schema.interviewSlots)
-      .set({ capacity, status: status as SlotRow['status'], label, updatedAt: now })
-      .where(eq(schema.interviewSlots.id, slotId))
-      .run();
+    try {
+      await ddb.update(schema.interviewSlots)
+        .set({ capacity, status: status as SlotRow['status'], label, updatedAt: now })
+        .where(eq(schema.interviewSlots.id, slotId))
+        .run();
+    } catch (err) {
+      // Re-opening a cancelled slot whose start time has since been regenerated.
+      if (isDuplicateSlotStart(err)) {
+        throw new AppError('CONFLICT', 'Another live slot already starts at this time on this Saturday.');
+      }
+      throw err;
+    }
 
     await appendAudit(ddb, actor, 'slots.update', 'interview_slots', slotId, `Updated ${label} (${status})`);
 

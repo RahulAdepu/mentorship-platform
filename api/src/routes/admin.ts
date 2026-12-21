@@ -12,7 +12,6 @@ import { loadSettings } from '../services/settings';
 import { enqueueNotifications, notificationsForBooking } from '../services/notifications';
 import { getDb, type DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
-import { incrementSlotStmt, decrementSlotStmt } from '../db/slotCounters';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
 
@@ -106,16 +105,14 @@ export function adminRoutes() {
     const bookingId = generateId('bkg');
     const idemKey = generateId('manual');
 
-    // Slot counter update and booking insert run in one D1 batch (atomic).
-    await ddb.batch([
-      incrementSlotStmt(ddb, slot.id, now),
-      ddb.insert(schema.bookings).values({
-        id: bookingId, slotId: slot.id, candidateId: candidate.id,
-        status: 'CONFIRMED', attendance: 'PENDING',
-        topicNote: sanitize(body.topicNote, 300), cancelReason: '', calendarSyncStatus: 'PENDING',
-        idempotencyKey: idemKey, createdAt: now, updatedAt: now,
-      }),
-    ]);
+    // booked_count / FULL status follow from the insert via triggers (migration 0004); an
+    // over-capacity insert aborts with SLOT_FULL.
+    await ddb.insert(schema.bookings).values({
+      id: bookingId, slotId: slot.id, candidateId: candidate.id,
+      status: 'CONFIRMED', attendance: 'PENDING',
+      topicNote: sanitize(body.topicNote, 300), cancelReason: '', calendarSyncStatus: 'PENDING',
+      idempotencyKey: idemKey, createdAt: now, updatedAt: now,
+    }).run();
 
     await enqueueNotifications(ddb, notificationsForBooking(candidate.email, bookingId, 'booking.confirmed', 'CONFIRMED'));
     await appendAudit(ddb, actor, 'bookings.manualCreate', 'bookings', bookingId, `Booked ${candidate.email} into ${slot.dateIst} ${slot.label}`);
@@ -343,22 +340,30 @@ export function adminRoutes() {
       const newBookingId = generateId('bkg');
       const idemKey = `switch_${reqId}`;
 
-      // Request approval, old-booking close, both slot counters and the new booking: one atomic D1 batch.
-      await ddb.batch([
-        reviewRequest,
-        ddb.update(schema.bookings)
-          .set({ status: 'RESCHEDULED', cancelReason: 'Slot switch approved', updatedAt: now })
-          .where(eq(schema.bookings.id, booking.id)),
-        decrementSlotStmt(ddb, oldSlot.id, now),
-        incrementSlotStmt(ddb, newSlot.id, now),
-        ddb.insert(schema.bookings).values({
-          id: newBookingId, slotId: newSlot.id, candidateId: booking.candidateId,
-          status: 'CONFIRMED', attendance: 'PENDING',
-          topicNote: booking.topicNote ?? '', cancelReason: '', calendarSyncStatus: 'PENDING',
-          rescheduledFromId: booking.id, idempotencyKey: idemKey,
-          createdAt: now, updatedAt: now,
-        }),
-      ]);
+      // Request approval, old-booking close and the new booking: one atomic D1 batch. Slot
+      // counters follow via triggers (migration 0004). If the booking was closed concurrently
+      // (cancel, reschedule, a second approval), the close aborts the batch: BOOKING_NOT_CONFIRMED.
+      try {
+        await ddb.batch([
+          reviewRequest,
+          ddb.update(schema.bookings)
+            .set({ status: 'RESCHEDULED', cancelReason: 'Slot switch approved', updatedAt: now })
+            .where(eq(schema.bookings.id, booking.id)),
+          ddb.insert(schema.bookings).values({
+            id: newBookingId, slotId: newSlot.id, candidateId: booking.candidateId,
+            status: 'CONFIRMED', attendance: 'PENDING',
+            topicNote: booking.topicNote ?? '', cancelReason: '', calendarSyncStatus: 'PENDING',
+            rescheduledFromId: booking.id, idempotencyKey: idemKey,
+            createdAt: now, updatedAt: now,
+          }),
+        ]);
+      } catch (err) {
+        const text = err instanceof Error ? `${err.message} ${String((err as { cause?: unknown }).cause ?? '')}` : String(err);
+        if (/BOOKING_NOT_CONFIRMED|UNIQUE constraint failed: bookings\.idempotency_key/.test(text)) {
+          throw new AppError('CONFLICT', 'The original booking is no longer confirmed, or this request was already reviewed.');
+        }
+        throw err;
+      }
 
       const candidateEmail = await getUserEmail(ddb, booking.candidateId);
       if (candidateEmail) {

@@ -13,7 +13,6 @@ import { loadSettings } from '../services/settings';
 import { enqueueNotifications, notificationsForBooking } from '../services/notifications';
 import { getDb, type DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
-import { incrementSlotStmt, decrementSlotStmt } from '../db/slotCounters';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
 
@@ -98,6 +97,49 @@ async function getBooking(db: DrizzleDb, bookingId: string) {
   return db.select().from(schema.bookings).where(eq(schema.bookings.id, bookingId)).get();
 }
 
+/** Text of a D1/Drizzle error, including the wrapped driver error. */
+function dbErrorText(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  return `${err.message} ${String((err as { cause?: unknown }).cause ?? '')}`;
+}
+
+/**
+ * Run a batch that closes a booking. If another request closed it first, the
+ * trg_bookings_close_requires_confirmed trigger (migration 0004) aborts the whole batch.
+ */
+async function runClosingBatch(db: DrizzleDb, stmts: BatchStmts, message: string) {
+  try {
+    await db.batch(stmts);
+  } catch (err) {
+    if (/BOOKING_NOT_CONFIRMED/.test(dbErrorText(err))) throw new AppError('CONFLICT', message);
+    throw err;
+  }
+}
+
+function isIdempotencyViolation(err: unknown): boolean {
+  return /UNIQUE constraint failed: bookings\.idempotency_key|idx_bookings_idempotency/.test(dbErrorText(err));
+}
+
+/** The unique index on idempotency_key is mapped to 409 here (not in the global handler). */
+function idempotencyConflictOr(err: unknown): unknown {
+  return isIdempotencyViolation(err)
+    ? new AppError('CONFLICT', 'This request key was already used. Refresh and try again.')
+    : err;
+}
+
+/**
+ * Look up an earlier booking made with this idempotency key. Keys are only honoured for the
+ * candidate who created them; anyone else reusing a key gets 409 instead of that booking.
+ */
+async function findReplay(db: DrizzleDb, idemKey: string, candidateId: string) {
+  const existing = await db.select().from(schema.bookings).where(eq(schema.bookings.idempotencyKey, idemKey)).get();
+  if (!existing) return null;
+  if (existing.candidateId !== candidateId) {
+    throw new AppError('CONFLICT', 'This request key was already used. Refresh and try again.');
+  }
+  return toBookingDTO(existing, await getSlot(db, existing.slotId), false);
+}
+
 /** Statements that confirm a new booking; must be executed inside a single batch. */
 function confirmBookingStatements(
   db: DrizzleDb, candidateId: string, slot: SlotRow,
@@ -106,8 +148,8 @@ function confirmBookingStatements(
   const bookingId = generateId('bkg');
   const now = new Date().toISOString();
 
+  // booked_count / FULL status are maintained by triggers on bookings (migration 0004).
   const stmts: BatchStmts = [
-    incrementSlotStmt(db, slot.id, now),
     db.insert(schema.bookings).values({
       id: bookingId, slotId: slot.id, candidateId,
       status: 'CONFIRMED', attendance: 'PENDING',
@@ -129,15 +171,16 @@ function confirmBookingStatements(
 
 /** Statements that close an existing booking; must be executed inside a single batch. */
 function closeBookingStatements(
-  db: DrizzleDb, booking: BookingRow, slot: SlotRow, status: 'CANCELLED' | 'RESCHEDULED', reason: string,
+  db: DrizzleDb, booking: BookingRow, status: 'CANCELLED' | 'RESCHEDULED', reason: string,
 ): BatchStmts {
   const now = new Date().toISOString();
 
+  // Releasing the seat is done by a trigger on the status change (migration 0004); closing a
+  // booking that is no longer CONFIRMED aborts the batch with BOOKING_NOT_CONFIRMED.
   return [
     db.update(schema.bookings)
       .set({ status, cancelReason: reason, updatedAt: now })
       .where(eq(schema.bookings.id, booking.id)),
-    decrementSlotStmt(db, slot.id, now),
     db.update(schema.slotSwitchRequests)
       .set({ status: 'CANCELLED', updatedAt: now })
       .where(and(
@@ -375,11 +418,8 @@ export function bookingsRoutes() {
       throw new AppError('FORBIDDEN', 'Bookings are currently closed by administrators.');
     }
 
-    const duplicate = await ddb.select().from(schema.bookings).where(eq(schema.bookings.idempotencyKey, idemKey)).get();
-    if (duplicate) {
-      const slot = await getSlot(ddb, duplicate.slotId);
-      return ok(c, toBookingDTO(duplicate, slot, false));
-    }
+    const replayed = await findReplay(ddb, idemKey, actor.id);
+    if (replayed) return ok(c, replayed);
 
     if (await activeBookingCount(ddb, actor.id) >= settings.maxActiveBookingsPerCandidate) {
       throw new AppError('DUPLICATE_BOOKING', 'You already have an active booking. Cancel or reschedule it first.');
@@ -393,7 +433,14 @@ export function bookingsRoutes() {
     const result = confirmBookingStatements(ddb, actor.id, slot, {
       topicNote: sanitize(body.topicNote, 300), idempotencyKey: idemKey,
     });
-    await ddb.batch(result.stmts);
+    try {
+      await ddb.batch(result.stmts);
+    } catch (err) {
+      // A concurrent request with the same key won the race: replay its booking (409 if not ours).
+      const replay = await findReplay(ddb, idemKey, actor.id);
+      if (replay) return ok(c, replay);
+      throw idempotencyConflictOr(err);
+    }
 
     const email = await getCandidateEmail(ddb, actor.id);
     await enqueueNotifications(ddb, notificationsForBooking(email, result.bookingId, 'booking.confirmed', 'CONFIRMED'));
@@ -426,7 +473,7 @@ export function bookingsRoutes() {
       if (Date.now() > cutoffMs) throw new AppError('CUTOFF_PASSED', 'Cancellation cutoff has passed. Contact an administrator.');
     }
 
-    await ddb.batch(closeBookingStatements(ddb, booking, slot, 'CANCELLED', reason));
+    await runClosingBatch(ddb, closeBookingStatements(ddb, booking, 'CANCELLED', reason), 'This booking was already cancelled or changed.');
 
     const email = await getCandidateEmail(ddb, booking.candidateId);
     await enqueueNotifications(ddb, notificationsForBooking(email, bookingId, 'booking.cancelled', 'CANCELLED'));
@@ -453,13 +500,16 @@ export function bookingsRoutes() {
     const admin = isAdmin(actor.role);
     if (!admin && booking.candidateId !== actor.id) throw new AppError('FORBIDDEN', 'You can only reschedule your own booking.');
 
-    const existingReschedule = await ddb.select().from(schema.bookings)
-      .where(and(eq(schema.bookings.rescheduledFromId, bookingId), eq(schema.bookings.idempotencyKey, idemKey)))
-      .get();
-    if (existingReschedule) {
-      const newSlot = await getSlot(ddb, existingReschedule.slotId);
-      return ok(c, toBookingDTO(existingReschedule, newSlot, admin));
-    }
+    const findRescheduleReplay = async () => {
+      const existing = await ddb.select().from(schema.bookings).where(eq(schema.bookings.idempotencyKey, idemKey)).get();
+      if (!existing) return null;
+      if (existing.rescheduledFromId !== bookingId || existing.candidateId !== booking.candidateId) {
+        throw new AppError('CONFLICT', 'This request key was already used for a different booking. Refresh and try again.');
+      }
+      return toBookingDTO(existing, await getSlot(ddb, existing.slotId), admin);
+    };
+    const replayed = await findRescheduleReplay();
+    if (replayed) return ok(c, replayed);
 
     if (booking.status !== 'CONFIRMED') throw new AppError('CONFLICT', 'Only confirmed bookings can be rescheduled.');
 
@@ -480,7 +530,17 @@ export function bookingsRoutes() {
     const result = confirmBookingStatements(ddb, booking.candidateId, newSlot, {
       topicNote: booking.topicNote || '', idempotencyKey: idemKey, rescheduledFromId: bookingId,
     });
-    await ddb.batch([...closeBookingStatements(ddb, booking, slot, 'RESCHEDULED', reason), ...result.stmts]);
+    try {
+      await ddb.batch([...closeBookingStatements(ddb, booking, 'RESCHEDULED', reason), ...result.stmts]);
+    } catch (err) {
+      // Lost a race: a retry with the same key already rescheduled it, or the booking was closed.
+      const replay = await findRescheduleReplay();
+      if (replay) return ok(c, replay);
+      if (/BOOKING_NOT_CONFIRMED/.test(dbErrorText(err))) {
+        throw new AppError('CONFLICT', 'This booking was already cancelled or changed.');
+      }
+      throw idempotencyConflictOr(err);
+    }
 
     const email = await getCandidateEmail(ddb, booking.candidateId);
     await enqueueNotifications(ddb, notificationsForBooking(email, result.bookingId, 'booking.rescheduled', 'CONFIRMED'));
