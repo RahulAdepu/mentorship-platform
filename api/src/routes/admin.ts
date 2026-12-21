@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, gt, lt, ne, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { Env, ActorInfo } from '../env';
 import { AppError } from '../lib/errors';
+import { readJsonObject } from '../lib/body';
 import { generateId } from '../lib/crypto';
 import { sanitize } from '../lib/validate';
 import { ok } from '../lib/response';
@@ -80,7 +81,7 @@ export function adminRoutes() {
     const actor = c.get('actor');
     authorize(actor.role, 'bookings.manage_all');
     const ddb = getDb(c.env.DB);
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
 
     const candidate = await ddb
       .select()
@@ -209,7 +210,7 @@ export function adminRoutes() {
     authorize(actor.role, 'bookings.manage_all');
     const ddb = getDb(c.env.DB);
     const bookingId = c.req.param('id');
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
 
     const booking = await ddb.select().from(schema.bookings).where(eq(schema.bookings.id, bookingId)).get();
     if (!booking) throw new AppError('NOT_FOUND', 'Booking not found.');
@@ -301,7 +302,7 @@ export function adminRoutes() {
     authorize(actor.role, 'waitlist.manage_all');
     const ddb = getDb(c.env.DB);
     const waitlistId = c.req.param('id');
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
 
     const entry = await ddb.select().from(schema.waitlists).where(eq(schema.waitlists.id, waitlistId)).get();
     if (!entry) throw new AppError('NOT_FOUND', 'Waitlist entry not found.');
@@ -406,7 +407,7 @@ export function adminRoutes() {
     authorize(actor.role, 'switch_requests.approve');
     const ddb = getDb(c.env.DB);
     const reqId = c.req.param('id');
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
 
     const approve = body.decision === 'APPROVE';
     if (!approve && body.decision !== 'REJECT') throw new AppError('VALIDATION_ERROR', 'Choose approve or reject.');

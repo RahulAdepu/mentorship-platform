@@ -4,6 +4,7 @@ import { alias } from 'drizzle-orm/sqlite-core';
 import type { BatchItem } from 'drizzle-orm/batch';
 import type { Env, ActorInfo } from '../env';
 import { AppError } from '../lib/errors';
+import { readJsonObject } from '../lib/body';
 import { generateId } from '../lib/crypto';
 import { sanitize } from '../lib/validate';
 import { ok } from '../lib/response';
@@ -317,7 +318,7 @@ export function bookingsRoutes() {
     const actor = c.get('actor');
     authorize(actor.role, 'waitlist.join_self');
     const ddb = getDb(c.env.DB);
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
     const date = String(body.targetDateIst ?? '');
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || new Date(date + 'T00:00:00Z').getUTCDay() !== 6) {
@@ -331,6 +332,19 @@ export function bookingsRoutes() {
       .where(and(eq(schema.waitlists.candidateId, actor.id), eq(schema.waitlists.targetDateIst, date), activeStatuses))
       .get();
     if (existing) throw new AppError('CONFLICT', 'You are already on the waiting list for this Saturday.');
+
+    // An unknown id used to hit the foreign key on insert and come back as a 500.
+    const preferredSlotId = sanitize(body.preferredSlotId, 40) || null;
+    if (preferredSlotId) {
+      const preferred = await ddb
+        .select({ dateIst: slots.dateIst, slotType: slots.slotType })
+        .from(slots)
+        .where(eq(slots.id, preferredSlotId))
+        .get();
+      if (!preferred || preferred.slotType !== 'INTERVIEW' || preferred.dateIst !== date) {
+        throw new AppError('VALIDATION_ERROR', 'The preferred slot must be an interview slot on that Saturday.');
+      }
+    }
 
     const maxPos = await ddb
       .select({ maxPos: max(schema.waitlists.position) })
@@ -346,7 +360,7 @@ export function bookingsRoutes() {
         id,
         candidateId: actor.id,
         targetDateIst: date,
-        preferredSlotId: sanitize(body.preferredSlotId, 40) || null,
+        preferredSlotId,
         status: 'WAITING',
         position: (maxPos?.maxPos ?? 0) + 1,
         createdAt: now,
@@ -406,7 +420,7 @@ export function bookingsRoutes() {
     const actor = c.get('actor');
     authorize(actor.role, 'switch_requests.create');
     const ddb = getDb(c.env.DB);
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
     const reason = sanitize(body.reason, 300);
     if (reason.length < 3) throw new AppError('VALIDATION_ERROR', 'Provide a brief reason for the switch request.');
 
@@ -531,7 +545,7 @@ export function bookingsRoutes() {
     const actor = c.get('actor');
     authorize(actor.role, 'bookings.book_self');
     const ddb = getDb(c.env.DB);
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
     const idemKey = sanitize(body.idempotencyKey, 80);
     if (!idemKey) throw new AppError('VALIDATION_ERROR', 'Missing idempotency key.');
 
@@ -586,7 +600,7 @@ export function bookingsRoutes() {
     const actor = c.get('actor');
     const ddb = getDb(c.env.DB);
     const bookingId = c.req.param('id');
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
     const reason = sanitize(body.reason, 300);
     if (reason.length < 3)
       throw new AppError('VALIDATION_ERROR', 'Please provide a cancellation reason (at least 3 characters).');
@@ -625,7 +639,7 @@ export function bookingsRoutes() {
     const actor = c.get('actor');
     const ddb = getDb(c.env.DB);
     const bookingId = c.req.param('id');
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
     const reason = sanitize(body.reason, 300);
     if (reason.length < 3) throw new AppError('VALIDATION_ERROR', 'Please provide a reschedule reason.');
     const idemKey = sanitize(body.idempotencyKey, 80);

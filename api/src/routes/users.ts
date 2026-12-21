@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { eq, and, like, or, desc, sql } from 'drizzle-orm';
 import type { Env, ActorInfo } from '../env';
 import { AppError } from '../lib/errors';
+import { readJsonObject } from '../lib/body';
 import { generateId } from '../lib/crypto';
 import { normalizeEmail, isValidEmail, sanitize } from '../lib/validate';
 import { ok } from '../lib/response';
@@ -80,7 +81,7 @@ export function usersRoutes() {
     const actor = c.get('actor');
     authorize(actor.role, 'users.manage');
     const db = getDb(c.env.DB);
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
 
     const email = normalizeEmail(body.email ?? '');
     const fullName = sanitize(body.fullName, 100);
@@ -133,7 +134,7 @@ export function usersRoutes() {
     authorize(actor.role, 'users.manage');
     const db = getDb(c.env.DB);
     const targetId = c.req.param('id');
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
     const nextRole = sanitize(body.role, 20) as Role;
 
     if (!VALID_ROLES.includes(nextRole)) throw new AppError('VALIDATION_ERROR', 'Invalid role.');
@@ -171,7 +172,7 @@ export function usersRoutes() {
     authorize(actor.role, 'users.manage');
     const db = getDb(c.env.DB);
     const targetId = c.req.param('id');
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
     const nextStatus = sanitize(body.status, 20);
 
     if (nextStatus !== 'ACTIVE' && nextStatus !== 'SUSPENDED') {
@@ -225,9 +226,11 @@ export function usersRoutes() {
     const actor = c.get('actor');
     authorize(actor.role, 'ownership.manage');
     const db = getDb(c.env.DB);
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
 
-    const target = await db.select().from(schema.users).where(eq(schema.users.id, body.targetUserId)).get();
+    const targetUserId = typeof body.targetUserId === 'string' ? body.targetUserId : '';
+    if (!targetUserId) throw new AppError('VALIDATION_ERROR', 'Choose the user to transfer ownership to.');
+    const target = await db.select().from(schema.users).where(eq(schema.users.id, targetUserId)).get();
     if (!target) throw new AppError('NOT_FOUND', 'Target user not found.');
     if (target.status !== 'ACTIVE') throw new AppError('VALIDATION_ERROR', 'Target user must be active.');
     if (target.role === 'CANDIDATE')
@@ -256,7 +259,7 @@ export function usersRoutes() {
   app.patch('/profile', async (c) => {
     const actor = c.get('actor');
     const db = getDb(c.env.DB);
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
 
     const fullName = sanitize(body.fullName, 100);
     if (fullName.length < 2) throw new AppError('VALIDATION_ERROR', 'Full name must be at least 2 characters.');

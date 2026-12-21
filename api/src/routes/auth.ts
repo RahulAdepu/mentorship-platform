@@ -3,6 +3,7 @@ import { getCookie } from 'hono/cookie';
 import { eq, and, isNull, gt, sql, desc } from 'drizzle-orm';
 import type { Env, ActorInfo } from '../env';
 import { AppError } from '../lib/errors';
+import { readJsonObject } from '../lib/body';
 import { hashToken, hashWithPepper, generateId, generateOtp, timingSafeEqual } from '../lib/crypto';
 import { normalizeEmail, isValidEmail } from '../lib/validate';
 import { ok } from '../lib/response';
@@ -135,7 +136,7 @@ export function authRoutes() {
   const app = new Hono<HonoEnv>();
 
   app.post('/request-otp', async (c) => {
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
     const email = normalizeEmail(body.email ?? '');
     if (!isValidEmail(email)) throw new AppError('VALIDATION_ERROR', 'Please enter a valid email address.');
 
@@ -196,7 +197,7 @@ export function authRoutes() {
   });
 
   app.post('/verify-otp', async (c) => {
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
     const email = normalizeEmail(body.email ?? '');
     const code = String(body.code ?? '').trim();
     if (!isValidEmail(email) || !/^\d{6}$/.test(code)) {

@@ -1,10 +1,11 @@
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-export function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
+/** Anything that is not a string (a number or object from a JSON body) normalizes to ''. */
+export function normalizeEmail(email: unknown): string {
+  return typeof email === 'string' ? email.trim().toLowerCase() : '';
 }
 
-export function isValidEmail(email: string): boolean {
+export function isValidEmail(email: unknown): boolean {
   const norm = normalizeEmail(email);
   return norm.length >= 5 && norm.length <= 254 && EMAIL_RE.test(norm);
 }

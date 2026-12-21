@@ -3,6 +3,7 @@ import { and, asc, eq, ne, inArray } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import type { Env, ActorInfo } from '../env';
 import { AppError } from '../lib/errors';
+import { readJsonObject } from '../lib/body';
 import { generateId } from '../lib/crypto';
 import { sanitize } from '../lib/validate';
 import { ok } from '../lib/response';
@@ -163,7 +164,7 @@ export function slotsRoutes() {
     const actor = c.get('actor');
     authorize(actor.role, 'slots.manage');
     const ddb = getDb(c.env.DB);
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
     const dateIst = String(body.dateIst ?? '');
 
     if (!isSaturdayIst(dateIst))
@@ -289,7 +290,7 @@ export function slotsRoutes() {
     authorize(actor.role, 'slots.manage');
     const ddb = getDb(c.env.DB);
     const slotId = c.req.param('id');
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
 
     const slot = await ddb.select().from(schema.interviewSlots).where(eq(schema.interviewSlots.id, slotId)).get();
     if (!slot) throw new AppError('NOT_FOUND', 'Slot not found.');
@@ -308,7 +309,8 @@ export function slotsRoutes() {
 
     if (body.capacity !== undefined && !isBreak) {
       capacity = Math.round(Number(body.capacity));
-      if (capacity < 1 || capacity > 100)
+      // NaN (e.g. "lots" or {}) slipped past the range check and failed the NOT NULL write as a 500.
+      if (!Number.isFinite(capacity) || capacity < 1 || capacity > 100)
         throw new AppError('VALIDATION_ERROR', 'Capacity per slot must be at least 1.');
       if (capacity < booked) throw new AppError('CONFLICT', 'Capacity cannot be lower than current booked count.');
     }

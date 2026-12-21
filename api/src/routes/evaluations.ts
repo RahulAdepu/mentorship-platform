@@ -3,6 +3,7 @@ import { and, asc, desc, eq, notInArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { Env, ActorInfo } from '../env';
 import { AppError } from '../lib/errors';
+import { readJsonObject } from '../lib/body';
 import { generateId } from '../lib/crypto';
 import { sanitize } from '../lib/validate';
 import { ok } from '../lib/response';
@@ -177,7 +178,7 @@ export function evaluationsRoutes() {
     const actor = c.get('actor');
     authorize(actor.role, 'evaluations.submit');
     const ddb = getDb(c.env.DB);
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
 
     if (!ATTENDANCE_VALUES.includes(body.attendance))
       throw new AppError('VALIDATION_ERROR', 'Choose an attendance value.');
@@ -226,7 +227,7 @@ export function evaluationsRoutes() {
     const actor = c.get('actor');
     authorize(actor.role, 'evaluations.submit');
     const ddb = getDb(c.env.DB);
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
 
     if (!OUTCOMES.includes(body.outcome)) throw new AppError('VALIDATION_ERROR', 'Choose an outcome.');
 
@@ -323,7 +324,7 @@ export function evaluationsRoutes() {
     authorize(actor.role, 'evaluations.publish');
     const ddb = getDb(c.env.DB);
     const evalId = c.req.param('id');
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
     const publish = body.publish === true;
 
     const evaluation = await ddb.select().from(schema.evaluations).where(eq(schema.evaluations.id, evalId)).get();

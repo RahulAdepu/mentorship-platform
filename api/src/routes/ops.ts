@@ -3,6 +3,7 @@ import { and, desc, eq, ne } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { Env, ActorInfo } from '../env';
 import { AppError } from '../lib/errors';
+import { readJsonObject } from '../lib/body';
 import { generateId } from '../lib/crypto';
 import { sanitize, isSafeUrl } from '../lib/validate';
 import { ok } from '../lib/response';
@@ -126,7 +127,7 @@ export function opsRoutes() {
     const actor = c.get('actor');
     authorize(actor.role, 'ops.cr_manage');
     const ddb = getDb(c.env.DB);
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
 
     const title = sanitize(body.title, 100);
     const description = sanitize(body.description, 4000);
@@ -162,7 +163,7 @@ export function opsRoutes() {
     authorize(actor.role, 'ops.cr_manage');
     const ddb = getDb(c.env.DB);
     const crId = c.req.param('id');
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
 
     const cr = await ddb.select().from(schema.changeRequests).where(eq(schema.changeRequests.id, crId)).get();
     if (!cr) throw new AppError('NOT_FOUND', 'Change request not found.');
@@ -225,7 +226,7 @@ export function opsRoutes() {
     const actor = c.get('actor');
     authorize(actor.role, 'ops.cr_manage');
     const ddb = getDb(c.env.DB);
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
 
     const title = sanitize(body.title, 100);
     if (title.length < 3) throw new AppError('VALIDATION_ERROR', 'Add a title for the demo.');
@@ -284,7 +285,7 @@ export function opsRoutes() {
     authorize(actor.role, 'ops.cr_manage');
     const ddb = getDb(c.env.DB);
     const demoId = c.req.param('id');
-    const body = await c.req.json();
+    const body = await readJsonObject(c);
 
     const demo = await ddb.select().from(schema.technicalDemos).where(eq(schema.technicalDemos.id, demoId)).get();
     if (!demo) throw new AppError('NOT_FOUND', 'Demo not found.');
