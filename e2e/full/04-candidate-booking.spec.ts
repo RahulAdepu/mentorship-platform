@@ -155,6 +155,9 @@ test.describe('Candidate booking', () => {
     await expect(page.getByText('PENDING', { exact: true })).toBeVisible();
 
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    const withdraw = page.getByRole('dialog', { name: 'Withdraw this switch request?' });
+    await expect(withdraw).toContainText('Your current booking stays as it is.');
+    await withdraw.getByRole('button', { name: 'Withdraw request' }).click();
     await expect(page.getByText('Slot-switch request cancelled.')).toBeVisible();
     await expect(page.getByText('CANCELLED', { exact: true })).toBeVisible();
 

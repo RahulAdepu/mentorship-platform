@@ -46,7 +46,8 @@ test.describe('Users & RBAC', () => {
     await expect(page.getByText('Updated dora@e2e.test to Candidate.')).toBeVisible();
 
     // Nobody can suspend themselves.
-    const selfRow = page.getByRole('row').filter({ hasText: USERS.founder.email });
+    // (exact match: cofounder@e2e.test also contains founder@e2e.test)
+    const selfRow = page.getByRole('row').filter({ has: page.getByText(USERS.founder.email, { exact: true }) });
     await expect(selfRow.getByRole('button', { name: 'Suspend' })).toBeDisabled();
 
     // Suspending asks first; going back changes nothing.
