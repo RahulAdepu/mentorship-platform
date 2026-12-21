@@ -1,13 +1,16 @@
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+import { canonicalEmail, validateEmailAddress } from '../../../shared/identity';
 
-/** Anything that is not a string (a number or object from a JSON body) normalizes to ''. */
+/**
+ * The storage/comparison form of an email: trimmed, NFC, lower-cased, Unicode domain as punycode
+ * (shared/identity.ts). Anything that is not a string (a number or object from a JSON body) is ''.
+ */
 export function normalizeEmail(email: unknown): string {
-  return typeof email === 'string' ? email.trim().toLowerCase() : '';
+  return canonicalEmail(email);
 }
 
+/** Same rules as the web app (shared/identity.ts validateEmailAddress); see docs/USER_VALIDATION.md. */
 export function isValidEmail(email: unknown): boolean {
-  const norm = normalizeEmail(email);
-  return norm.length >= 5 && norm.length <= 254 && EMAIL_RE.test(norm);
+  return validateEmailAddress(email).ok;
 }
 
 export function sanitize(value: string | undefined | null, maxLen = 500): string {

@@ -1,13 +1,15 @@
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+import { canonicalEmail, validateEmailAddress } from '../../shared/identity';
+
 const OTP_PATTERN = /^\d{6}$/;
 
+/** Same canonical form as the API: trimmed, NFC, lower-cased, Unicode domain as punycode. */
 export function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
+  return canonicalEmail(email);
 }
 
+/** Same rules as the API (shared/identity.ts); see docs/USER_VALIDATION.md. */
 export function isValidEmail(email: string): boolean {
-  const normalized = normalizeEmail(email);
-  return normalized.length >= 5 && normalized.length <= 254 && EMAIL_PATTERN.test(normalized);
+  return validateEmailAddress(email).ok;
 }
 
 export function isValidOtp(code: string): boolean {

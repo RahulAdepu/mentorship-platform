@@ -2,17 +2,17 @@
 // Worker API (authoritative) and the web form (same rules, for instant feedback).
 import { z } from 'zod';
 import type { Role } from './types';
+import { NAME_MAX, PHONE_INPUT_MAX, personNameSchema, phoneSchema } from './identity';
 
 export const SKILL_LEVELS = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED', 'EXPERT'] as const;
 export type SkillLevel = (typeof SKILL_LEVELS)[number];
 
 export const PROFILE_LIMITS = {
-  fullNameMin: 2,
-  fullName: 100,
+  fullName: NAME_MAX,
   headline: 120,
   bio: 2000,
   location: 100,
-  phone: 30,
+  phone: PHONE_INPUT_MAX,
   url: 300,
   skillName: 50,
   skills: 50,
@@ -106,7 +106,6 @@ export function isValidTimeZone(tz: string): boolean {
 // eslint-disable-next-line no-control-regex -- stripping ASCII control characters is the point
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 const YEAR_MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
-const PHONE = /^\+?[0-9 ().-]{6,30}$/;
 
 const L = PROFILE_LIMITS;
 
@@ -198,9 +197,8 @@ const educationSchema = z
   });
 
 export const updateMyProfileSchema = z.object({
-  fullName: text('Full name', L.fullName)
-    .pipe(z.string().min(L.fullNameMin, { error: `Full name must be at least ${L.fullNameMin} characters.` }))
-    .optional(),
+  /** Names: any script, NFC, whitespace collapsed; see shared/identity.ts. */
+  fullName: personNameSchema.optional(),
   timezone: z
     .string({ error: 'Timezone must be text.' })
     .trim()
@@ -209,12 +207,8 @@ export const updateMyProfileSchema = z.object({
   headline: text('Headline', L.headline).default(''),
   bio: text('About', L.bio).default(''),
   location: text('Location', L.location).default(''),
-  phone: z
-    .union([z.string({ error: 'Phone must be text.' }), z.null()])
-    .optional()
-    .transform((v) => (v ?? '').trim())
-    .refine((v) => !v || PHONE.test(v), { error: 'Phone may only contain digits, spaces, +, -, ( and ).' })
-    .transform((v) => v || null),
+  /** Stored as E.164 "+digits"; formatting characters are accepted and dropped. */
+  phone: phoneSchema.optional().transform((v) => v ?? null),
   linkedinUrl: httpsUrl('LinkedIn link'),
   githubUrl: httpsUrl('GitHub link'),
   portfolioUrl: httpsUrl('Portfolio link'),

@@ -292,7 +292,7 @@ describe('My Profile — local adapter mirrors the Worker rules', () => {
     }
 
     const asFounder = await adapter.getUserProfile(founder.token, candidate.user.id);
-    expect(asFounder.ok && asFounder.data.phone).toBe('+91 90000 00000');
+    expect(asFounder.ok && asFounder.data.phone).toBe('+919000000000');
 
     const peek = await adapter.getUserProfile(candidate.token, 'usr_candidate_02');
     expect(!peek.ok && peek.error.code).toBe('FORBIDDEN');

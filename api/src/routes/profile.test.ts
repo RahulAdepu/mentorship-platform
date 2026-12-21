@@ -121,7 +121,7 @@ describe('Profile routes', () => {
       expect(p.portfolioUrl).toBeNull();
       expect(p.skills).toHaveLength(2);
       expect(p.experience[0]!.endDate).toBeNull();
-      expect(p.phone).toBe('+91 98765 43210');
+      expect(p.phone).toBe('+919876543210'); // stored as E.164
       expect(p.updatedAt).toBeTruthy();
 
       const again = await data(await call('/api/me/profile', candidateToken));
@@ -246,7 +246,10 @@ describe('Profile routes', () => {
         /before the start/i,
       ],
       ['an unknown timezone', { timezone: 'Not/AZone' }, /timezone/i],
-      ['a one-letter name', { fullName: 'A' }, /at least 2/i],
+      ['markup in the name', { fullName: '<b>Bob</b>' }, /"<"/],
+      ['a name without letters', { fullName: '12' }, /letters/i],
+      ['a zero-width character in the name', { fullName: 'Ad\u200Bmin' }, /invisible/i],
+      ['a phone number without a country code', { phone: '98765 43210' }, /country code/i],
       ['letters in the phone number', { phone: 'call me' }, /phone/i],
     ];
 
@@ -276,7 +279,7 @@ describe('Profile routes', () => {
     it('lets a founder read any profile, phone included', async () => {
       const res = await call(`/api/users/${TEST_IDS.CANDIDATE_ID}/profile`, founderToken);
       expect(res.status).toBe(200);
-      expect((await data(res)).phone).toBe('+91 98765 43210');
+      expect((await data(res)).phone).toBe('+919876543210');
       expect((await call(`/api/users/${TEST_IDS.INTERVIEWER_ID}/profile`, founderToken)).status).toBe(200);
     });
 
@@ -317,7 +320,7 @@ describe('Profile routes', () => {
     it('lets anyone read their own profile here too', async () => {
       const res = await call(`/api/users/${TEST_IDS.CANDIDATE_ID}/profile`, candidateToken);
       expect(res.status).toBe(200);
-      expect((await data(res)).phone).toBe('+91 98765 43210');
+      expect((await data(res)).phone).toBe('+919876543210');
     });
   });
 

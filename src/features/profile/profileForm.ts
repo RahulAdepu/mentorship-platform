@@ -1,4 +1,5 @@
 import type { ProfileSkill, SkillLevel, UpdateMyProfilePayload, UserProfileDTO } from '@/services/contract';
+import { formatPhone } from '../../../shared/identity';
 
 export const SKILL_LEVEL_LABELS: Record<SkillLevel, string> = {
   BEGINNER: 'Beginner',
@@ -54,7 +55,7 @@ export function toFormState(p: UserProfileDTO): ProfileFormState {
     headline: p.headline,
     bio: p.bio,
     location: p.location,
-    phone: p.phone ?? '',
+    phone: formatPhone(p.phone),
     linkedinUrl: p.linkedinUrl ?? '',
     githubUrl: p.githubUrl ?? '',
     portfolioUrl: p.portfolioUrl ?? '',

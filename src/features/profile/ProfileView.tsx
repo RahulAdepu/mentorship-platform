@@ -3,6 +3,7 @@ import { Briefcase, ExternalLink, GraduationCap, Github, Globe, Linkedin, MapPin
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { ROLE_LABELS } from '@/lib/rbac';
+import { formatPhone } from '../../../shared/identity';
 import type { SkillLevel, UserProfileDTO } from '@/services/contract';
 import { SKILL_LEVEL_LABELS, formatYearMonth } from './profileForm';
 
@@ -69,7 +70,9 @@ export function ProfileView({
           <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
-                <h2 className="break-words text-xl font-semibold text-ink">{profile.fullName}</h2>
+                <h2 className="truncate text-xl font-semibold text-ink" title={profile.fullName}>
+                  {profile.fullName}
+                </h2>
                 {profile.headline ? (
                   <p className="break-words text-sm text-ink">{profile.headline}</p>
                 ) : (
@@ -95,7 +98,7 @@ export function ProfileView({
               {profile.phone && (
                 <span className="inline-flex items-center gap-1">
                   <Phone className="h-3.5 w-3.5" aria-hidden="true" />
-                  {profile.phone}
+                  {formatPhone(profile.phone)}
                 </span>
               )}
             </div>

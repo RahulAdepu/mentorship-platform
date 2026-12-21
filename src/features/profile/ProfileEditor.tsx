@@ -151,7 +151,12 @@ export function ProfileEditor({
             value={form.phone}
             maxLength={L.phone}
             onChange={(e) => set('phone', e.target.value)}
-            hint={showPhoneHint ? 'Only founders and co-founders can see your number.' : undefined}
+            placeholder="+91 98765 43210"
+            hint={
+              showPhoneHint
+                ? 'With the country code. Only founders and co-founders can see your number.'
+                : 'With the country code, e.g. +91 98765 43210.'
+            }
             error={err('phone')}
             autoComplete="tel"
           />
