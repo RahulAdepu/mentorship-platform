@@ -1,5 +1,24 @@
 # Test Plan & Verification Log
 
+## Test Suites
+
+Run from the repo root (on Windows, from PowerShell).
+
+| Command                                                    | What it covers                                                                                                                                                               |
+| :--------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npx vitest run` (`npm test`)                              | `web` project: UI and the in-browser `LocalDevAdapter` (`tests/`, incl. `contract.test.ts`); `api` project: Worker routes on an in-memory SQLite D1 (`api/src/**/*.test.ts`) |
+| `npm run test:e2e`                                         | Playwright smoke tests (`e2e/smoke.spec.ts`) against a production build in `local` mode; no network needed                                                                   |
+| `npm run test:e2e:full`                                    | Playwright full suite (`e2e/full/`): Chromium → Vite (d1 mode, proxying like Vercel) → `wrangler dev` Worker on a fresh local D1, with a local mail sink                     |
+| `powershell -ExecutionPolicy Bypass -File api-e2e/run.ps1` | HTTP-level API suite (`api-e2e/`) against `wrangler dev` on a fresh local D1 and a local mail sink                                                                           |
+
+Static checks (also in CI, `.github/workflows/ci.yml`): `npm run lint`, `npm run format:check`, `npx tsc --noEmit`, `npx tsc -p api/tsconfig.json --noEmit`. `npm run knip` reports unused files, exports and dependencies (not in CI).
+
+None of these suites talk to Resend, Google or remote D1. Real email delivery is checked with the smoke checks in DEPLOYMENT.md.
+
+## Phase History
+
+The log below was written while the app ran on Google Sheets + Apps Script; the GAS backend and its tests have since been removed (see the `sheets-rollback` tag).
+
 | Phase    | Scope                                                                   | Status                        | Verification Summary                                                                                                                                                                                                                                                                                  |
 | :------- | :---------------------------------------------------------------------- | :---------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Phase 1  | Foundation (scaffold, docs, UI system, responsive nav, auth foundation) | Complete                      | `tsc --noEmit` passed; Vitest 10/10 passed (2 files); Vite production build passed (`dist/` ~71.4 kB gzip total).                                                                                                                                                                                     |
@@ -15,8 +34,4 @@
 | Phase 11 | Security & QA Hardening                                                 | Complete                      | Fixed cell coercion, rate-limiter lockout, duplicate slot generation and a setting that could not be turned off. Backend tests run the real `.gs` files. All portals checked in Edge at 1280 px and 375 px.                                                                                           |
 | Phase 12 | Production Deployment & Smoke Checks                                    | Not started                   | Needs the owner's Google and hosting accounts. Steps and smoke checks are in DEPLOYMENT.md.                                                                                                                                                                                                           |
 
-## How the Backend Is Tested
-
-`tests/helpers/gasHarness.ts` loads the real `backend/gas/*.gs` files in Node with in-memory versions of Sheets, Gmail, Calendar, locks and cache. The fake sheet converts strings to dates, numbers and booleans the way Google Sheets does. `contract.test.ts` runs the same scenarios through `GasApiAdapter` and `LocalDevAdapter`.
-
-The stand-ins cannot show Google-side permission prompts, real quotas, run-time limits or response times. The smoke checks in DEPLOYMENT.md cover those.
+Phase 12 (deployment) has since moved to Vercel + Cloudflare Workers + D1; see DEPLOYMENT.md.

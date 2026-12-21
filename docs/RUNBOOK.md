@@ -1,5 +1,7 @@
 # Operations Runbook
 
+Commands below target **production** (the top-level config in `wrangler.toml`, database `mentorship-prod`). For staging add `--env staging` and use `mentorship-staging`; the staging Worker is `https://mentorship-api-staging.adepurahul04.workers.dev`. `wrangler d1 execute` defaults to the local database, so remote commands need `--remote`.
+
 ## Common Operations
 
 ### Add a User
@@ -9,7 +11,7 @@
 **Via D1 console:**
 
 ```bash
-wrangler d1 execute mentorship-prod --command "INSERT INTO users (id, email, full_name, role, status, created_at, updated_at) VALUES ('usr_$(uuidgen)', 'user@example.com', 'Jane Doe', 'CANDIDATE', 'ACTIVE', datetime('now'), datetime('now'));" --env production
+npx wrangler d1 execute mentorship-prod --command "INSERT INTO users (id, email, full_name, role, status, created_at, updated_at) VALUES ('usr_$(uuidgen)', 'user@example.com', 'Jane Doe', 'CANDIDATE', 'ACTIVE', datetime('now'), datetime('now'));" --remote
 ```
 
 ### Remove/Suspend a User
@@ -19,7 +21,7 @@ wrangler d1 execute mentorship-prod --command "INSERT INTO users (id, email, ful
 **Via D1:**
 
 ```bash
-wrangler d1 execute mentorship-prod --command "UPDATE users SET status = 'SUSPENDED', updated_at = datetime('now') WHERE email = 'user@example.com';" --env production
+npx wrangler d1 execute mentorship-prod --command "UPDATE users SET status = 'SUSPENDED', updated_at = datetime('now') WHERE email = 'user@example.com';" --remote
 ```
 
 This also revokes their sessions on next request (auth middleware checks status).
@@ -27,7 +29,7 @@ This also revokes their sessions on next request (auth middleware checks status)
 ### Reset a User's Sessions
 
 ```bash
-wrangler d1 execute mentorship-prod --command "UPDATE sessions SET revoked_at = datetime('now') WHERE user_id = (SELECT id FROM users WHERE email = 'user@example.com');" --env production
+npx wrangler d1 execute mentorship-prod --command "UPDATE sessions SET revoked_at = datetime('now') WHERE user_id = (SELECT id FROM users WHERE email = 'user@example.com');" --remote
 ```
 
 ### Rotate Secrets
@@ -37,9 +39,9 @@ wrangler d1 execute mentorship-prod --command "UPDATE sessions SET revoked_at = 
 openssl rand -base64 32
 
 # Set it in production
-wrangler secret put SESSION_SECRET --env production
-wrangler secret put OTP_PEPPER --env production
-wrangler secret put RESEND_API_KEY --env production
+npx wrangler secret put SESSION_SECRET
+npx wrangler secret put OTP_PEPPER
+npx wrangler secret put RESEND_API_KEY
 ```
 
 After rotating `SESSION_SECRET`, all existing sessions become invalid — users must sign in again.
@@ -50,20 +52,20 @@ After rotating `OTP_PEPPER`, any in-flight OTP codes become invalid (they expire
 
 ```bash
 # Live tail production logs
-wrangler tail --env production
+npx wrangler tail
 
 # Filter errors only
-wrangler tail --env production --format json | jq 'select(.level == "error")'
+npx wrangler tail --format json | jq 'select(.level == "error")'
 ```
 
 ### Run a D1 Query
 
 ```bash
 # Read query
-wrangler d1 execute mentorship-prod --command "SELECT count(*) FROM bookings WHERE status = 'CONFIRMED';" --env production
+npx wrangler d1 execute mentorship-prod --command "SELECT count(*) FROM bookings WHERE status = 'CONFIRMED';" --remote
 
 # Check database size
-wrangler d1 info mentorship-prod --env production
+npx wrangler d1 info mentorship-prod
 ```
 
 ## Incident Response
@@ -75,7 +77,7 @@ wrangler d1 info mentorship-prod --env production
 **Diagnosis:**
 
 ```bash
-wrangler d1 info mentorship-prod --env production
+npx wrangler d1 info mentorship-prod
 # Check rows read/written counts
 ```
 
@@ -91,31 +93,21 @@ D1 automatically keeps 30 days of history (free tier).
 
 ```bash
 # List available restore points
-wrangler d1 time-travel info mentorship-prod --env production
+npx wrangler d1 time-travel info mentorship-prod
 
 # Restore to a specific point
-wrangler d1 time-travel restore mentorship-prod --timestamp "2026-12-20T10:00:00Z" --env production
+npx wrangler d1 time-travel restore mentorship-prod --timestamp "2026-12-20T10:00:00Z"
 ```
 
 **Warning:** This overwrites the current database state. Take a snapshot first:
 
 ```bash
-wrangler d1 export mentorship-prod --output backup-before-restore.sql --env production
+npx wrangler d1 export mentorship-prod --output backup-before-restore.sql --remote
 ```
 
-### Emergency Rollback to GAS
+### Emergency Rollback to the Legacy Google Sheets Backend
 
-If D1/Workers is down and you need the platform operational:
-
-1. Re-enable the GAS web app deployment (see CUTOVER.md rollback section)
-2. Update frontend env vars and redeploy:
-   ```bash
-   # In .env.production:
-   VITE_API_MODE=gas
-   VITE_GAS_WEB_APP_URL=https://script.google.com/macros/s/.../exec
-   npm run build && npx wrangler pages deploy dist
-   ```
-3. Any data written to D1 since cutover needs manual reconciliation to the Sheet
+The Apps Script backend is no longer on `main`. If D1/Workers is down and the platform must keep running, follow the rollback section in [CUTOVER.md](CUTOVER.md): run the **Deploy to GitHub Pages (Legacy GAS)** workflow from the `sheets-rollback` tag. Data written to D1 since cutover must be reconciled to the Sheet by hand.
 
 ### Email Delivery Failing
 
@@ -124,12 +116,12 @@ If D1/Workers is down and you need the platform operational:
 **Diagnosis:**
 
 ```bash
-wrangler d1 execute mentorship-prod --command "SELECT template, status, last_error, attempts FROM notifications ORDER BY created_at DESC LIMIT 10;" --env production
+npx wrangler d1 execute mentorship-prod --command "SELECT template, status, last_error, attempts FROM notifications ORDER BY created_at DESC LIMIT 10;" --remote
 ```
 
 **Fixes:**
 
 1. Check Resend dashboard for bounces/blocks: https://resend.com/emails
-2. Verify `RESEND_API_KEY` is set: `wrangler secret list --env production`
+2. Verify `RESEND_API_KEY` is set: `npx wrangler secret list`
 3. Check daily limit (100 free): reduce notification frequency or upgrade Resend plan
 4. Retry failed notifications via admin UI: Notifications → Retry

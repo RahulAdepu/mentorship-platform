@@ -1,55 +1,64 @@
 # Deployment Guide
 
-## 1. Backend (Private Google Sheet + Google Apps Script)
+The frontend is a static Vite build on Vercel; the API is a Cloudflare Worker with a D1 database. Vercel rewrites `/api/*`, `/auth/*` and `/health` to the Worker (see `vercel.json`), so the app is served from one origin.
 
-1. Create a **new private Google Sheet** (do **NOT** enable link sharing / "Anyone with the link"). Copy its Spreadsheet ID from the URL.
-2. Open [script.google.com](https://script.google.com) → **New project**.
-3. Copy all files from `backend/gas/` into the project:
-   - `appsscript.json` (enable _Show "appsscript.json" manifest file_ in Project Settings)
-   - every `.gs` file: `Config`, `Security`, `Rbac`, `SheetsRepo`, `BookingService`, `AdminService`, `EvaluationService`, `OpsService`, `NotificationService`, `ReportService`, `Setup`, `Code`
-4. Open **Project Settings → Script Properties** and add:
-   - `SPREADSHEET_ID`: your private Sheet ID
-   - `OTP_PEPPER`: random 32+ char secret string
-   - `FOUNDER_EMAIL`: primary Founder's verified email address
-   - `APP_ENV`: `production`
-   - `APP_URL` (optional): the frontend address, added to emails
-   - `CALENDAR_ID` (optional): a calendar to use instead of your main one
-5. In the Apps Script editor, select `initializeDatabase` (`Setup.gs`) and click **Run** once. Approve the permissions Google asks for (Sheets, email, calendar, triggers). This creates all 15 tabs, default settings, the Founder account, and two triggers: notification delivery every 5 minutes and a daily cleanup of expired sign-in data. Running it again is safe.
-6. Click **Deploy → New deployment → Web app**:
-   - Execute as: **Me**
-   - Who has access: **Anyone** (application-layer auth enforces tokens + RBAC on every protected route)
-7. Copy the deployed `/exec` URL.
+| Piece    | Where                                                              | How it deploys                                                         |
+| -------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| Frontend | `https://mentorship-platform-gilt.vercel.app`                      | Vercel's GitHub integration (`vercel.json`: `npm ci`, `npm run build`) |
+| API      | Staging: `https://mentorship-api-staging.adepurahul04.workers.dev` | `.github/workflows/deploy-staging.yml` on every push to `main`         |
+| API      | Production Worker `mentorship-platform-api`                        | `.github/workflows/deploy-production.yml` (manual, type `DEPLOY`)      |
+| Database | D1 `mentorship-staging` / `mentorship-prod`                        | Migrations applied by the same workflows before `wrangler deploy`      |
 
-To update the backend later, replace the changed files, then use **Deploy → Manage deployments → Edit → New version** so the URL stays the same. Run `initializeDatabase` again if `Setup.gs` changed.
+> `vercel.json` currently rewrites to the **staging** Worker. TODO: point it at the production Worker once production is deployed and verified.
 
-## 2. Frontend Static Hosting
+## 1. API (Cloudflare Worker + D1)
 
-### Vercel
+Secrets are set per environment with `wrangler secret put` (never in `wrangler.toml` or the frontend):
 
-1. Import repository with root `mentorship-platform`.
-2. `vercel.json` is preconfigured with SPA rewrites and security headers (`CSP`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`).
-3. Add **public** Environment Variables only:
-   - `VITE_API_MODE=gas`
-   - `VITE_GAS_WEB_APP_URL=<your deployed GAS /exec URL>`
-   - `VITE_APP_ENV=production`
+```bash
+# staging (use no --env flag for production: the top-level config is production)
+npx wrangler secret put SESSION_SECRET --env staging
+npx wrangler secret put OTP_PEPPER --env staging
+npx wrangler secret put FOUNDER_EMAIL --env staging
+npx wrangler secret put RESEND_API_KEY --env staging
+npx wrangler secret put GOOGLE_CLIENT_ID --env staging
+npx wrangler secret put GOOGLE_CLIENT_SECRET --env staging
+```
 
-### GitHub Pages
+Plain variables (`APP_ENV`, `CORS_ORIGIN`, `EMAIL_FROM`) and the cron trigger (`*/5 * * * *`) live in `wrangler.toml`. Mail is sent through Resend from `noreply@mail.arvostra.com`.
 
-1. `vite.config.ts` uses `base: './'` and `HashRouter`, so subpath hosting works cleanly.
-2. Build with `npm run build` and publish `dist/`.
-3. Meta CSP and referrer tags in `index.html` cover browsers where custom HTTP headers cannot be set on GitHub Pages.
+Manual deploy (what the workflows run):
+
+```bash
+# staging
+npx wrangler d1 migrations apply mentorship-staging --env staging --remote
+npx wrangler deploy --env staging
+
+# production
+npx wrangler d1 migrations apply mentorship-prod --remote
+npx wrangler deploy
+```
+
+GitHub secrets used by the workflows: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
+
+## 2. Frontend (Vercel)
+
+Vercel builds from the repo with `vercel.json`. Set these **public** environment variables in the Vercel project:
+
+- `VITE_API_MODE=d1`
+- `VITE_API_URL` — leave empty (same-origin via the rewrites). Only an absolute `http(s)` URL is used; any other value is ignored with a console warning.
+- `VITE_APP_ENV=production` (optional label)
 
 ## 3. Smoke Checks After Deployment
 
 Use real inboxes you control.
 
-1. Sign in as the Founder. The code should arrive by email, and the yellow "Local Dev Adapter" banner should be gone.
-2. Invite one interviewer and one candidate, and sign in as each.
-3. Generate a Saturday, book a slot as the candidate, and assign the interviewer.
-4. In **Tech Ops → Notifications**, press **Deliver now**. Check that the emails arrive and the calendar invite lists both people.
-5. Reschedule the booking and deliver again. The old event should disappear and a new one appear.
+1. `GET /health` on the frontend origin returns `ok: true` with `data.mode` = `"d1"` and `data.status` = `"ok"`.
+2. Sign in as the Founder. The code should arrive by email, and the yellow "Local Dev Adapter" banner should not appear.
+3. Invite one interviewer and one candidate, and sign in as each.
+4. Generate a Saturday, book a slot as the candidate, and assign the interviewer.
+5. In **Tech Ops → Notifications**, press **Deliver now** (or wait for the 5-minute cron) and check that the emails arrive.
 6. Cancel the booking and confirm the seat is free again.
 7. Close bookings in **Settings**, then confirm the candidate cannot book.
-8. Open **Apps Script → Triggers** and confirm both triggers are listed without errors.
 
-> **Never** place Spreadsheet IDs, peppers, tokens, or credentials in `.env` or frontend code.
+> **Never** place secrets, tokens or credentials in `.env*` files or frontend code; only `VITE_*` public settings belong there.

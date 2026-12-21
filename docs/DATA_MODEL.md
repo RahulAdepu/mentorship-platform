@@ -1,43 +1,38 @@
 # Data Model
 
-Single source of truth:
+Sources of truth:
 
-- TypeScript types: `src/types/domain.ts`
-- Canonical schema metadata: `src/services/schema.ts`
-- Google Apps Script repository: `backend/gas/SheetsRepo.gs`
-- Idempotent initializer: `backend/gas/Setup.gs`
-
-A unit test (`tests/unit/schema.test.ts`) verifies **column-for-column parity** between `src/services/schema.ts` and `backend/gas/SheetsRepo.gs` so schema drift cannot happen silently.
+- D1 schema (Drizzle): `api/src/db/schema.ts`
+- SQL migrations (applied with `wrangler d1 migrations apply`): `migrations/`
+- Shared API types: `shared/types.ts`; frontend DTOs: `src/types/domain.ts`
+- Frontend schema metadata (used by the in-browser demo adapter): `src/services/schema.ts`
 
 ## Common Conventions
 
 - **IDs:** Immutable prefixed UUID substrings (`usr_`, `slt_`, `bkg_`, `evl_`, `wtl_`, `swr_`, `crq_`, `dmo_`, `ntf_`, `aud_`, `otp_`).
-- **Timestamps:** UTC ISO-8601 strings (`createdAt`, `updatedAt`, `timestampUtc`).
-- **Concurrency:** `version` integer checked inside `LockService.getScriptLock()` (`CONFLICT` on mismatch).
-- **Safety:** `Security.safeSheetCell()` stores every string as plain text. This blocks formula injection and stops Sheets turning values such as `2026-12-26` or `false` into dates and booleans.
-- **Meeting links:** Put an interviewer's link in `interviewers.meetingLink` (with their user id in `userId`) to add it to calendar invites. There is no screen for this yet.
-- **Immutability:** `audit_logs` is strictly append-only; secrets/tokens are redacted before serialization.
+- **Timestamps:** UTC ISO-8601 strings (`created_at`, `updated_at`; `createdAt`/`updatedAt` in the API).
+- **Integrity:** D1 enforces foreign keys, and the migrations add constraints and triggers for slot capacity, booking uniqueness and slot counters. Writes carry idempotency keys.
+- **Immutability:** `audit_logs` is append-only; secrets/tokens are redacted before serialization.
 
-## 15 Normalized Tabs
+## Tables
 
-| Tab Name               | Primary Key | Prefix | Purpose                                                   |
-| :--------------------- | :---------- | :----- | :-------------------------------------------------------- |
-| `users`                | `id`        | `usr`  | Accounts, roles, verification & status                    |
-| `sessions`             | `tokenHash` | —      | SHA-256 hashed opaque sessions & revocations              |
-| `auth_challenges`      | `id`        | `otp`  | Hashed 6-digit email OTPs with TTL & attempt count        |
-| `candidates`           | `userId`    | —      | Candidate profile metadata & admin-only notes             |
-| `interviewers`         | `userId`    | —      | Specialties, daily caps, meeting link & active flag       |
-| `interview_slots`      | `id`        | `slt`  | Saturday 09:00–20:00 IST slots (45/60m + buffer)          |
-| `bookings`             | `id`        | `bkg`  | Confirmed/cancelled/rescheduled bookings + idempotencyKey |
-| `evaluations`          | `id`        | `evl`  | Structured scorecards, privateNotes & published flag      |
-| `waitlists`            | `id`        | `wtl`  | FIFO waitlist queue & offer expiry                        |
-| `slot_switch_requests` | `id`        | `swr`  | Candidate slot-switch requests & approvals                |
-| `change_requests`      | `id`        | `crq`  | Technical operations CR lifecycle                         |
-| `technical_demos`      | `id`        | `dmo`  | Scheduled team demos & calendar sync status               |
-| `notifications`        | `id`        | `ntf`  | Idempotent Gmail/Calendar queue with retry backoff        |
-| `audit_logs`           | `id`        | `aud`  | Append-only redacted audit trail                          |
-| `system_settings`      | `key`       | —      | Global runtime policy (open/close, cutoffs, rubric)       |
+| Table                  | Primary Key                 | Prefix | Purpose                                                   |
+| :--------------------- | :-------------------------- | :----- | :-------------------------------------------------------- |
+| `users`                | `id`                        | `usr`  | Accounts, roles, verification & status                    |
+| `sessions`             | `token_hash`                | —      | Hashed opaque sessions & revocations                      |
+| `auth_challenges`      | `id`                        | `otp`  | Hashed 6-digit email OTPs with TTL & attempt count        |
+| `interview_slots`      | `id`                        | `slt`  | Saturday 09:00–20:00 IST slots (45/60m + buffer)          |
+| `slot_interviewers`    | `(slot_id, interviewer_id)` | —      | Interviewers assigned to a slot                           |
+| `bookings`             | `id`                        | `bkg`  | Confirmed/cancelled/rescheduled bookings + idempotencyKey |
+| `evaluations`          | `id`                        | `evl`  | Structured scorecards, privateNotes & published flag      |
+| `waitlists`            | `id`                        | `wtl`  | FIFO waitlist queue & offer expiry                        |
+| `slot_switch_requests` | `id`                        | `swr`  | Candidate slot-switch requests & approvals                |
+| `change_requests`      | `id`                        | `crq`  | Technical operations CR lifecycle                         |
+| `technical_demos`      | `id`                        | `dmo`  | Scheduled team demos                                      |
+| `notifications`        | `id`                        | `ntf`  | Idempotent email queue with retry backoff                 |
+| `audit_logs`           | `id`                        | `aud`  | Append-only redacted audit trail                          |
+| `system_settings`      | `key`                       | —      | Global runtime policy (open/close, cutoffs, rubric)       |
 
-## Migration Readiness (Future PostgreSQL / Supabase)
+Columns are snake_case in D1 and camelCase in the API; see `api/src/db/schema.ts` for each table's columns and indexes. The Sheets-era `candidates` and `interviewers` tabs have no D1 table.
 
-Every tab maps 1:1 to a SQL table with foreign keys (`userId`, `slotId`, `bookingId`, `candidateId`, `interviewerId`) and JSONB columns (`*Json`). Swapping Sheets for Postgres only replaces `SheetsRepo.gs` / transport adapter without touching UI components.
+Data from the legacy Google Sheet is imported once with `scripts/migrate-sheets-to-d1.ts`; see [DATA_MIGRATION.md](DATA_MIGRATION.md).

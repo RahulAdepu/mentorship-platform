@@ -1,5 +1,7 @@
 # Architecture Audit
 
+> **Historical record:** this describes the pre-migration Google Sheets + Apps Script system. The GAS code was removed from `main` (see the `sheets-rollback` tag); for the current system see [ARCHITECTURE.md](ARCHITECTURE.md).
+
 > Generated 2026-12-20 — Phase 0 of the Cloudflare D1 migration.
 
 ---

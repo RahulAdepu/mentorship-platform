@@ -7,112 +7,82 @@ Lightweight, mobile-first web application for managing Saturday mentorship inter
 ```mermaid
 graph LR
     Browser["Browser (React SPA)"]
-    Vercel["Vercel (Frontend)"]
-    Workers["Cloudflare Workers (Hono API)"]
+    Vercel["Vercel (static frontend)"]
+    Workers["Cloudflare Worker (Hono API)"]
     D1["Cloudflare D1 (SQLite)"]
-    Resend["Resend (Email)"]
+    Resend["Resend (email)"]
     Google["Google OIDC"]
 
     Browser --> Vercel
-    Browser --> Workers
+    Vercel -- "/api, /auth, /health rewrites" --> Workers
     Workers --> D1
     Workers --> Resend
     Workers --> Google
 ```
 
-| Layer    | Technology                                                 |
-| -------- | ---------------------------------------------------------- |
-| Frontend | React 18 + TypeScript + Vite + Tailwind CSS                |
-| API      | Cloudflare Workers + Hono + Zod validation                 |
-| Database | Cloudflare D1 (SQLite, FK enforced)                        |
-| Auth     | Google OIDC + Email OTP fallback, HttpOnly session cookies |
-| Email    | Resend API (free 100/day)                                  |
-| Hosting  | Vercel (frontend) + Cloudflare Workers (API)               |
+| Layer    | Technology                                                                                     |
+| -------- | ---------------------------------------------------------------------------------------------- |
+| Frontend | React 18 + TypeScript + Vite + Tailwind CSS (shadcn/ui) + TanStack Query                       |
+| API      | Cloudflare Workers + Hono + Drizzle ORM                                                        |
+| Database | Cloudflare D1 (SQLite, FK enforced)                                                            |
+| Auth     | Google OIDC + Email OTP, HttpOnly session cookies                                              |
+| Email    | Resend, from `noreply@mail.arvostra.com`; queue delivered by a cron trigger every 5 minutes    |
+| Hosting  | Vercel (frontend, proxies `/api`, `/auth`, `/health` to the Worker) + Cloudflare Workers (API) |
+
+- Frontend: https://mentorship-platform-gilt.vercel.app
+- Staging API Worker: https://mentorship-api-staging.adepurahul04.workers.dev
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details.
 
 ## Local Development Setup
 
 ```bash
-# 1. Clone
 git clone https://github.com/RahulAdepu/mentorship-platform.git
 cd mentorship-platform
-
-# 2. Install dependencies
-npm install
-
-# 3. Configure secrets
-cp .dev.vars.example .dev.vars
-# Edit .dev.vars with your Google OAuth credentials, Resend API key, etc.
-
-# 4. Create local D1 database
-npx wrangler d1 create mentorship-dev
-# Copy the database_id into wrangler.toml under [env.dev]
-
-# 5. Apply migrations
-npx wrangler d1 migrations apply mentorship-dev --local
-
-# 6. Start dev servers
-npm run dev          # Frontend (Vite) on :5173
-npx wrangler dev     # API (Workers) on :8787
+npm ci
 ```
 
-### Environment Variables
+**Demo mode (no backend):** `npm run dev` starts Vite on :5173 with the in-browser `local` adapter (default `VITE_API_MODE=local`). Data is in memory and the login page shows the OTP code.
 
-See [.dev.vars.example](.dev.vars.example) for all required secrets. Never commit `.dev.vars`.
+**Against a local Worker + D1:**
+
+```bash
+cp .dev.vars.example .dev.vars        # fill in secrets; never commit .dev.vars
+npx wrangler d1 migrations apply mentorship-dev --env dev --local
+npx wrangler dev --env dev --local    # API on :8787
+
+# In another terminal: Vite in d1 mode, proxying /api, /auth, /health to the Worker (like Vercel does)
+E2E_WORKER_URL=http://127.0.0.1:8787 VITE_API_MODE=d1 npx vite --config vite.e2e.config.ts
+```
+
+(On PowerShell, set the variables with `$env:NAME = 'value'` first.)
+
+See [.env.example](.env.example) for frontend settings and [.dev.vars.example](.dev.vars.example) for Worker secrets.
 
 ## Scripts
 
-| Command               | Purpose                                                |
-| --------------------- | ------------------------------------------------------ |
-| `npm run dev`         | Start Vite dev server                                  |
-| `npm run typecheck`   | Run strict TypeScript checking                         |
-| `npm test`            | Run Vitest unit & integration tests                    |
-| `npm run build`       | Typecheck and build production static bundle (`dist/`) |
-| `npm run preview`     | Preview built `dist/` bundle locally                   |
-| `npx wrangler dev`    | Start Workers API locally                              |
-| `npx wrangler deploy` | Deploy Workers API to Cloudflare                       |
+| Command                                                    | Purpose                                                                          |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `npm run dev`                                              | Start Vite dev server                                                            |
+| `npm run build`                                            | Typecheck and build the production bundle (`dist/`)                              |
+| `npm run lint` / `npm run format:check`                    | ESLint / Prettier                                                                |
+| `npm run typecheck`                                        | Strict TypeScript check (frontend); API: `npx tsc -p api/tsconfig.json --noEmit` |
+| `npx vitest run` (`npm test`)                              | Unit & integration tests (web + Worker routes)                                   |
+| `npm run test:e2e`                                         | Playwright smoke tests against the local demo build                              |
+| `npm run test:e2e:full`                                    | Playwright full suite against a local Worker + D1                                |
+| `powershell -ExecutionPolicy Bypass -File api-e2e/run.ps1` | HTTP API end-to-end suite against a local Worker + D1                            |
+| `npm run knip`                                             | Report unused files, exports and dependencies                                    |
+
+See [docs/TEST_PLAN.md](docs/TEST_PLAN.md) for what each suite covers.
 
 ## Deployment
 
-### Frontend (Vercel)
+- **Frontend:** Vercel's GitHub integration builds `main` using `vercel.json`. Vercel env: `VITE_API_MODE=d1`, `VITE_API_URL` empty (same origin through the rewrites).
+- **API (staging):** `.github/workflows/deploy-staging.yml` applies D1 migrations and deploys the staging Worker on every push to `main`.
+- **API (production):** `.github/workflows/deploy-production.yml`, run manually (type `DEPLOY`); it runs `wrangler d1 migrations apply mentorship-prod --remote` and `wrangler deploy`.
+- **CI:** `.github/workflows/ci.yml` runs lint, format, typechecks, Vitest and the Playwright smoke tests on pushes and PRs to `main`.
 
-```bash
-# Option 1: CLI
-npm i -g vercel
-vercel link
-vercel --prod
-
-# Option 2: Connect GitHub repo in Vercel dashboard for automatic deploys
-```
-
-Set these environment variables in Vercel dashboard:
-
-- `VITE_API_MODE` = `d1`
-- `VITE_API_URL` = `https://your-worker.workers.dev`
-
-### API (Cloudflare Workers)
-
-```bash
-npx wrangler d1 migrations apply mentorship-prod --remote
-npx wrangler deploy --env production
-```
-
-### CI/CD via GitHub Actions
-
-- **PR:** Lint + typecheck + test (ci.yml)
-- **Push to main:** Auto-deploy frontend to Vercel (deploy-vercel.yml)
-- **Production API:** Manual approval (deploy-production.yml)
-
-#### Required GitHub Secrets
-
-| Secret                  | Source                                                         |
-| ----------------------- | -------------------------------------------------------------- |
-| `VERCEL_TOKEN`          | [vercel.com/account/tokens](https://vercel.com/account/tokens) |
-| `VERCEL_ORG_ID`         | `.vercel/project.json` after `vercel link`                     |
-| `VERCEL_PROJECT_ID`     | `.vercel/project.json` after `vercel link`                     |
-| `CLOUDFLARE_API_TOKEN`  | Cloudflare dashboard                                           |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard                                           |
-
-See [docs/CUTOVER.md](docs/CUTOVER.md) for the full cutover plan from Google Sheets.
+GitHub secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. Worker secrets are set with `wrangler secret put`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), and [docs/CUTOVER.md](docs/CUTOVER.md) for the cutover from Google Sheets and its rollback (`sheets-rollback` tag).
 
 ## Data Migration
 
@@ -129,17 +99,17 @@ See [docs/DATA_MIGRATION.md](docs/DATA_MIGRATION.md) for full instructions.
 
 ## Documentation
 
-| Doc                                       | Description                                  |
-| ----------------------------------------- | -------------------------------------------- |
-| [Architecture](docs/ARCHITECTURE.md)      | System design and component overview         |
-| [Audit](docs/AUDIT.md)                    | Pre-migration architecture audit             |
-| [Migration Plan](docs/MIGRATION_PLAN.md)  | Detailed D1 migration plan                   |
-| [Cutover Plan](docs/CUTOVER.md)           | Step-by-step cutover and rollback procedures |
-| [Runbook](docs/RUNBOOK.md)                | Common operations and incident response      |
-| [Free Tier Estimates](docs/FREE_TIER.md)  | Usage projections and upgrade triggers       |
-| [Data Migration](docs/DATA_MIGRATION.md)  | Google Sheets → D1 migration guide           |
-| [RBAC Matrix](docs/RBAC_MATRIX.md)        | Role-based permission matrix                 |
-| [Data Model](docs/DATA_MODEL.md)          | Database schema documentation                |
-| [API Contract](docs/API_CONTRACT.md)      | API endpoint reference                       |
-| [Test Plan](docs/TEST_PLAN.md)            | Test coverage and verification log           |
-| [Deployment (Legacy)](docs/DEPLOYMENT.md) | Original GAS deployment guide                |
+| Doc                                      | Description                                   |
+| ---------------------------------------- | --------------------------------------------- |
+| [Architecture](docs/ARCHITECTURE.md)     | System design and component overview          |
+| [Audit](docs/AUDIT.md)                   | Pre-migration architecture audit (historical) |
+| [Migration Plan](docs/MIGRATION_PLAN.md) | D1 migration plan (historical)                |
+| [Cutover Plan](docs/CUTOVER.md)          | Step-by-step cutover and rollback procedures  |
+| [Runbook](docs/RUNBOOK.md)               | Common operations and incident response       |
+| [Free Tier Estimates](docs/FREE_TIER.md) | Usage projections and upgrade triggers        |
+| [Data Migration](docs/DATA_MIGRATION.md) | Google Sheets → D1 migration guide            |
+| [RBAC Matrix](docs/RBAC_MATRIX.md)       | Role-based permission matrix                  |
+| [Data Model](docs/DATA_MODEL.md)         | Database schema documentation                 |
+| [API Contract](docs/API_CONTRACT.md)     | API endpoint reference                        |
+| [Test Plan](docs/TEST_PLAN.md)           | Test coverage and verification log            |
+| [Deployment](docs/DEPLOYMENT.md)         | Vercel + Cloudflare Workers deployment        |

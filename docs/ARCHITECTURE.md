@@ -1,44 +1,50 @@
 # Architecture Documentation
 
-## Goals
+## Overview
 
-- Zero unnecessary infrastructure or heavy runtime dependencies.
-- Build-ready static SPA deployable to Vercel, Netlify, or GitHub Pages.
-- Private Google Sheets storage accessed strictly via Google Apps Script (`PropertiesService` holds Sheet ID and secrets).
-- Clean repository/adapter boundary so PostgreSQL/Supabase migration requires zero UI changes.
+```
+Browser ──▶ Vercel (static SPA from dist/)
+              │  rewrites /api/*, /auth/*, /health  (same origin, see vercel.json)
+              ▼
+            Cloudflare Worker (Hono, api/src/index.ts) ──▶ Cloudflare D1 (SQLite)
+              │  cron */5 * * * *  → notification queue
+              ▼
+            Resend (email from noreply@mail.arvostra.com)
+```
+
+- **Frontend:** React 18 + TypeScript + Vite + Tailwind/shadcn, TanStack Query for data fetching. Hosted on Vercel at `https://mentorship-platform-gilt.vercel.app`. Uses `HashRouter`.
+- **API:** Cloudflare Worker (`api/src/`), Hono routes under `/health`, `/auth` and `/api/*`, Drizzle ORM over D1. Staging Worker: `https://mentorship-api-staging.adepurahul04.workers.dev`.
+- **Same origin:** `vercel.json` rewrites `/api/*`, `/auth/*` and `/health` to the Worker, so the browser only talks to the Vercel origin and the `SameSite=Lax` HttpOnly session cookie works. The frontend is built with `VITE_API_MODE=d1` and an empty `VITE_API_URL` (an absolute `http(s)` URL is also accepted; anything else is ignored).
+- **Database:** Cloudflare D1. Schema in `api/src/db/schema.ts`; SQL migrations in `migrations/`, applied with `wrangler d1 migrations apply`.
+- **Email:** Resend, sender `Mentorship Platform <noreply@mail.arvostra.com>` (domain verified in Resend, DNS on Cloudflare). Set via `EMAIL_FROM` in `wrangler.toml`.
 
 ## Layer Separation
 
 1. **Presentation (`src/components/`, `src/features/`, `src/app/`):** Role-based portals, responsive shell, accessible UI primitives, explicit loading/empty/error/success states.
-2. **Client Utilities (`src/lib/`):** Pure TypeScript validators, UTC ↔ IST + browser IANA timezone formatting, RBAC UX helpers (never authoritative), and later ICS/CSV generators.
-3. **API Boundary (`src/services/`):** Single typed `ApiClient` backed by either:
-   - `gasAdapter.ts`: HTTPS `POST` with `Content-Type: text/plain` JSON body to GAS Web App `/exec` (avoids CORS preflight failures on GAS).
-   - `localDevAdapter.ts` (on top of `localCoreAdapter.ts`): Explicitly flagged in-browser adapter for local dev/testing.
-4. **Backend (`backend/gas/`):** `Code.gs` (auth, users, route table) → `Security.gs` / `Rbac.gs` guards → business rules in `BookingService`, `AdminService`, `EvaluationService`, `OpsService` and `ReportService` → `SheetsRepo.gs` locked storage. `NotificationService.gs` delivers queued email and calendar events; `Setup.gs` creates the tabs and triggers.
+2. **Client Utilities (`src/lib/`):** Validators, UTC ↔ IST + browser IANA timezone formatting, RBAC UX helpers (never authoritative), ICS/CSV generators.
+3. **API Boundary (`src/services/`):** A single typed `ApiAdapter` (`contract.ts`) chosen by `VITE_API_MODE`:
+   - `d1Adapter.ts` (`d1`): `fetch` with `credentials: 'include'` to the Worker.
+   - `localDevAdapter.ts` on top of `localCoreAdapter.ts` (`local`, the default): an in-browser, in-memory demo backend, clearly flagged in the UI. Used by the web unit tests, `e2e/smoke.spec.ts` and the login page's dev OTP preview.
+4. **Worker (`api/src/`):** middleware (request id, security headers, CORS/CSRF, rate limits, auth) → route handlers in `api/src/routes/` → Drizzle/D1. Authorization is enforced server-side (`api/src/middleware/rbac.ts`); the frontend's RBAC is only for UX.
 
-Service handlers take `(actor, payload)`, return plain data, and refuse with `Security.fail(code, message)`. They validate everything before the first write, because Sheets has no transactions.
-
-`localDevAdapter.ts` follows the same rules as the backend. `tests/integration/contract.test.ts` runs one suite against both, so change them together.
+`localDevAdapter.ts` follows the same rules as the Worker; `tests/integration/contract.test.ts` covers it. Worker behaviour is covered by `api/src/**/*.test.ts`, `api-e2e/` and `e2e/full/`.
 
 ## Notification Delivery
 
-Business actions only add rows to `notifications`. A trigger delivers them every 5 minutes, up to 20 per run. Failures retry after 5, 15, 60 and 240 minutes, then become `DEAD_LETTER`; admins can requeue them under Tech Ops. Delivery is at-least-once: if a run dies between sending and recording, that message is sent again. The last 15 emails of the daily quota are kept for sign-in codes.
+Business actions only add rows to `notifications`. The Worker's cron trigger (`*/5 * * * *`, `api/src/scheduled.ts`) delivers due rows through Resend, up to 50 per run; admins can also press **Deliver now** under Tech Ops. Failures retry after 5, 15 and 60 minutes; after the 4th failed attempt a row becomes `DEAD_LETTER`, and admins can requeue it. Delivery is at-least-once.
 
 ## Assumptions & Explicit Constraints
 
-- **Hosting:** Both Vercel and GitHub Pages are supported via `HashRouter` and `base: './'`.
-- **Auth:** Email OTP (6-digit CSPRNG code, SHA-256 hashed, 10-min TTL, max 5 attempts). Sessions store only SHA-256 token hashes.
-- **Quotas:** Free `@gmail.com` limits (~100 emails/day) assumed as worst case; notification queue deduplicates by `eventKey` and retries with backoff.
-- **Candidate Signup:** Default `INVITE_ONLY` (configurable via `system_settings`).
-- **Concurrency:** GAS mutations run inside `LockService.getScriptLock().waitLock(10000)`.
-- **Security:** No public spreadsheet links; no secrets in frontend bundle; strict role-scoped DTOs prevent private interviewer notes from reaching candidates.
+- **Auth:** Email OTP (6-digit code, peppered hash, 10-min TTL, limited attempts) and Google OIDC. Sessions are HttpOnly cookies; only token hashes are stored.
+- **Candidate Signup:** Default `INVITE_ONLY` (configurable in settings).
+- **Concurrency:** D1 constraints and triggers (see `migrations/`) enforce slot capacity, booking uniqueness and slot counters; writes use idempotency keys.
+- **Security:** No secrets in the frontend bundle; role-scoped DTOs keep private interviewer notes away from candidates; CSV exports neutralise formula prefixes.
 
 ## Failure Scenarios
 
-| Dependency      | Risk                                    | Strategy                                                                           |
-| :-------------- | :-------------------------------------- | :--------------------------------------------------------------------------------- |
-| GAS Web App     | Cold start (1–3s), lock contention      | Clear loading states, retryable `BUSY_RETRY` response, idempotency keys on writes  |
-| Google Sheets   | Concurrent edits, formula injection     | `LockService`, version column, prefix untrusted `=`, `+`, `-`, `@` on write/export |
-| Gmail           | Daily quota exceeded, transient failure | Persistent `notifications` queue, retry backoff (max 5), `DEAD_LETTER` state       |
-| Google Calendar | Sync error, missing permission          | Decoupled from booking commit; status tracked per booking + `.ics` fallback        |
-| Timezones/DST   | US/EU DST changes vs fixed IST          | Store UTC ISO-8601 + `dateIst`; format dynamically with `Intl.DateTimeFormat`      |
+| Dependency     | Risk                                     | Strategy                                                                      |
+| :------------- | :--------------------------------------- | :---------------------------------------------------------------------------- |
+| Worker / D1    | Free-tier limits, outage                 | Rate limits, D1 Time Travel restore (see RUNBOOK.md)                          |
+| Resend         | Daily quota exceeded, transient failure  | Persistent `notifications` queue, retry backoff, `DEAD_LETTER` + manual retry |
+| Vercel rewrite | Misconfigured `VITE_API_URL` or rewrites | Invalid `VITE_API_URL` falls back to same origin; non-JSON shows HTTP status  |
+| Timezones/DST  | US/EU DST changes vs fixed IST           | Store UTC ISO-8601 + `dateIst`; format with `Intl.DateTimeFormat`             |

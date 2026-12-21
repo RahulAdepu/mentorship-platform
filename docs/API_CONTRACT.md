@@ -1,6 +1,8 @@
 # API Contract
 
-Transport: HTTPS `POST` to GAS Web App `/exec` with `Content-Type: text/plain;charset=utf-8` (avoids CORS preflight issues on GAS).
+> TODO: this document still describes the pre-migration Apps Script transport and action names. The current API is the Cloudflare Worker's REST routes under `/health`, `/auth/*` and `/api/*` (see `api/src/index.ts` and `api/src/routes/`), called by `src/services/adapters/d1Adapter.ts`. The permission rules and DTO shapes below still apply.
+
+Legacy transport: HTTPS `POST` to GAS Web App `/exec` with `Content-Type: text/plain;charset=utf-8`.
 
 ## Request Envelope
 
