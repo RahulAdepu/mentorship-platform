@@ -78,10 +78,9 @@ test.describe('Access control and sessions', () => {
     await context.close();
   });
 
-  test('dark mode applies across pages and is remembered', async ({ browser }) => {
+  test('dark mode is the default, applies across pages, and the choice is remembered', async ({ browser }) => {
     const { context, page } = await openAs(browser, 'founder', '/admin');
-    await page.getByRole('button', { name: 'Switch to dark mode' }).first().click();
-    await expect(page.locator('html')).toHaveClass(/dark/);
+    await expect(page.locator('html')).toHaveClass(/dark/); // new visitors start dark
     await page.getByRole('link', { name: 'Reports' }).click();
     await waitForLoaded(page);
     await expect(page.locator('html')).toHaveClass(/dark/);
@@ -96,6 +95,11 @@ test.describe('Access control and sessions', () => {
     await expect(page.locator('html')).toHaveClass(/dark/);
     await page.getByRole('button', { name: 'Switch to light mode' }).first().click();
     await expect(page.locator('html')).not.toHaveClass(/dark/);
+    await page.reload(); // light is remembered too
+    await expect(signOutButton(page)).toBeVisible();
+    await expect(page.locator('html')).not.toHaveClass(/dark/);
+    await page.getByRole('button', { name: 'Switch to dark mode' }).first().click();
+    await expect(page.locator('html')).toHaveClass(/dark/);
     await context.close();
   });
 });
