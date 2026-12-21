@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Plus, Send } from 'lucide-react';
-import { LoadingState } from '@/components/feedback/States';
+import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { ConfirmButton } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
@@ -25,6 +26,7 @@ import {
 } from '@/hooks/useOps';
 import { useNotifications, useRetryNotification, useProcessNotifications } from '@/hooks/useNotifications';
 import { useAuditLog, useUsers } from '@/hooks/useUsers';
+import { getErrorMessage } from '@/lib/errorMessages';
 import { CHANGE_REQUEST_TRANSITIONS } from '@/lib/evaluations';
 import { istDateMinutesToUtcIso, parseHHMMToMinutes } from '@/lib/scheduling';
 import { isSafeHttpUrl } from '@/lib/validators';
@@ -57,10 +59,14 @@ export function OpsPage() {
   const [params, setParams] = useSearchParams();
   const tab = TABS.find((t) => t === params.get('tab')) ?? 'changes';
 
-  const { data: changes = [], isLoading: changesLoading } = useChangeRequests(token);
-  const { data: demos = [], isLoading: demosLoading } = useDemos(token);
-  const { data: notifications = [], isLoading: notifsLoading } = useNotifications(token);
-  const { data: audit = [], isLoading: auditLoading } = useAuditLog(token);
+  const changesQuery = useChangeRequests(token);
+  const demosQuery = useDemos(token);
+  const notificationsQuery = useNotifications(token);
+  const auditQuery = useAuditLog(token);
+  const { data: changes = [] } = changesQuery;
+  const { data: demos = [] } = demosQuery;
+  const { data: notifications = [] } = notificationsQuery;
+  const { data: audit = [] } = auditQuery;
   const { data: users = [] } = useUsers(token);
 
   const createChange = useCreateChangeRequest(token);
@@ -75,7 +81,11 @@ export function OpsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const isLoading = changesLoading || demosLoading || notifsLoading || auditLoading;
+  const tabQuery = { changes: changesQuery, demos: demosQuery, notifications: notificationsQuery, audit: auditQuery }[
+    tab
+  ];
+  const isLoading = tabQuery.isLoading;
+  const loadError = tabQuery.error;
   const anyMutating =
     createChange.isPending ||
     updateChange.isPending ||
@@ -101,7 +111,7 @@ export function OpsPage() {
       setNotice(successMsg);
       if (closeDialog) setDialog(null);
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.');
+      setError(getErrorMessage(e));
     }
   }
 
@@ -171,7 +181,6 @@ export function OpsPage() {
       {!dialog && error && <Alert tone="error">{error}</Alert>}
       {notice && <Alert tone="success">{notice}</Alert>}
       {isLoading && <LoadingState label="Loading operations..." />}
-
       {!isLoading && (
         <>
           <Tabs<Tab>
@@ -194,7 +203,11 @@ export function OpsPage() {
             ]}
           />
 
-          {tab === 'changes' && (
+          {loadError && (
+            <ErrorState title="Couldn't load this section" error={loadError} onRetry={() => void tabQuery.refetch()} />
+          )}
+
+          {!loadError && tab === 'changes' && (
             <div className="space-y-3">
               <Button
                 onClick={() => open({ kind: 'newChange' })}
@@ -227,23 +240,39 @@ export function OpsPage() {
                     {c.qaNotes && <p className="whitespace-pre-wrap break-words text-ink-muted">QA: {c.qaNotes}</p>}
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {CHANGE_REQUEST_TRANSITIONS[c.status].map((next) => (
-                      <Button
-                        key={next}
-                        size="sm"
-                        variant="secondary"
-                        disabled={anyMutating}
-                        onClick={() =>
-                          void runMutation(
-                            () => updateChange.mutateAsync({ changeRequestId: c.id, status: next }),
-                            `Moved to ${humanize(next).toLowerCase()}.`,
-                            false,
-                          )
-                        }
-                      >
-                        Move to {humanize(next).toLowerCase()}
-                      </Button>
-                    ))}
+                    {CHANGE_REQUEST_TRANSITIONS[c.status].map((next) => {
+                      const move = () =>
+                        runMutation(
+                          () => updateChange.mutateAsync({ changeRequestId: c.id, status: next }),
+                          `Moved to ${humanize(next).toLowerCase()}.`,
+                          false,
+                        );
+                      // Rejecting stops work on a request, so it asks first.
+                      return next === 'REJECTED' ? (
+                        <ConfirmButton
+                          key={next}
+                          size="sm"
+                          variant="secondary"
+                          disabled={anyMutating}
+                          title={`Reject "${c.title}"?`}
+                          description="Work on it stops. You can reopen it as a new proposal later."
+                          confirmLabel="Reject request"
+                          onConfirm={move}
+                        >
+                          Move to rejected
+                        </ConfirmButton>
+                      ) : (
+                        <Button
+                          key={next}
+                          size="sm"
+                          variant="secondary"
+                          disabled={anyMutating}
+                          onClick={() => void move()}
+                        >
+                          Move to {humanize(next).toLowerCase()}
+                        </Button>
+                      );
+                    })}
                     <Button size="sm" variant="ghost" onClick={() => open({ kind: 'editChange', change: c })}>
                       Edit
                     </Button>
@@ -253,7 +282,7 @@ export function OpsPage() {
             </div>
           )}
 
-          {tab === 'demos' && (
+          {!loadError && tab === 'demos' && (
             <div className="space-y-3">
               <Button
                 onClick={() => open({ kind: 'newDemo' })}
@@ -292,12 +321,15 @@ export function OpsPage() {
                       <Button size="sm" onClick={() => open({ kind: 'completeDemo', demo: d })}>
                         Complete
                       </Button>
-                      <Button
+                      <ConfirmButton
                         size="sm"
                         variant="secondary"
                         disabled={anyMutating}
-                        onClick={() =>
-                          void runMutation(
+                        title={`Cancel "${d.title}"?`}
+                        description="It stays in the list marked as cancelled, and drops off the presenter's and attendees' schedules."
+                        confirmLabel="Cancel demo"
+                        onConfirm={() =>
+                          runMutation(
                             () => updateDemo.mutateAsync({ demoId: d.id, status: 'CANCELLED' }),
                             'Demo cancelled.',
                             false,
@@ -305,7 +337,7 @@ export function OpsPage() {
                         }
                       >
                         Cancel demo
-                      </Button>
+                      </ConfirmButton>
                     </div>
                   )}
                 </Card>
@@ -313,7 +345,7 @@ export function OpsPage() {
             </div>
           )}
 
-          {tab === 'notifications' && (
+          {!loadError && tab === 'notifications' && (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-3">
                 <Button
@@ -349,7 +381,7 @@ export function OpsPage() {
                     <p className="text-ink-muted">
                       {n.sentAt ? `Sent ${formatIst(n.sentAt)}` : `Queued ${formatIst(n.createdAt)}`}
                     </p>
-                    {n.lastError && <p className="break-words text-red-600 dark:text-red-400">{n.lastError}</p>}
+                    {n.lastError && <p className="break-words text-red-700 dark:text-red-400">{n.lastError}</p>}
                   </div>
                   {(n.status === 'FAILED' || n.status === 'DEAD_LETTER') && (
                     <Button
@@ -368,7 +400,7 @@ export function OpsPage() {
             </div>
           )}
 
-          {tab === 'audit' && (
+          {!loadError && tab === 'audit' && (
             <Card className="overflow-x-auto p-0">
               <table className="w-full min-w-[640px] text-left text-sm">
                 <caption className="sr-only">Most recent changes, newest first</caption>

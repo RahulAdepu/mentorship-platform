@@ -121,6 +121,10 @@ test.describe('Candidate booking', () => {
     await page.getByRole('button', { name: 'Join waiting list' }).click();
     await expect(page.getByRole('alert')).toHaveText('You are already on the waiting list for this Saturday.');
     await page.getByRole('button', { name: 'Leave' }).click();
+    await page
+      .getByRole('dialog', { name: 'Leave the waiting list?' })
+      .getByRole('button', { name: 'Leave waiting list' })
+      .click();
     await expect(page.getByText('Removed from waiting list.')).toBeVisible();
     await expect(page.getByText('CANCELLED', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Join waiting list' }).click();

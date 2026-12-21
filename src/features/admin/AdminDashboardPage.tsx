@@ -7,6 +7,7 @@ import { Stat } from '@/components/ui/Stat';
 import { useAuth } from '@/features/auth/AuthContext';
 import { formatIst, hasStarted, isUpcoming } from '@/features/shared/format';
 import { PageHeader } from '@/features/shared/PageHeader';
+import { plural } from '@/lib/plural';
 import { useSettings } from '@/hooks/useSettings';
 import { useAllBookings } from '@/hooks/useBookings';
 import { useSlots } from '@/hooks/useSlots';
@@ -14,12 +15,10 @@ import { useAllWaitlists, useAllSwitchRequests } from '@/hooks/useAdmin';
 import { useEvaluations } from '@/hooks/useEvaluations';
 import { useNotifications } from '@/hooks/useNotifications';
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
 export function AdminDashboardPage() {
   const { token } = useAuth();
-  const { data: settings, error: settingsErr } = useSettings(token);
-  const { data: bookings = [], error: bookingsErr } = useAllBookings(token);
+  const { data: settings, error: settingsErr, refetch: refetchSettings } = useSettings(token);
+  const { data: bookings = [], error: bookingsErr, refetch: refetchBookings } = useAllBookings(token);
   const { data: slots = [] } = useSlots(token);
   const { data: waitlists = [] } = useAllWaitlists(token);
   const { data: switches = [] } = useAllSwitchRequests(token);
@@ -75,7 +74,16 @@ export function AdminDashboardPage() {
         }
       />
 
-      {error && <ErrorState message={error.message} />}
+      {error && (
+        <ErrorState
+          title="Couldn't load the overview"
+          error={error}
+          onRetry={() => {
+            void refetchSettings();
+            void refetchBookings();
+          }}
+        />
+      )}
       {!loaded && !error && <LoadingState label="Loading overview..." />}
 
       {loaded && (

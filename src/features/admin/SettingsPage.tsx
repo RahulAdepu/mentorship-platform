@@ -5,21 +5,24 @@ import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { useAuth } from '@/features/auth/AuthContext';
 import { PageHeader } from '@/features/shared/PageHeader';
+import { getErrorMessage } from '@/lib/errorMessages';
 import { useSettings, useUpdateSettings } from '@/hooks/useSettings';
 import type { PlatformSettings, RegistrationMode } from '@/types/domain';
 
 export function SettingsPage() {
   const { token } = useAuth();
-  const { data: settings, isLoading, error: loadError } = useSettings(token);
+  const { data: settings, isLoading, error: loadError, refetch } = useSettings(token);
   const updateSettings = useUpdateSettings(token);
   const [mode, setMode] = useState<RegistrationMode>('INVITE_ONLY');
   const [rubric, setRubric] = useState<PlatformSettings['defaultRubric']>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [confirmClose, setConfirmClose] = useState(false);
 
   useEffect(() => {
     if (!settings) return;
@@ -34,7 +37,7 @@ export function SettingsPage() {
       await updateSettings.mutateAsync(patch);
       setNotice(message);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unknown error');
+      setActionError(getErrorMessage(err));
     }
   }
 
@@ -53,7 +56,7 @@ export function SettingsPage() {
 
       {actionError && <Alert tone="error">{actionError}</Alert>}
       {notice && <Alert tone="success">{notice}</Alert>}
-      {loadError && <ErrorState message={loadError.message} />}
+      {loadError && <ErrorState title="Couldn't load settings" error={loadError} onRetry={() => void refetch()} />}
       {isLoading && <LoadingState label="Loading settings..." />}
 
       {settings && (
@@ -67,10 +70,9 @@ export function SettingsPage() {
                   variant={settings.bookingsOpen ? 'danger' : 'primary'}
                   isLoading={updateSettings.isPending}
                   onClick={() =>
-                    void save(
-                      { bookingsOpen: !settings.bookingsOpen },
-                      settings.bookingsOpen ? 'Bookings closed.' : 'Bookings opened.',
-                    )
+                    settings.bookingsOpen
+                      ? setConfirmClose(true)
+                      : void save({ bookingsOpen: true }, 'Bookings opened.')
                   }
                 >
                   {settings.bookingsOpen ? 'Close bookings' : 'Open bookings'}
@@ -168,6 +170,19 @@ export function SettingsPage() {
           </Card>
         </>
       )}
+
+      <ConfirmDialog
+        open={confirmClose}
+        title="Close bookings?"
+        description="Candidates will not be able to book or reschedule until you open bookings again. Existing bookings stay."
+        confirmLabel="Close bookings"
+        isLoading={updateSettings.isPending}
+        onConfirm={() => {
+          setConfirmClose(false);
+          void save({ bookingsOpen: false }, 'Bookings closed.');
+        }}
+        onCancel={() => setConfirmClose(false)}
+      />
     </div>
   );
 }

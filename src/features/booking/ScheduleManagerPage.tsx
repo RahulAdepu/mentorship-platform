@@ -4,18 +4,15 @@ import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
-import {
-  formatMinutesAsClock,
-  formatMinutesAsHHMM,
-  getUpcomingSaturdaysIst,
-  isSaturdayIst,
-  parseHHMMToMinutes,
-} from '@/lib/scheduling';
+import { formatMinutesAsClock, getUpcomingSaturdaysIst, isSaturdayIst, parseHHMMToMinutes } from '@/lib/scheduling';
+import { getErrorMessage } from '@/lib/errorMessages';
+import { plural } from '@/lib/plural';
 import { CANONICAL_TIMEZONE } from '@/lib/timezone';
 import { useSettings, useUpdateSettings } from '@/hooks/useSettings';
 import { useSlots, useGenerateSlots, useUpdateSlot } from '@/hooks/useSlots';
@@ -38,6 +35,7 @@ export function ScheduleManagerPage() {
   const [selectedDate, setSelectedDate] = useState<string>(saturdays[1] ?? saturdays[0] ?? '');
   const [error, setError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<'regenerate' | 'close' | null>(null);
 
   // Local settings draft for the template form
   const [settingsDraft, setSettingsDraft] = useState<PlatformSettings | null>(null);
@@ -92,7 +90,7 @@ export function ScheduleManagerPage() {
           setSettingsDraft(data);
           setStatusMsg(data.bookingsOpen ? 'Bookings are now OPEN to candidates.' : 'Bookings are now CLOSED.');
         },
-        onError: (err) => setError(err.message),
+        onError: (err) => setError(getErrorMessage(err)),
       },
     );
   }
@@ -119,7 +117,7 @@ export function ScheduleManagerPage() {
           setSettingsDraft(data);
           setStatusMsg('Default Saturday template and panel breaks saved.');
         },
-        onError: (err) => setError(err.message),
+        onError: (err) => setError(getErrorMessage(err)),
       },
     );
   }
@@ -166,10 +164,10 @@ export function ScheduleManagerPage() {
       },
       {
         onSuccess: (data) => {
-          setStatusMsg(`Generated ${data.length} slots (including panel breaks) for ${selectedDate}.`);
+          setStatusMsg(`Generated ${plural(data.length, 'slot')} (including panel breaks) for ${selectedDate}.`);
           void refetchSlots();
         },
-        onError: (err) => setError(err.message),
+        onError: (err) => setError(getErrorMessage(err)),
       },
     );
   }
@@ -185,7 +183,7 @@ export function ScheduleManagerPage() {
         onSuccess: (data) => {
           setStatusMsg(`${slot.label} is now ${data.status}.`);
         },
-        onError: (err) => setError(err.message),
+        onError: (err) => setError(getErrorMessage(err)),
       },
     );
   }
@@ -198,7 +196,7 @@ export function ScheduleManagerPage() {
     updateSlotMutation.mutate(
       { slotId: slot.id, capacity: nextCap },
       {
-        onError: (err) => setError(err.message),
+        onError: (err) => setError(getErrorMessage(err)),
       },
     );
   }
@@ -233,7 +231,12 @@ export function ScheduleManagerPage() {
       {loading ? (
         <LoadingState label="Loading schedule configuration..." />
       ) : loadError || !settings ? (
-        <ErrorState message={loadError?.message ?? 'Unable to load schedule settings.'} onRetry={handleRefresh} />
+        <ErrorState
+          title="Couldn't load the schedule"
+          error={loadError}
+          message={loadError ? undefined : 'Unable to load schedule settings.'}
+          onRetry={handleRefresh}
+        />
       ) : (
         <>
           {/* Global Open / Close Control */}
@@ -267,7 +270,7 @@ export function ScheduleManagerPage() {
             <Button
               variant={settings.bookingsOpen ? 'danger' : 'primary'}
               isLoading={saving}
-              onClick={() => void handleToggleBookingsOpen()}
+              onClick={() => (settings.bookingsOpen ? setConfirming('close') : handleToggleBookingsOpen())}
             >
               {settings.bookingsOpen ? 'Close bookings' : 'Open bookings'}
             </Button>
@@ -370,27 +373,26 @@ export function ScheduleManagerPage() {
                     {settings.defaultBreaks.map((brk) => (
                       <li
                         key={brk.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-elevated px-3 py-2 text-sm"
+                        data-testid="break-row"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface-elevated px-3 py-2 text-sm"
                       >
-                        <div>
-                          <span className="font-medium text-ink">{brk.label}</span>
-                          <span className="ml-2 text-xs text-ink-muted">
+                        {/* Label and time stack on phones and sit side by side from sm up; the delete
+                            button never wraps onto its own line. */}
+                        <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-baseline sm:gap-2">
+                          <span className="break-words font-medium text-ink">{brk.label}</span>
+                          <span className="whitespace-nowrap text-xs text-ink-muted">
                             {formatMinutesAsClock(brk.startMinuteIst)} – {formatMinutesAsClock(brk.endMinuteIst)} IST
                           </span>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <span className="hidden text-xs text-ink-muted sm:inline">
-                            {formatMinutesAsHHMM(brk.startMinuteIst)}–{formatMinutesAsHHMM(brk.endMinuteIst)}
-                          </span>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`Remove ${brk.label}`}
-                            onClick={() => handleRemoveBreak(brk.id)}
-                          >
-                            <Trash2 className="h-4 w-4 text-red-600" aria-hidden="true" />
-                          </Button>
-                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="shrink-0"
+                          aria-label={`Remove ${brk.label}`}
+                          onClick={() => handleRemoveBreak(brk.id)}
+                        >
+                          <Trash2 className="h-4 w-4 text-red-600 dark:text-red-400" aria-hidden="true" />
+                        </Button>
                       </li>
                     ))}
                   </ul>
@@ -453,7 +455,7 @@ export function ScheduleManagerPage() {
               <Button
                 variant="primary"
                 isLoading={saving}
-                onClick={() => void handleGenerateFromTemplate(slots.length > 0)}
+                onClick={() => (slots.length > 0 ? setConfirming('regenerate') : handleGenerateFromTemplate(false))}
               >
                 {slots.length > 0 ? 'Regenerate unbooked day' : 'Generate from template'}
               </Button>
@@ -513,7 +515,7 @@ export function ScheduleManagerPage() {
                               type="button"
                               aria-label={`Decrease capacity for ${slot.label}`}
                               onClick={() => void handleCapacityDelta(slot, -1)}
-                              className="ml-1 rounded px-1.5 py-0.5 font-bold hover:bg-surface-muted"
+                              className="ml-1 flex h-8 w-8 items-center justify-center rounded font-bold hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               −
                             </button>
@@ -521,7 +523,7 @@ export function ScheduleManagerPage() {
                               type="button"
                               aria-label={`Increase capacity for ${slot.label}`}
                               onClick={() => void handleCapacityDelta(slot, 1)}
-                              className="rounded px-1.5 py-0.5 font-bold hover:bg-surface-muted"
+                              className="flex h-8 w-8 items-center justify-center rounded font-bold hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               +
                             </button>
@@ -544,6 +546,31 @@ export function ScheduleManagerPage() {
           </Card>
         </>
       )}
+
+      <ConfirmDialog
+        open={confirming === 'regenerate'}
+        title={`Regenerate ${selectedDate}?`}
+        description="Open slots nobody has booked are deleted and rebuilt from the default template. Booked slots are kept."
+        confirmLabel="Regenerate slots"
+        isLoading={generateSlotsMutation.isPending}
+        onConfirm={() => {
+          setConfirming(null);
+          handleGenerateFromTemplate(true);
+        }}
+        onCancel={() => setConfirming(null)}
+      />
+      <ConfirmDialog
+        open={confirming === 'close'}
+        title="Close bookings?"
+        description="Candidates will not be able to book or reschedule until you open bookings again. Existing bookings stay."
+        confirmLabel="Close bookings"
+        isLoading={updateSettingsMutation.isPending}
+        onConfirm={() => {
+          setConfirming(null);
+          handleToggleBookingsOpen();
+        }}
+        onCancel={() => setConfirming(null)}
+      />
     </div>
   );
 }

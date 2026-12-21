@@ -75,6 +75,10 @@ test.describe('Admin bookings', () => {
     await expect(page.getByText(/Offer ends .* IST/)).toBeVisible();
     await shot(page, 'admin-waitlist-1280');
     await page.getByRole('button', { name: 'Remove' }).click();
+    await page
+      .getByRole('dialog', { name: /Remove .* from the waiting list\?/ })
+      .getByRole('button', { name: 'Remove from list' })
+      .click();
     await expect(page.getByText('Removed from the waiting list.')).toBeVisible();
     await expect(page.getByText('Offered', { exact: true })).toHaveCount(0);
     await context.close();

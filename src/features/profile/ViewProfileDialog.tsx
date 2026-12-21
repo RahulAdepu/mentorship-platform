@@ -33,11 +33,7 @@ export function ViewProfileButton({ userId, name }: { userId: string; name: stri
           {query.isLoading ? (
             <LoadingState label="Loading profile..." />
           ) : query.isError || !query.data ? (
-            <ErrorState
-              title="Couldn't load this profile"
-              message={query.error?.message ?? 'Please try again.'}
-              onRetry={() => void query.refetch()}
-            />
+            <ErrorState title="Couldn't load this profile" error={query.error} onRetry={() => void query.refetch()} />
           ) : (
             <ProfileView profile={query.data} emptyHint="Not added yet." />
           )}

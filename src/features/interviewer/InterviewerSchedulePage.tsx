@@ -13,6 +13,7 @@ import { PageHeader } from '@/features/shared/PageHeader';
 import { ViewProfileButton } from '@/features/profile/ViewProfileDialog';
 import { downloadIcs } from '@/lib/ics';
 import { detectUserTimezone, formatDualTime } from '@/lib/timezone';
+import { getErrorMessage } from '@/lib/errorMessages';
 import { isSafeHttpUrl } from '@/lib/validators';
 import { useAssignedBookings, useMarkAttendance } from '@/hooks/useEvaluations';
 import { useDemos } from '@/hooks/useOps';
@@ -22,14 +23,19 @@ import { useState } from 'react';
 
 export function InterviewerSchedulePage() {
   const { user, token } = useAuth();
-  const { data: bookings, isLoading: loadingBookings, error: bookingsError } = useAssignedBookings(token);
-  const { data: demosData, isLoading: loadingDemos } = useDemos(token);
+  const {
+    data: bookings,
+    isLoading: loadingBookings,
+    error: bookingsError,
+    refetch: refetchBookings,
+  } = useAssignedBookings(token);
+  const { data: demosData, isLoading: loadingDemos, error: demosError, refetch: refetchDemos } = useDemos(token);
   const markAttendance = useMarkAttendance(token);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const timezone = user?.timezone || detectUserTimezone();
   const isLoading = loadingBookings || loadingDemos;
-  const error = bookingsError;
+  const error = bookingsError ?? demosError;
 
   const mine = (bookings ?? []).filter((b: BookingDTO) => b.interviewerId === user?.id);
   const upcoming = mine.filter(isUpcoming);
@@ -45,7 +51,7 @@ export function InterviewerSchedulePage() {
       });
       setNotice(`Attendance saved for ${booking.candidateName}.`);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unknown error');
+      setActionError(getErrorMessage(err));
     }
   }
 
@@ -123,7 +129,16 @@ export function InterviewerSchedulePage() {
 
       {actionError && <Alert tone="error">{actionError}</Alert>}
       {notice && <Alert tone="success">{notice}</Alert>}
-      {error && <ErrorState message={error.message} />}
+      {error && (
+        <ErrorState
+          title="Couldn't load your schedule"
+          error={error}
+          onRetry={() => {
+            void refetchBookings();
+            void refetchDemos();
+          }}
+        />
+      )}
       {isLoading && <LoadingState label="Loading your schedule..." />}
 
       {bookings && (

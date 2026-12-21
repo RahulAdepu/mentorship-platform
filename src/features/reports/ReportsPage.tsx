@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Download } from 'lucide-react';
-import { LoadingState } from '@/components/feedback/States';
+import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
@@ -11,7 +11,9 @@ import { humanize } from '@/features/shared/format';
 import { PageHeader } from '@/features/shared/PageHeader';
 import { useReport, useExport } from '@/hooks/useReports';
 import { buildCsv, downloadCsv } from '@/lib/csv';
+import { getErrorMessage } from '@/lib/errorMessages';
 import { OUTCOME_LABELS } from '@/lib/evaluations';
+import { plural } from '@/lib/plural';
 import { CANONICAL_TIMEZONE } from '@/lib/timezone';
 import type { EvaluationOutcome, ExportKind } from '@/types/domain';
 
@@ -68,7 +70,7 @@ export function ReportsPage() {
     try {
       const file = await exportMut.mutateAsync({ ...range, kind });
       downloadCsv(file.filename, buildCsv(file.headers, file.rows));
-      setNotice(`${file.filename} downloaded with ${file.rows.length} ${file.rows.length === 1 ? 'row' : 'rows'}.`);
+      setNotice(`${file.filename} downloaded with ${plural(file.rows.length, 'row')}.`);
     } catch {
       // exportMut.error will show
     }
@@ -103,13 +105,9 @@ export function ReportsPage() {
         </Button>
       </form>
 
-      {exportMut.error && (
-        <Alert tone="error">{exportMut.error instanceof Error ? exportMut.error.message : 'Export failed.'}</Alert>
-      )}
-      {reportMut.error && (
-        <Alert tone="error">
-          {reportMut.error instanceof Error ? reportMut.error.message : 'Failed to load report.'}
-        </Alert>
+      {exportMut.error && <Alert tone="error">{getErrorMessage(exportMut.error)}</Alert>}
+      {reportMut.error && !reportMut.isPending && (
+        <ErrorState title="Couldn't build the report" error={reportMut.error} onRetry={() => reportMut.mutate(range)} />
       )}
       {notice && <Alert tone="success">{notice}</Alert>}
       {reportMut.isPending && <LoadingState label="Building report..." />}

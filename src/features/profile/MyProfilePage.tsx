@@ -8,6 +8,7 @@ import { Toast } from '@/components/ui/Toast';
 import { useAuth } from '@/features/auth/AuthContext';
 import { PageHeader } from '@/features/shared/PageHeader';
 import { useProfile, useUpdateProfile } from '@/hooks/useProfile';
+import { getErrorMessage } from '@/lib/errorMessages';
 import { isAdminRole } from '@/lib/rbac';
 import { ProfileEditor } from './ProfileEditor';
 import { ProfileView } from './ProfileView';
@@ -45,7 +46,7 @@ export function MyProfilePage() {
         setEditing(false);
         setToast('Profile saved.');
       },
-      onError: (err) => setServerError(err.message),
+      onError: (err) => setServerError(getErrorMessage(err)),
     });
   }
 
@@ -67,7 +68,7 @@ export function MyProfilePage() {
     body = (
       <ErrorState
         title="Couldn't load your profile"
-        message={profileQuery.error?.message ?? 'Please try again.'}
+        error={profileQuery.error}
         onRetry={() => void profileQuery.refetch()}
       />
     );

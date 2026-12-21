@@ -12,6 +12,7 @@ import { Textarea } from '@/components/ui/Textarea';
 import { useAuth } from '@/features/auth/AuthContext';
 import { formatIst, hasStarted, statusTone } from '@/features/shared/format';
 import { PageHeader } from '@/features/shared/PageHeader';
+import { getErrorMessage } from '@/lib/errorMessages';
 import { OUTCOME_LABELS } from '@/lib/evaluations';
 import { hasPermission } from '@/lib/rbac';
 import { useAssignedBookings, useEvaluations, useSaveEvaluation, usePublishEvaluation } from '@/hooks/useEvaluations';
@@ -29,9 +30,12 @@ interface Draft {
 
 export function EvaluationsPage() {
   const { user, token } = useAuth();
-  const { data: bookings, isLoading: loadingBookings, error: bookingsError } = useAssignedBookings(token);
-  const { data: evaluations, isLoading: loadingEvals, error: evalsError } = useEvaluations(token);
-  const { data: settings, isLoading: loadingSettings } = useSettings(token);
+  const bookingsQuery = useAssignedBookings(token);
+  const evaluationsQuery = useEvaluations(token);
+  const settingsQuery = useSettings(token);
+  const { data: bookings, isLoading: loadingBookings, error: bookingsError } = bookingsQuery;
+  const { data: evaluations, isLoading: loadingEvals, error: evalsError } = evaluationsQuery;
+  const { data: settings, isLoading: loadingSettings, error: settingsError } = settingsQuery;
   const saveEvaluation = useSaveEvaluation(token);
   const publishEvaluation = usePublishEvaluation(token);
   const [params, setParams] = useSearchParams();
@@ -41,7 +45,7 @@ export function EvaluationsPage() {
   const linkedBooking = params.get('booking');
   const canPublish = user ? hasPermission(user.role, 'evaluations.publish') : false;
   const isLoading = loadingBookings || loadingEvals || loadingSettings;
-  const error = bookingsError || evalsError;
+  const error = bookingsError || evalsError || settingsError;
 
   function openCard(booking: Pick<BookingDTO, 'id' | 'candidateName'>, existing?: EvaluationDTO) {
     setActionError(null);
@@ -79,7 +83,7 @@ export function EvaluationsPage() {
       setNotice(`Scorecard saved for ${draft.candidateName}. The candidate cannot see it until an admin publishes it.`);
       setDraft(null);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unknown error');
+      setActionError(getErrorMessage(err));
     }
   }
 
@@ -91,7 +95,7 @@ export function EvaluationsPage() {
         ev.isPublished ? 'Withdrawn. The candidate can no longer see it.' : `Published to ${ev.candidateName}.`,
       );
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unknown error');
+      setActionError(getErrorMessage(err));
     }
   }
 
@@ -113,7 +117,17 @@ export function EvaluationsPage() {
 
       {!draft && actionError && <Alert tone="error">{actionError}</Alert>}
       {notice && <Alert tone="success">{notice}</Alert>}
-      {error && <ErrorState message={error.message} />}
+      {error && (
+        <ErrorState
+          title="Couldn't load scorecards"
+          error={error}
+          onRetry={() => {
+            void bookingsQuery.refetch();
+            void evaluationsQuery.refetch();
+            void settingsQuery.refetch();
+          }}
+        />
+      )}
       {isLoading && <LoadingState label="Loading scorecards..." />}
 
       {bookings && evaluations && settings && (

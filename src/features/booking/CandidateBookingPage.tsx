@@ -10,6 +10,7 @@ import { Modal } from '@/components/ui/Modal';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
 import { isUpcoming } from '@/features/shared/format';
+import { getErrorMessage } from '@/lib/errorMessages';
 import { getUpcomingSaturdaysIst } from '@/lib/scheduling';
 import { detectUserTimezone, formatDualTime } from '@/lib/timezone';
 import { createRequestId } from '@/lib/validators';
@@ -99,7 +100,7 @@ export function CandidateBookingPage() {
         setActionSuccess(`Interview confirmed for ${data.slotDateIst} (${data.slotLabel}).`);
       }
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unknown error');
+      setActionError(getErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -119,7 +120,7 @@ export function CandidateBookingPage() {
       setCancelReason('');
       setActionSuccess('Your booking has been cancelled and the seat released.');
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unknown error');
+      setActionError(getErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -241,7 +242,7 @@ export function CandidateBookingPage() {
       {loading ? (
         <LoadingState label="Loading Saturday slots..." />
       ) : loadError ? (
-        <ErrorState message={loadError.message} onRetry={reload} />
+        <ErrorState title="Couldn't load slots" error={loadError} onRetry={reload} />
       ) : slots.length === 0 ? (
         <EmptyState
           icon={<CalendarClock className="h-6 w-6" aria-hidden="true" />}

@@ -18,17 +18,37 @@ export function CandidateDashboardPage() {
   const navigate = useNavigate();
   const userTz = user?.timezone || detectUserTimezone();
 
-  const { data: settings, isLoading: settingsLoading, error: settingsError } = useSettings(token);
-  const { data: bookings = [], isLoading: bookingsLoading } = useMyBookings(token);
+  const {
+    data: settings,
+    isLoading: settingsLoading,
+    error: settingsError,
+    refetch: refetchSettings,
+  } = useSettings(token);
+  const {
+    data: bookings = [],
+    isLoading: bookingsLoading,
+    error: bookingsError,
+    refetch: refetchBookings,
+  } = useMyBookings(token);
   const { data: results = [] } = useMyResults(token);
   const { data: waitlists = [] } = useMyWaitlists(token);
   const { data: switches = [] } = useMySwitchRequests(token);
 
   const loading = settingsLoading || bookingsLoading;
-  const error = settingsError;
+  const error = settingsError ?? bookingsError;
 
   if (loading) return <LoadingState label="Loading your dashboard..." />;
-  if (error) return <ErrorState message={error.message} />;
+  if (error)
+    return (
+      <ErrorState
+        title="Couldn't load your dashboard"
+        error={error}
+        onRetry={() => {
+          void refetchSettings();
+          void refetchBookings();
+        }}
+      />
+    );
 
   const activeBooking = bookings.find(isUpcoming) ?? null;
   const completedCount = bookings.filter((b) => b.status === 'COMPLETED').length;

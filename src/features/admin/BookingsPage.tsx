@@ -6,6 +6,7 @@ import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
@@ -14,6 +15,7 @@ import { Tabs } from '@/components/ui/Tabs';
 import { useAuth } from '@/features/auth/AuthContext';
 import { activeStaff, formatIst, humanize, isUpcoming, statusTone } from '@/features/shared/format';
 import { PageHeader } from '@/features/shared/PageHeader';
+import { getErrorMessage } from '@/lib/errorMessages';
 import { ViewProfileButton } from '@/features/profile/ViewProfileDialog';
 import { useAllBookings } from '@/hooks/useBookings';
 import { useSlots } from '@/hooks/useSlots';
@@ -44,14 +46,18 @@ export function BookingsPage() {
   const requested = params.get('tab');
   const tab: Tab = requested === 'waitlist' || requested === 'switches' ? requested : 'bookings';
 
-  const { data: bookingsData = [], isLoading: bookingsLoading, error: bookingsError } = useAllBookings(token);
-  const { data: waitlistsData = [] } = useAllWaitlists(token);
-  const { data: switchesData = [] } = useAllSwitchRequests(token);
+  const bookingsQuery = useAllBookings(token);
+  const waitlistsQuery = useAllWaitlists(token);
+  const switchesQuery = useAllSwitchRequests(token);
+  const { data: bookingsData = [] } = bookingsQuery;
+  const { data: waitlistsData = [] } = waitlistsQuery;
+  const { data: switchesData = [] } = switchesQuery;
   const { data: usersData = [] } = useUsers(token);
   const { data: slotsData = [] } = useSlots(token);
 
-  const loading = bookingsLoading;
-  const error = bookingsError;
+  // Each tab shows its own list's loading / error state; the page waits for the bookings list.
+  const loading = bookingsQuery.isLoading;
+  const error = bookingsQuery.error;
 
   const manualBooking = useManualBooking(token);
   const cancelBookingMut = useCancelBooking(token);
@@ -67,6 +73,7 @@ export function BookingsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<WaitlistDTO | null>(null);
 
   function open(next: Dialog) {
     setActionError(null);
@@ -86,7 +93,7 @@ export function BookingsPage() {
       setNotice(successMsg);
       setDialog(null);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unknown error');
+      setActionError(getErrorMessage(err));
     } finally {
       setBusy(null);
     }
@@ -157,7 +164,9 @@ export function BookingsPage() {
 
       {!dialog && actionError && <Alert tone="error">{actionError}</Alert>}
       {notice && <Alert tone="success">{notice}</Alert>}
-      {error && <ErrorState message={error.message} />}
+      {error && (
+        <ErrorState title="Couldn't load bookings" error={error} onRetry={() => void bookingsQuery.refetch()} />
+      )}
       {loading && !error && <LoadingState label="Loading bookings..." />}
 
       {!loading && !error && (
@@ -247,7 +256,15 @@ export function BookingsPage() {
           )}
 
           {tab === 'waitlist' &&
-            (waitlistsData.length === 0 ? (
+            (waitlistsQuery.isLoading ? (
+              <LoadingState label="Loading the waiting list..." />
+            ) : waitlistsQuery.error ? (
+              <ErrorState
+                title="Couldn't load the waiting list"
+                error={waitlistsQuery.error}
+                onRetry={() => void waitlistsQuery.refetch()}
+              />
+            ) : waitlistsData.length === 0 ? (
               <EmptyState
                 title="The waiting list is empty"
                 description="Candidates can join it when a Saturday is full."
@@ -294,18 +311,7 @@ export function BookingsPage() {
                         >
                           Book for them
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={busy !== null}
-                          onClick={() =>
-                            void change(
-                              w.id,
-                              () => updateWaitlistStatus.mutateAsync({ waitlistId: w.id, status: 'CANCELLED' }),
-                              'Removed from the waiting list.',
-                            )
-                          }
-                        >
+                        <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => setRemoveTarget(w)}>
                           Remove
                         </Button>
                       </div>
@@ -316,7 +322,15 @@ export function BookingsPage() {
             ))}
 
           {tab === 'switches' &&
-            (switchesData.length === 0 ? (
+            (switchesQuery.isLoading ? (
+              <LoadingState label="Loading switch requests..." />
+            ) : switchesQuery.error ? (
+              <ErrorState
+                title="Couldn't load switch requests"
+                error={switchesQuery.error}
+                onRetry={() => void switchesQuery.refetch()}
+              />
+            ) : switchesData.length === 0 ? (
               <EmptyState title="No switch requests" description="Requests to move to another slot appear here." />
             ) : (
               <div className="space-y-3">
@@ -434,6 +448,25 @@ export function BookingsPage() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={removeTarget !== null}
+        title={`Remove ${removeTarget?.candidateName ?? 'this candidate'} from the waiting list?`}
+        description="They lose their place in line. They can join again later, at the back."
+        confirmLabel="Remove from list"
+        isLoading={busy === removeTarget?.id}
+        onConfirm={() => {
+          const w = removeTarget;
+          setRemoveTarget(null);
+          if (w)
+            void change(
+              w.id,
+              () => updateWaitlistStatus.mutateAsync({ waitlistId: w.id, status: 'CANCELLED' }),
+              'Removed from the waiting list.',
+            );
+        }}
+        onCancel={() => setRemoveTarget(null)}
+      />
     </div>
   );
 }

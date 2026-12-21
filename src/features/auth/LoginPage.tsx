@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/Input';
 import { DemoBanner } from '@/components/layout/DemoBanner';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getHomeRouteForRole, ROLE_LABELS } from '@/lib/rbac';
+import { friendlyMessage } from '@/lib/errorMessages';
 import { isValidEmail, isValidOtp } from '@/lib/validators';
 import { detectUserTimezone } from '@/lib/timezone';
 import { isLocalDevAdapter } from '@/services/apiClient';
@@ -41,7 +42,7 @@ export function LoginPage() {
     setSubmitting(false);
 
     if (!result.ok) {
-      setError(result.error.message);
+      setError(friendlyMessage(result.error.code, result.error.message));
       return;
     }
 
@@ -64,7 +65,7 @@ export function LoginPage() {
     setSubmitting(false);
 
     if (!result.ok) {
-      setError(result.error.message);
+      setError(friendlyMessage(result.error.code, result.error.message));
       return;
     }
 

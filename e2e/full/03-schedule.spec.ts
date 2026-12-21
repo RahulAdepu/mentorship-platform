@@ -46,6 +46,10 @@ test.describe('Schedule & slots', () => {
 
     // Regenerating an unbooked day is allowed.
     await page.getByRole('button', { name: 'Regenerate unbooked day' }).click();
+    await page
+      .getByRole('dialog', { name: `Regenerate ${SATURDAY}?` })
+      .getByRole('button', { name: 'Regenerate slots' })
+      .click();
     await expect(page.getByText(new RegExp(`Generated \\d+ slots .* for ${SATURDAY}`))).toBeVisible();
 
     // Slot 1 gets a single seat (used to test a full slot), Slot 2 is blocked.

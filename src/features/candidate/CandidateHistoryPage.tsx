@@ -4,12 +4,14 @@ import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
 import { isUpcoming } from '@/features/shared/format';
+import { getErrorMessage } from '@/lib/errorMessages';
 import { getUpcomingSaturdaysIst } from '@/lib/scheduling';
 import { detectUserTimezone, formatDualTime } from '@/lib/timezone';
 import {
@@ -42,11 +44,19 @@ export function CandidateHistoryPage() {
   const [switchTargetSlotId, setSwitchTargetSlotId] = useState('');
   const [switchReason, setSwitchReason] = useState('');
 
+  // Confirmation before leaving a waiting list or withdrawing a switch request
+  const [confirming, setConfirming] = useState<{ kind: 'leave' | 'withdraw'; id: string } | null>(null);
+
   const { data: bookings = [], isLoading: bLoading, error: bError, refetch: refetchBookings } = useMyBookings(token);
-  const { data: results = [], isLoading: rLoading, error: rError } = useMyResults(token);
-  const { data: waitlists = [], isLoading: wLoading, error: wError } = useMyWaitlists(token);
-  const { data: switches = [], isLoading: swLoading, error: swError } = useMySwitchRequests(token);
-  const { data: allSlots = [], isLoading: slLoading, error: slError } = useSlots(token);
+  const { data: results = [], isLoading: rLoading, error: rError, refetch: refetchResults } = useMyResults(token);
+  const { data: waitlists = [], isLoading: wLoading, error: wError, refetch: refetchWaitlists } = useMyWaitlists(token);
+  const {
+    data: switches = [],
+    isLoading: swLoading,
+    error: swError,
+    refetch: refetchSwitches,
+  } = useMySwitchRequests(token);
+  const { data: allSlots = [], isLoading: slLoading, error: slError, refetch: refetchSlots } = useSlots(token);
 
   const loading = bLoading || rLoading || wLoading || swLoading || slLoading;
   const loadError = bError ?? rError ?? wError ?? swError ?? slError;
@@ -69,6 +79,10 @@ export function CandidateHistoryPage() {
 
   function refetchAll() {
     void refetchBookings();
+    void refetchResults();
+    void refetchWaitlists();
+    void refetchSwitches();
+    void refetchSlots();
   }
 
   function handleJoinWaitlist(e: FormEvent) {
@@ -81,7 +95,7 @@ export function CandidateHistoryPage() {
         onSuccess: (data) => {
           setActionSuccess(`Joined waitlist for ${data.targetDateIst} at position #${data.position}.`);
         },
-        onError: (err) => setActionError(err.message),
+        onError: (err) => setActionError(getErrorMessage(err)),
       },
     );
   }
@@ -91,7 +105,7 @@ export function CandidateHistoryPage() {
     setActionSuccess(null);
     leaveWaitlistMutation.mutate(id, {
       onSuccess: () => setActionSuccess('Removed from waiting list.'),
-      onError: (err) => setActionError(err.message),
+      onError: (err) => setActionError(getErrorMessage(err)),
     });
   }
 
@@ -116,7 +130,7 @@ export function CandidateHistoryPage() {
           setSwitchTargetSlotId('');
           setActionSuccess('Slot-switch request submitted for review.');
         },
-        onError: (err) => setActionError(err.message),
+        onError: (err) => setActionError(getErrorMessage(err)),
       },
     );
   }
@@ -126,7 +140,7 @@ export function CandidateHistoryPage() {
     setActionSuccess(null);
     cancelSwitchMutation.mutate(id, {
       onSuccess: () => setActionSuccess('Slot-switch request cancelled.'),
-      onError: (err) => setActionError(err.message),
+      onError: (err) => setActionError(getErrorMessage(err)),
     });
   }
 
@@ -182,7 +196,7 @@ export function CandidateHistoryPage() {
       {loading ? (
         <LoadingState label="Loading your records..." />
       ) : loadError ? (
-        <ErrorState message={loadError.message} onRetry={refetchAll} />
+        <ErrorState title="Couldn't load your records" error={loadError} onRetry={refetchAll} />
       ) : tab === 'history' ? (
         <div className="space-y-6">
           {/* Published Results */}
@@ -250,6 +264,7 @@ export function CandidateHistoryPage() {
                           {b.slotDateIst} · {b.slotLabel}
                         </p>
                         <p className="text-xs text-ink-muted">{dual.ist}</p>
+                        {!dual.sameAsIst && <p className="text-xs text-ink-muted">Your time: {dual.local}</p>}
                         {b.topicNote && <p className="mt-0.5 text-xs text-ink-muted">Topic: {b.topicNote}</p>}
                         {b.cancelReason && (
                           <p className="mt-0.5 text-xs text-red-600 dark:text-red-400">Reason: {b.cancelReason}</p>
@@ -349,7 +364,11 @@ export function CandidateHistoryPage() {
                         {req.status}
                       </Badge>
                       {(req.status === 'PENDING' || req.status === 'COUNTERPARTY_ACCEPTED') && (
-                        <Button variant="secondary" size="sm" onClick={() => void handleCancelSwitch(req.id)}>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setConfirming({ kind: 'withdraw', id: req.id })}
+                        >
                           Cancel
                         </Button>
                       )}
@@ -409,7 +428,11 @@ export function CandidateHistoryPage() {
                         {w.status}
                       </Badge>
                       {(w.status === 'WAITING' || w.status === 'OFFERED') && (
-                        <Button variant="secondary" size="sm" onClick={() => void handleLeaveWaitlist(w.id)}>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setConfirming({ kind: 'leave', id: w.id })}
+                        >
                           Leave
                         </Button>
                       )}
@@ -421,6 +444,33 @@ export function CandidateHistoryPage() {
           </Card>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirming?.kind === 'leave'}
+        title="Leave the waiting list?"
+        description="You lose your place in line. If you join again you go to the back."
+        confirmLabel="Leave waiting list"
+        cancelLabel="Stay in line"
+        isLoading={leaveWaitlistMutation.isPending}
+        onConfirm={() => {
+          if (confirming) handleLeaveWaitlist(confirming.id);
+          setConfirming(null);
+        }}
+        onCancel={() => setConfirming(null)}
+      />
+      <ConfirmDialog
+        open={confirming?.kind === 'withdraw'}
+        title="Withdraw this switch request?"
+        description="Your current booking stays as it is. You can ask again later."
+        confirmLabel="Withdraw request"
+        cancelLabel="Keep request"
+        isLoading={cancelSwitchMutation.isPending}
+        onConfirm={() => {
+          if (confirming) handleCancelSwitch(confirming.id);
+          setConfirming(null);
+        }}
+        onCancel={() => setConfirming(null)}
+      />
     </div>
   );
 }

@@ -55,6 +55,10 @@ test.describe('Settings', () => {
     await waitForLoaded(admin.page);
     await expect(admin.page.getByRole('heading', { name: 'Bookings are open' })).toBeVisible();
     await admin.page.getByRole('button', { name: 'Close bookings' }).click();
+    // Closing asks first.
+    const confirmClose = admin.page.getByRole('dialog', { name: 'Close bookings?' });
+    await expect(confirmClose).toContainText('Existing bookings stay.');
+    await confirmClose.getByRole('button', { name: 'Close bookings' }).click();
     await expect(admin.page.getByText('Bookings closed.')).toBeVisible();
     await expect(admin.page.getByRole('heading', { name: 'Bookings are closed' })).toBeVisible();
 
