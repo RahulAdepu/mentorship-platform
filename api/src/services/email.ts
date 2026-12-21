@@ -8,15 +8,25 @@ export class EmailNotConfiguredError extends Error {
 /** Resend's shared test sender: works without a verified domain, but only delivers to the Resend account owner. */
 export const DEFAULT_EMAIL_FROM = 'Mentorship Platform <onboarding@resend.dev>';
 
+const RESEND_URL = 'https://api.resend.com/emails';
+
+/** A mail-sink URL for local end-to-end tests; never honored in deployed environments. */
+export function emailApiUrl(env: { APP_ENV?: string; EMAIL_API_URL?: string }): string {
+  return env.EMAIL_API_URL && (env.APP_ENV === 'development' || env.APP_ENV === 'test')
+    ? env.EMAIL_API_URL
+    : RESEND_URL;
+}
+
 export async function sendEmail(
   apiKey: string,
   to: string,
   subject: string,
   body: string,
   from: string = DEFAULT_EMAIL_FROM,
+  apiUrl: string = RESEND_URL,
 ): Promise<void> {
   if (!apiKey) throw new EmailNotConfiguredError();
-  const resp = await fetch('https://api.resend.com/emails', {
+  const resp = await fetch(apiUrl, {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({

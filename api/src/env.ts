@@ -10,6 +10,8 @@ export interface Env {
   RESEND_API_KEY: string;
   /** Sender for outgoing mail; must be on a domain verified in Resend. */
   EMAIL_FROM?: string;
+  /** Local/test only: send mail to this URL instead of Resend (ignored unless APP_ENV is development or test). */
+  EMAIL_API_URL?: string;
   GOOGLE_CALENDAR_CREDENTIALS?: string;
   GOOGLE_CALENDAR_ID?: string;
 }

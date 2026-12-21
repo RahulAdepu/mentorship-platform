@@ -5,7 +5,7 @@ import { AppError } from '../lib/errors';
 import { ok } from '../lib/response';
 import { appendAudit } from '../db/audit';
 import { authorize } from '../middleware/rbac';
-import { sendEmail } from '../services/email';
+import { sendEmail, emailApiUrl } from '../services/email';
 import { getDb, type DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
 
@@ -88,7 +88,7 @@ export interface ProcessResult {
  */
 export async function processNotificationQueue(
   db: DrizzleDb,
-  mail: Partial<Pick<Env, 'RESEND_API_KEY' | 'EMAIL_FROM'>>,
+  mail: Partial<Pick<Env, 'RESEND_API_KEY' | 'EMAIL_FROM' | 'EMAIL_API_URL' | 'APP_ENV'>>,
 ): Promise<ProcessResult> {
   const resendApiKey = mail.RESEND_API_KEY;
   if (!resendApiKey) return { sent: 0, failed: 0, processed: 0, skipped: 'EMAIL_NOT_CONFIGURED' };
@@ -140,7 +140,14 @@ export async function processNotificationQueue(
 
     try {
       const rendered = renderEmailBody(n.template);
-      await sendEmail(resendApiKey, n.recipientEmail, rendered.subject, rendered.body, mail.EMAIL_FROM || undefined);
+      await sendEmail(
+        resendApiKey,
+        n.recipientEmail,
+        rendered.subject,
+        rendered.body,
+        mail.EMAIL_FROM || undefined,
+        emailApiUrl(mail),
+      );
       await db
         .update(schema.notifications)
         .set({

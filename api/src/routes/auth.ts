@@ -8,7 +8,7 @@ import { normalizeEmail, isValidEmail } from '../lib/validate';
 import { ok } from '../lib/response';
 import { appendAudit } from '../db/audit';
 import { loadSettings } from '../services/settings';
-import { sendEmail } from '../services/email';
+import { sendEmail, emailApiUrl } from '../services/email';
 import { getDb } from '../db/drizzle';
 import * as schema from '../db/schema';
 
@@ -184,6 +184,7 @@ export function authRoutes() {
         'Your Mentorship Platform verification code',
         `Your one-time verification code is: ${otpCode}\n\nThis code expires in 10 minutes. If you did not request it, ignore this email.`,
         c.env.EMAIL_FROM || undefined,
+        emailApiUrl(c.env),
       );
     } catch (err) {
       console.error(
