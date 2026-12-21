@@ -92,11 +92,3 @@ export function authRateLimit(): MiddlewareHandler {
     skip: (c) => c.req.method === 'GET' && c.req.path === '/auth/session',
   });
 }
-
-export function writeRateLimit(): MiddlewareHandler {
-  return rateLimit({ windowMs: 60_000, max: 20 });
-}
-
-export function readRateLimit(): MiddlewareHandler {
-  return rateLimit({ windowMs: 60_000, max: 60 });
-}

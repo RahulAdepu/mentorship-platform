@@ -42,7 +42,3 @@ export async function loadSettings(db: DrizzleDb): Promise<PlatformSettings> {
   }
   return { ...DEFAULTS, ...stored } as PlatformSettings;
 }
-
-export function getDefaults(): PlatformSettings {
-  return { ...DEFAULTS };
-}

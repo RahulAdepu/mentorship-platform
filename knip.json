@@ -1,0 +1,28 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": [
+    "scripts/*.ts",
+    "api-e2e/**/*.e2e.test.ts",
+    "api-e2e/vitest.config.ts",
+    "e2e/full/auth.setup.ts",
+    "e2e/**/*.mjs",
+    "api-e2e/*.mjs",
+    "api/src/**/*.d.ts"
+  ],
+  "project": [
+    "src/**/*.{ts,tsx}",
+    "api/src/**/*.ts",
+    "shared/**/*.ts",
+    "scripts/**/*.ts",
+    "tests/**/*.{ts,tsx}",
+    "e2e/**/*.{ts,mjs}",
+    "api-e2e/**/*.{ts,mjs}"
+  ],
+  "ignoreExportsUsedInFile": true,
+  "ignoreDependencies": ["googleapis"],
+  "ignoreIssues": {
+    "src/components/ui/**": ["exports", "types"],
+    "shared/types.ts": ["types"],
+    "api/src/db/schema.ts": ["exports"]
+  }
+}

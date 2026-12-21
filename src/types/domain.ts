@@ -49,44 +49,6 @@ export interface UserDTO {
   lastLoginAt: string | null;
 }
 
-export interface UserRecord extends BaseRecord, UserDTO {}
-
-export interface SessionRecord {
-  tokenHash: string;
-  userId: string;
-  expiresAt: string;
-  revokedAt: string | null;
-  createdAt: string;
-}
-
-export interface AuthChallengeRecord {
-  id: string;
-  email: string;
-  codeHash: string;
-  expiresAt: string;
-  attempts: number;
-  consumedAt: string | null;
-  createdAt: string;
-}
-
-export interface CandidateRecord extends BaseRecord {
-  userId: string;
-  cohort: string;
-  track: string;
-  phone: string;
-  profileLink: string;
-  adminNotes: string;
-  status: 'ACTIVE' | 'ARCHIVED';
-}
-
-export interface InterviewerRecord extends BaseRecord {
-  userId: string;
-  specialties: string[];
-  maxDailyInterviews: number;
-  meetingLink: string;
-  isActive: boolean;
-}
-
 export interface InterviewSlotRecord extends BaseRecord {
   dateIst: string; // YYYY-MM-DD (Saturday only)
   startUtc: string;
@@ -139,20 +101,6 @@ export interface BookingDTO {
   rescheduledFromId: string | null;
   createdAt: string;
   updatedAt: string;
-}
-
-export interface BookingRecord extends BaseRecord {
-  slotId: string;
-  candidateId: string;
-  interviewerId: string | null;
-  status: BookingStatus;
-  attendance: AttendanceStatus;
-  topicNote: string;
-  cancelReason: string;
-  calendarEventId: string | null;
-  calendarSyncStatus: CalendarSyncStatus;
-  rescheduledFromId: string | null;
-  idempotencyKey: string;
 }
 
 export interface CriterionScore {
@@ -285,17 +233,6 @@ export interface AuditEventDTO {
   entityType: string;
   entityId: string;
   summary: string;
-}
-
-export interface AuditLogRecord extends AuditEventDTO {
-  diffSanitizedJson: string;
-}
-
-export interface SystemSettingRecord {
-  key: string;
-  valueJson: string;
-  updatedBy: string;
-  updatedAt: string;
 }
 
 export interface PanelBreakSetting {

@@ -1,4 +1,3 @@
-import type { MiddlewareHandler } from 'hono';
 import type { Permission, Role } from '../../../shared/types';
 import { AppError } from '../lib/errors';
 
@@ -32,17 +31,6 @@ export function hasPermission(role: Role, permission: Permission): boolean {
 
 export function isAdmin(role: Role): boolean {
   return role === 'FOUNDER' || role === 'CO_FOUNDER';
-}
-
-export function requirePermission(permission: Permission): MiddlewareHandler {
-  return async (c, next) => {
-    const actor = c.get('actor');
-    if (!actor) throw new AppError('UNAUTHORIZED', 'Authentication required.', 401);
-    if (!hasPermission(actor.role, permission)) {
-      throw new AppError('FORBIDDEN', 'You do not have permission for this action.', 403);
-    }
-    await next();
-  };
 }
 
 export function authorize(role: Role, permission: Permission): void {

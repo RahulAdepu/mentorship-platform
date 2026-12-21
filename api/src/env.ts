@@ -16,11 +16,6 @@ export interface Env {
   GOOGLE_CALENDAR_ID?: string;
 }
 
-export interface AppContext {
-  requestId: string;
-  actor: ActorInfo | null;
-}
-
 export interface ActorInfo {
   id: string;
   email: string;
