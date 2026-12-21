@@ -51,29 +51,51 @@ import type {
   VerifyOtpPayload,
 } from '@/services/contract';
 
+let warnedInvalidBaseUrl = false;
+
+/**
+ * Returns VITE_API_URL only when it is an absolute http(s) URL (without a trailing slash).
+ * Anything else — empty, or junk such as the literal "unset" — means same origin (''), where
+ * Vercel rewrites /api, /auth and /health to the Worker. Invalid values are warned about once.
+ */
+export function resolveApiBaseUrl(raw: unknown): string {
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  if (!value) return '';
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'http:' || url.protocol === 'https:') return url.href.replace(/\/+$/, '');
+  } catch {
+    // Not an absolute URL; fall through to same origin.
+  }
+  if (!warnedInvalidBaseUrl) {
+    warnedInvalidBaseUrl = true;
+    console.warn(`Ignoring invalid VITE_API_URL ${JSON.stringify(value)}; using same-origin API paths instead.`);
+  }
+  return '';
+}
+
 export class D1ApiAdapter implements ApiAdapter {
   readonly mode = 'd1' as const;
   private readonly baseUrl: string;
 
-  constructor(baseUrl: string) {
-    this.baseUrl = baseUrl.trim().replace(/\/+$/, '');
+  constructor(baseUrl: unknown) {
+    this.baseUrl = resolveApiBaseUrl(baseUrl);
   }
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<ApiResult<T>> {
     const requestId = createRequestId();
-    try {
-      const opts: RequestInit = {
-        method,
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId },
-      };
-      if (body !== undefined) opts.body = JSON.stringify(body);
+    const opts: RequestInit = {
+      method,
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId },
+    };
+    if (body !== undefined) opts.body = JSON.stringify(body);
 
-      const res = await fetch(`${this.baseUrl}${path}`, opts);
-      const data = (await res.json()) as ApiResult<T>;
-      if (data && typeof data.ok === 'boolean') return data;
-      return { ok: false, requestId, error: { code: 'INTERNAL_ERROR', message: 'Unexpected server response.' } };
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl}${path}`, opts);
     } catch {
+      // Only a failed fetch (offline, DNS, CORS, aborted) is a network error.
       return {
         ok: false,
         requestId,
@@ -83,6 +105,20 @@ export class D1ApiAdapter implements ApiAdapter {
         },
       };
     }
+
+    const unexpected: ApiResult<T> = {
+      ok: false,
+      requestId,
+      error: { code: 'INTERNAL_ERROR', message: `Unexpected server response (${res.status}).` },
+    };
+    let data: unknown;
+    try {
+      data = await res.json();
+    } catch {
+      return unexpected; // e.g. an HTML error page from the proxy
+    }
+    if (data && typeof (data as { ok?: unknown }).ok === 'boolean') return data as ApiResult<T>;
+    return unexpected;
   }
 
   private get<T>(path: string) {
