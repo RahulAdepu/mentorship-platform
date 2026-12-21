@@ -18,6 +18,8 @@ export default defineConfig({
       output: {
         manualChunks: {
           vendor: ['react', 'react-dom', 'react-router-dom'],
+          // Shared validation for the profile form (and the API); cached separately from app code.
+          zod: ['zod'],
         },
       },
     },
