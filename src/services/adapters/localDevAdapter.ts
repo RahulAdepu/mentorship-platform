@@ -2,6 +2,7 @@ import { hasPermission, isAdminRole } from '@/lib/rbac';
 import { isValidDateIst } from '@/lib/scheduling';
 import { createRequestId, isSafeHttpUrl } from '@/lib/validators';
 import { CHANGE_REQUEST_TRANSITIONS, OUTCOME_LABELS, overallScore } from '@/lib/evaluations';
+import { validateMyProfile } from '../../../shared/profile';
 import { LocalCoreAdapter, sanitizeName, type LocalBookingRecord } from './localCoreAdapter';
 import type {
   ApiAdapter,
@@ -20,6 +21,8 @@ import type {
   UpdateChangeRequestPayload,
   UpdateDemoPayload,
   UpdateWaitlistStatusPayload,
+  UpdateMyProfilePayload,
+  UserProfileDTO,
 } from '@/services/contract';
 import type {
   BookingDTO,
@@ -849,4 +852,111 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
       return { filename: `${payload.kind}_${payload.fromDateIst}_${payload.toDateIst}.csv`, headers, rows };
     });
   }
+
+  // --- My Profile (mirrors api/src/routes/me.ts and GET /api/users/:id/profile) ---
+  private profiles = new Map<string, StoredProfile>([[SAMPLE_PROFILE.userId, SAMPLE_PROFILE]]);
+
+  private withActor<T>(token: string, fn: (actor: UserDTO) => T): Promise<ApiResult<T>> {
+    return this.guarded(token, 'results.view_own', fn); // every role holds results.view_own
+  }
+
+  private toProfileDTO(user: UserDTO, includePhone: boolean): UserProfileDTO {
+    const stored = this.profiles.get(user.id);
+    return {
+      userId: user.id,
+      fullName: user.fullName,
+      email: user.email,
+      role: user.role,
+      timezone: user.timezone,
+      headline: stored?.headline ?? '',
+      bio: stored?.bio ?? '',
+      location: stored?.location ?? '',
+      phone: includePhone ? (stored?.phone ?? null) : null,
+      linkedinUrl: stored?.linkedinUrl ?? null,
+      githubUrl: stored?.githubUrl ?? null,
+      portfolioUrl: stored?.portfolioUrl ?? null,
+      resumeUrl: stored?.resumeUrl ?? null,
+      yearsExperience: stored?.yearsExperience ?? null,
+      skills: copyList(stored?.skills),
+      experience: copyList(stored?.experience),
+      education: copyList(stored?.education),
+      updatedAt: stored?.updatedAt ?? null,
+    };
+  }
+
+  getMyProfile(token: string): Promise<ApiResult<UserProfileDTO>> {
+    return this.withActor(token, (actor) => this.toProfileDTO(actor, true));
+  }
+
+  updateMyProfile(token: string, payload: UpdateMyProfilePayload): Promise<ApiResult<UserProfileDTO>> {
+    return this.withActor(token, (actor) => {
+      const result = validateMyProfile(payload);
+      if (!result.ok) return fail('VALIDATION_ERROR', result.message);
+      const { fullName, timezone, ...profile } = result.data;
+      const user: UserDTO = { ...actor, fullName: fullName ?? actor.fullName, timezone: timezone ?? actor.timezone };
+      this.users.set(user.id, user);
+      this.profiles.set(user.id, { userId: user.id, ...profile, updatedAt: new Date().toISOString() });
+      this.recordAudit(actor, 'profile.updateSelf', 'user_profile', actor.id, 'Updated own profile');
+      return this.toProfileDTO(user, true);
+    });
+  }
+
+  getUserProfile(token: string, userId: string): Promise<ApiResult<UserProfileDTO>> {
+    return this.withActor(token, (actor) => {
+      const admin = isAdminRole(actor.role);
+      const self = actor.id === userId;
+      if (!admin && !self && actor.role !== 'INTERVIEWER') {
+        fail('FORBIDDEN', 'You do not have permission for this action.');
+      }
+      const target = this.users.get(userId);
+      if (!admin && !self) {
+        const assigned =
+          target?.role === 'CANDIDATE' &&
+          Array.from(this.bookings.values()).some(
+            (b) => b.candidateId === target.id && b.interviewerId === actor.id && b.status !== 'CANCELLED',
+          );
+        if (!assigned) fail('FORBIDDEN', 'You can only view candidates assigned to you.');
+      }
+      if (!target) return fail('NOT_FOUND', 'User not found.');
+      return this.toProfileDTO(target, admin || self);
+    });
+  }
 }
+
+type StoredProfile = Omit<UserProfileDTO, 'fullName' | 'email' | 'role' | 'timezone' | 'updatedAt'> & {
+  updatedAt: string;
+};
+
+/** Dev Patel (assigned to the demo interviewer) has a filled-in profile so "View profile" shows something. */
+const SAMPLE_PROFILE: StoredProfile = {
+  userId: 'usr_candidate_02',
+  headline: 'Backend engineer moving into distributed systems',
+  bio: 'Three years building payment APIs. Preparing for senior backend interviews.',
+  location: 'London, UK',
+  phone: '+44 20 7946 0000',
+  linkedinUrl: 'https://www.linkedin.com/in/example',
+  githubUrl: 'https://github.com/example',
+  portfolioUrl: null,
+  resumeUrl: 'https://example.com/dev-patel-resume.pdf',
+  yearsExperience: 3,
+  skills: [
+    { name: 'Go', level: 'ADVANCED' },
+    { name: 'PostgreSQL', level: 'INTERMEDIATE' },
+    { name: 'System design', level: 'BEGINNER' },
+  ],
+  experience: [
+    {
+      company: 'Example Payments',
+      title: 'Software Engineer',
+      startDate: '2023-02',
+      endDate: null,
+      description: 'Payment APIs and ledger services.',
+    },
+  ],
+  education: [
+    { institution: 'University of Example', degree: 'BSc', field: 'Computer Science', startYear: 2019, endYear: 2022 },
+  ],
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
+
+const copyList = <T>(list: T[] | undefined): T[] => (list ? (JSON.parse(JSON.stringify(list)) as T[]) : []);

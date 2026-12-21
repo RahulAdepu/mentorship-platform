@@ -19,7 +19,7 @@ import { CandidateHistoryPage } from '@/features/candidate/CandidateHistoryPage'
 import { EvaluationsPage } from '@/features/interviewer/EvaluationsPage';
 import { InterviewerSchedulePage } from '@/features/interviewer/InterviewerSchedulePage';
 import { OpsPage } from '@/features/ops/OpsPage';
-import { SecurityOverviewPage } from '@/features/portals/SecurityOverviewPage';
+import { MyProfilePage } from '@/features/profile/MyProfilePage';
 import { ReportsPage } from '@/features/reports/ReportsPage';
 import { getHomeRouteForRole } from '@/lib/rbac';
 import type { Role } from '@/types/domain';
@@ -41,7 +41,7 @@ const PAGES: Array<{ path: string; element: ReactNode; roles?: Role[] }> = [
   { path: '/candidate', element: <CandidateDashboardPage />, roles: CANDIDATES },
   { path: '/candidate/slots', element: <CandidateBookingPage />, roles: CANDIDATES },
   { path: '/candidate/history', element: <CandidateHistoryPage />, roles: CANDIDATES },
-  { path: '/security', element: <SecurityOverviewPage /> },
+  { path: '/profile', element: <MyProfilePage /> },
 ];
 
 function HomeRedirect() {

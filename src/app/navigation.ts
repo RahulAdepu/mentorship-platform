@@ -6,7 +6,7 @@ import {
   History,
   LayoutDashboard,
   Settings,
-  Shield,
+  UserRound,
   Users,
   Wrench,
   type LucideIcon,
@@ -36,7 +36,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: 'Candidate Home', to: '/candidate', icon: LayoutDashboard, roles: ['CANDIDATE'] },
   { label: 'Book Slot', to: '/candidate/slots', icon: Calendar, roles: ['CANDIDATE'] },
   { label: 'History & Results', to: '/candidate/history', icon: History, roles: ['CANDIDATE'] },
-  { label: 'Security & RBAC', to: '/security', icon: Shield, roles: [...ADMINS, 'INTERVIEWER', 'CANDIDATE'] },
+  { label: 'My Profile', to: '/profile', icon: UserRound, roles: [...ADMINS, 'INTERVIEWER', 'CANDIDATE'] },
 ];
 
 export function getNavItemsForRole(role: Role): NavItem[] {

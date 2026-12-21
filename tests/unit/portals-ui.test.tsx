@@ -20,7 +20,7 @@ async function completeLogin(email: string) {
   const code = /\b\d{6}\b/.exec(preview.parentElement!.textContent!)![0];
   fireEvent.change(screen.getByLabelText(/6-digit verification code/i), { target: { value: code } });
   fireEvent.click(screen.getByRole('button', { name: /verify & sign in/i }));
-  await screen.findAllByRole('link', { name: /security & rbac/i });
+  await screen.findAllByRole('link', { name: /my profile/i });
 }
 
 const go = (name: RegExp) => fireEvent.click(screen.getAllByRole('link', { name })[0]!);

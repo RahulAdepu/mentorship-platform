@@ -6,7 +6,6 @@ import type {
   UpdateUserRolePayload,
   UpdateUserStatusPayload,
   TransferOwnershipPayload,
-  UpdateSelfProfilePayload,
   ListUsersFilters,
 } from '@/services/contract';
 
@@ -54,14 +53,6 @@ export function useTransferOwnership(token: string | null) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (payload: TransferOwnershipPayload) => apiClient.transferOwnership(token!, payload).then(unwrap),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['users'] }),
-  });
-}
-
-export function useUpdateProfile(token: string | null) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (payload: UpdateSelfProfilePayload) => apiClient.updateSelfProfile(token!, payload).then(unwrap),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['users'] }),
   });
 }

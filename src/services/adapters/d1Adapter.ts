@@ -44,10 +44,12 @@ import type {
   UpdateChangeRequestPayload,
   UpdateDemoPayload,
   UpdateSelfProfilePayload,
+  UpdateMyProfilePayload,
   UpdateSlotPayload,
   UpdateUserRolePayload,
   UpdateUserStatusPayload,
   UpdateWaitlistStatusPayload,
+  UserProfileDTO,
   VerifyOtpPayload,
 } from '@/services/contract';
 
@@ -130,6 +132,9 @@ export class D1ApiAdapter implements ApiAdapter {
   private patch<T>(path: string, body?: unknown) {
     return this.request<T>('PATCH', path, body);
   }
+  private put<T>(path: string, body?: unknown) {
+    return this.request<T>('PUT', path, body);
+  }
   private del<T>(path: string, body?: unknown) {
     return this.request<T>('DELETE', path, body);
   }
@@ -183,6 +188,17 @@ export class D1ApiAdapter implements ApiAdapter {
   }
   listIdentityAudit(_token: string) {
     return this.get<AuditEventDTO[]>('/api/users/audit');
+  }
+
+  // ── My Profile ────────────────────────────────────────
+  getMyProfile(_token: string) {
+    return this.get<UserProfileDTO>('/api/me/profile');
+  }
+  updateMyProfile(_token: string, payload: UpdateMyProfilePayload) {
+    return this.put<UserProfileDTO>('/api/me/profile', payload);
+  }
+  getUserProfile(_token: string, userId: string) {
+    return this.get<UserProfileDTO>(`/api/users/${encodeURIComponent(userId)}/profile`);
   }
 
   // ── Settings & Slots ──────────────────────────────────

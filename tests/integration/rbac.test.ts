@@ -220,3 +220,82 @@ describe('Phase 2 — RBAC & Unauthorized Access Enforcement', () => {
     }
   });
 });
+
+describe('My Profile — local adapter mirrors the Worker rules', () => {
+  const PROFILE = {
+    headline: 'Frontend engineer',
+    bio: '',
+    location: 'Pune',
+    phone: '+91 90000 00000',
+    linkedinUrl: null,
+    githubUrl: 'https://github.com/ananya',
+    portfolioUrl: null,
+    resumeUrl: null,
+    yearsExperience: 2,
+    skills: [{ name: 'React', level: 'ADVANCED' as const }],
+    experience: [],
+    education: [],
+  };
+
+  it('saves only the caller’s own profile and validates like the server', async () => {
+    const adapter = new LocalDevAdapter();
+    const candidate = await loginAs(adapter, 'candidate@example.com');
+
+    const empty = await adapter.getMyProfile(candidate.token);
+    expect(empty.ok && empty.data.updatedAt).toBe(null);
+
+    const saved = await adapter.updateMyProfile(candidate.token, {
+      ...PROFILE,
+      // Not part of the payload type: a tampering client must not be able to move or escalate the write.
+      ...({ userId: 'usr_candidate_02', role: 'FOUNDER' } as object),
+    });
+    expect(saved.ok).toBe(true);
+    if (saved.ok) {
+      expect(saved.data.userId).toBe(candidate.user.id);
+      expect(saved.data.role).toBe('CANDIDATE');
+      expect(saved.data.skills).toEqual([{ name: 'React', level: 'ADVANCED' }]);
+    }
+
+    const bad = await adapter.updateMyProfile(candidate.token, { ...PROFILE, githubUrl: 'http://github.com/x' });
+    expect(!bad.ok && bad.error.code).toBe('VALIDATION_ERROR');
+    const dupes = await adapter.updateMyProfile(candidate.token, {
+      ...PROFILE,
+      skills: [
+        { name: 'React', level: 'ADVANCED' },
+        { name: 'REACT', level: 'BEGINNER' },
+      ],
+    });
+    expect(!dupes.ok && dupes.error.message).toMatch(/more than once/);
+  });
+
+  it('lets founders read anyone, interviewers only assigned candidates, candidates nobody else', async () => {
+    const adapter = new LocalDevAdapter();
+    const founder = await loginAs(adapter, 'founder@example.com');
+    const interviewer = await loginAs(adapter, 'interviewer@example.com');
+    const candidate = await loginAs(adapter, 'candidate@example.com');
+    await adapter.updateMyProfile(candidate.token, PROFILE);
+
+    // Dev Patel (usr_candidate_02) is assigned to the demo interviewer; a newly invited candidate is not.
+    const invited = await adapter.inviteUser(founder.token, {
+      email: 'new.candidate@example.com',
+      fullName: 'New Candidate',
+      role: 'CANDIDATE',
+    });
+    if (!invited.ok) throw new Error(invited.error.message);
+    const assigned = await adapter.getUserProfile(interviewer.token, 'usr_candidate_02');
+    expect(assigned.ok && assigned.data.phone).toBe(null);
+    expect(assigned.ok && assigned.data.skills.length).toBeGreaterThan(0);
+    const unassigned = await adapter.getUserProfile(interviewer.token, invited.data.id);
+    expect(!unassigned.ok && unassigned.error.code).toBe('FORBIDDEN');
+    for (const id of [founder.user.id, 'usr_missing']) {
+      const res = await adapter.getUserProfile(interviewer.token, id);
+      expect(!res.ok && res.error.code).toBe('FORBIDDEN');
+    }
+
+    const asFounder = await adapter.getUserProfile(founder.token, candidate.user.id);
+    expect(asFounder.ok && asFounder.data.phone).toBe('+91 90000 00000');
+
+    const peek = await adapter.getUserProfile(candidate.token, 'usr_candidate_02');
+    expect(!peek.ok && peek.error.code).toBe('FORBIDDEN');
+  });
+});

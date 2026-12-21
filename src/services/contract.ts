@@ -26,6 +26,16 @@ import type {
   WaitlistDTO,
   WaitlistStatus,
 } from '@/types/domain';
+import type { UpdateMyProfilePayload, UserProfileDTO } from '../../shared/profile';
+
+export type {
+  ProfileEducation,
+  ProfileExperience,
+  ProfileSkill,
+  SkillLevel,
+  UpdateMyProfilePayload,
+  UserProfileDTO,
+} from '../../shared/profile';
 
 export type ApiErrorCode =
   | 'UNAUTHORIZED'
@@ -242,6 +252,12 @@ export interface ApiAdapter {
   ): Promise<ApiResult<{ previousOwner: UserDTO; newOwner: UserDTO }>>;
   updateSelfProfile(token: string, payload: UpdateSelfProfilePayload): Promise<ApiResult<UserDTO>>;
   listIdentityAudit(token: string): Promise<ApiResult<AuditEventDTO[]>>;
+
+  // My Profile (self-service resume / skills)
+  getMyProfile(token: string): Promise<ApiResult<UserProfileDTO>>;
+  updateMyProfile(token: string, payload: UpdateMyProfilePayload): Promise<ApiResult<UserProfileDTO>>;
+  /** Read-only: admins any user, interviewers assigned candidates, candidates only themselves. */
+  getUserProfile(token: string, userId: string): Promise<ApiResult<UserProfileDTO>>;
 
   // Phase 4 — Interview Booking & Schedule Controls
   getSettings(token: string): Promise<ApiResult<PlatformSettings>>;
