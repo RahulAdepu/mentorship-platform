@@ -217,7 +217,8 @@ function migrateSlots(rows: SheetRow[]): { slotSql: string[]; siSql: string[] } 
     if (startUtc && !isValidIsoDate(startUtc)) { reject("interview_slots", i + 2, `invalid startUtc: ${startUtc}`, r); continue; }
 
     slotSql.push(
-      `INSERT OR IGNORE INTO interview_slots (id, date_ist, start_utc, end_utc, duration_min, buffer_min, capacity, booked_count, slot_type, label, status, booking_deadline_utc, created_at, updated_at) VALUES (${sqlStr(id)}, ${sqlStr(clean(r.dateIst) ?? "")}, ${sqlStr(startUtc)}, ${sqlStr(endUtc)}, ${sqlInt(toIntOrNull(r.durationMin) ?? 60)}, ${sqlInt(toIntOrNull(r.bufferMin) ?? 15)}, ${sqlInt(toIntOrNull(r.capacity) ?? 2)}, ${sqlInt(toIntOrNull(r.bookedCount) ?? 0)}, ${sqlStr(clean(r.slotType) ?? "INTERVIEW")}, ${sqlStr(clean(r.label) ?? "")}, ${sqlStr(clean(r.status) ?? "OPEN")}, ${sqlStr(clean(r.bookingDeadlineUtc) ?? "")}, ${sqlStr(clean(r.createdAt) ?? new Date().toISOString())}, ${sqlStr(clean(r.updatedAt) ?? new Date().toISOString())});`
+      // booked_count and FULL status are derived by the slot-counter triggers (migration 0004) as bookings are imported.
+      `INSERT OR IGNORE INTO interview_slots (id, date_ist, start_utc, end_utc, duration_min, buffer_min, capacity, booked_count, slot_type, label, status, booking_deadline_utc, created_at, updated_at) VALUES (${sqlStr(id)}, ${sqlStr(clean(r.dateIst) ?? "")}, ${sqlStr(startUtc)}, ${sqlStr(endUtc)}, ${sqlInt(toIntOrNull(r.durationMin) ?? 60)}, ${sqlInt(toIntOrNull(r.bufferMin) ?? 15)}, ${sqlInt(toIntOrNull(r.capacity) ?? 2)}, 0, ${sqlStr(clean(r.slotType) ?? "INTERVIEW")}, ${sqlStr(clean(r.label) ?? "")}, ${sqlStr(clean(r.status) === "FULL" ? "OPEN" : (clean(r.status) ?? "OPEN"))}, ${sqlStr(clean(r.bookingDeadlineUtc) ?? "")}, ${sqlStr(clean(r.createdAt) ?? new Date().toISOString())}, ${sqlStr(clean(r.updatedAt) ?? new Date().toISOString())});`
     );
     counts.interview_slots.inserted++;
 
