@@ -1,12 +1,10 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getUpcomingSaturdaysIst } from '@/lib/scheduling';
-import { GasApiAdapter } from '@/services/adapters/gasAdapter';
 import { LocalDevAdapter } from '@/services/adapters/localDevAdapter';
 import { DEFAULT_PLATFORM_SETTINGS } from '@/services/schema';
 import type { ApiAdapter, ApiResult } from '@/services/contract';
 import type { Role } from '@/types/domain';
-import { createGas, type Gas } from '../helpers/gasHarness';
 
 const START = new Date('2027-01-04T06:00:00Z'); // a Monday
 const DAY = 86_400_000;
@@ -17,17 +15,15 @@ function ok<T>(res: ApiResult<T>): T {
 }
 const code = (res: ApiResult<unknown>) => (res.ok ? 'OK' : res.error.code);
 
-/** The same behaviour is required from the local adapter and the real Apps Script code. */
-describe.each(['local', 'gas'] as const)('API contract: %s backend', (mode) => {
+/** Contract behaviour of the in-browser demo adapter (the Worker has its own suites in api/ and api-e2e/). */
+describe('API contract: local backend', () => {
   let api: ApiAdapter;
-  let gas: Gas | null;
   let founder: string;
   let saturday: string;
 
   async function login(email: string): Promise<string> {
     const otp = ok(await api.requestOtp({ email }));
-    const otpCode = gas ? gas.lastCode(email) : otp.devPreviewCode!;
-    return ok(await api.verifyOtp({ email, code: otpCode, timezone: 'Asia/Kolkata' })).token;
+    return ok(await api.verifyOtp({ email, code: otp.devPreviewCode!, timezone: 'Asia/Kolkata' })).token;
   }
 
   async function person(name: string, role: Role) {
@@ -44,14 +40,7 @@ describe.each(['local', 'gas'] as const)('API contract: %s backend', (mode) => {
 
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: START });
-    if (mode === 'gas') {
-      gas = createGas();
-      vi.stubGlobal('fetch', gas.fetch);
-      api = new GasApiAdapter('https://script.google.com/macros/s/test/exec');
-    } else {
-      gas = null;
-      api = new LocalDevAdapter();
-    }
+    api = new LocalDevAdapter();
     founder = await login('founder@example.com');
     saturday = getUpcomingSaturdaysIst(4)[3]!; // beyond the dates the local adapter seeds
     ok(await api.generateSaturdaySlots(founder, { dateIst: saturday }));
@@ -59,7 +48,6 @@ describe.each(['local', 'gas'] as const)('API contract: %s backend', (mode) => {
 
   afterEach(() => {
     vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   it('regenerates a Saturday without duplicating slots, and only when asked to replace', async () => {

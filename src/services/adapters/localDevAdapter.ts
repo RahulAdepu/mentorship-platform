@@ -74,7 +74,7 @@ const average = (values: number[]) =>
 /**
  * Phases 6–10 on top of the Phase 1–5 core: admin controls, evaluations,
  * technical operations, the notification queue and reports.
- * Rules mirror AdminService, EvaluationService, OpsService and ReportService in backend/gas.
+ * Rules mirror the Worker's admin, evaluation, ops and report routes in api/src/routes.
  */
 export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
   private changeRequests = new Map<string, ChangeRequestRecord>();
@@ -698,7 +698,7 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
     return this.guarded(token, 'notifications.manage', () =>
       fail(
         'INTEGRATION_FAILED',
-        'Local demo mode never sends email or calendar events. Connect the Google backend to deliver them.',
+        'Local demo mode never sends email or calendar events. Use the Worker API (VITE_API_MODE=d1) to deliver them.',
       ),
     );
   }

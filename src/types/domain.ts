@@ -421,7 +421,7 @@ export interface SessionDTO {
 
 export interface HealthDTO {
   status: 'ok';
-  mode: 'local' | 'gas';
+  mode: 'local' | 'd1';
   environment: string;
   timestampUtc: string;
 }

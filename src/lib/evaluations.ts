@@ -8,7 +8,7 @@ export const OUTCOME_LABELS: Record<EvaluationOutcome, string> = {
   NEEDS_FOLLOWUP: 'Needs follow-up',
 };
 
-/** Mirrored in backend/gas/OpsService.gs. */
+/** Mirrored in api/src/routes/ops.ts. */
 export const CHANGE_REQUEST_TRANSITIONS: Record<ChangeRequestStatus, readonly ChangeRequestStatus[]> = {
   PROPOSED: ['TRIAGED', 'REJECTED'],
   TRIAGED: ['IN_PROGRESS', 'REJECTED'],

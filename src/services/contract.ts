@@ -57,7 +57,7 @@ export interface RequestOtpResponse {
   expiresInSeconds: number;
   /**
    * Populated ONLY by the explicitly labeled Local Dev Adapter.
-   * Production GAS never returns OTP codes to the client.
+   * The Worker API never returns OTP codes to the client.
    */
   devPreviewCode?: string;
 }
@@ -224,7 +224,7 @@ export interface ExportReportPayload extends ReportRangePayload {
 }
 
 export interface ApiAdapter {
-  readonly mode: 'local' | 'gas' | 'd1';
+  readonly mode: 'local' | 'd1';
   health(): Promise<ApiResult<HealthDTO>>;
   requestOtp(payload: RequestOtpPayload): Promise<ApiResult<RequestOtpResponse>>;
   verifyOtp(payload: VerifyOtpPayload): Promise<ApiResult<SessionDTO>>;

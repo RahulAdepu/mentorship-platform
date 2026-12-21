@@ -148,7 +148,7 @@ export function sanitizeName(raw: string): string {
 
 /**
  * In-memory Local Dev Adapter used ONLY when VITE_API_MODE=local.
- * Mirrors backend/gas/Rbac.gs and Security.gs enforcement rules for local testing.
+ * Mirrors the Worker API's RBAC and security rules for local testing.
  * Clearly flagged in the UI; does NOT send real Gmail or Calendar requests.
  */
 export interface LocalBookingRecord {
@@ -1446,7 +1446,7 @@ export abstract class LocalCoreAdapter {
       return { ok: false, requestId, error: { code: 'VALIDATION_ERROR', message: 'Missing idempotency key.' } };
     }
 
-    // Synchronous critical section (mirrors LockService.getScriptLock() in GAS).
+    // Synchronous critical section: no awaits until the booking is recorded.
     if (!this.settings.bookingsOpen && actor.role === 'CANDIDATE') {
       return {
         ok: false,

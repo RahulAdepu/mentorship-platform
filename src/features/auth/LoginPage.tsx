@@ -127,8 +127,8 @@ export function LoginPage() {
 
               {isLocalDevAdapter && devPreviewCode && (
                 <Alert tone="warning" title="Local Dev OTP Preview">
-                  Use code <strong className="font-mono tracking-widest">{devPreviewCode}</strong> (never shown in
-                  production GAS mode).
+                  Use code <strong className="font-mono tracking-widest">{devPreviewCode}</strong> (never shown when
+                  using the real API).
                 </Alert>
               )}
 

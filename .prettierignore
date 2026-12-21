@@ -8,5 +8,4 @@ test-results/
 playwright-report/
 package-lock.json
 migrations/
-backend/gas/
 *.min.js
