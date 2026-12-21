@@ -31,7 +31,8 @@ describe('processNotificationQueue (used by the cron trigger)', () => {
     await enqueue(db.db, 'ntf_cal', 'CALENDAR', 'ok@test.com');
 
     const result = await processNotificationQueue(getDb(db.db), { RESEND_API_KEY: 'test-key' });
-    expect(result).toEqual({ sent: 1, failed: 1, processed: 3 });
+    // The CALENDAR row is not picked up: only EMAIL is delivered by this queue.
+    expect(result).toEqual({ sent: 1, failed: 1, processed: 2 });
 
     const ok = await db.db.prepare('SELECT status, attempts, sent_at FROM notifications WHERE id = ?').bind('ntf_ok').first<{ status: string; attempts: number; sent_at: string | null }>();
     expect(ok).toMatchObject({ status: 'SENT', attempts: 1 });

@@ -1,5 +1,24 @@
 export const CANONICAL_TIMEZONE = 'Asia/Kolkata';
 
+/** True when the runtime's Intl accepts `timeZone` (an IANA zone or an alias it knows). */
+export function isValidTimeZone(timeZone: string): boolean {
+  if (!timeZone) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A stored profile timezone can be anything older data or another client saved; Intl throws a
+ * RangeError on an unknown zone, which would crash every page that renders a slot time.
+ */
+export function safeTimeZone(timeZone: string | undefined | null): string {
+  return timeZone && isValidTimeZone(timeZone) ? timeZone : CANONICAL_TIMEZONE;
+}
+
 export function detectUserTimezone(): string {
   try {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -15,7 +34,7 @@ export function formatTimeInZone(isoUtc: string, timeZone: string): string {
     return 'Invalid time';
   }
   return new Intl.DateTimeFormat('en-US', {
-    timeZone,
+    timeZone: safeTimeZone(timeZone),
     weekday: 'short',
     month: 'short',
     day: 'numeric',
@@ -31,7 +50,7 @@ export function formatDualTime(isoUtc: string, userTimezone?: string): {
   local: string;
   sameAsIst: boolean;
 } {
-  const tz = userTimezone || detectUserTimezone();
+  const tz = safeTimeZone(userTimezone || detectUserTimezone());
   const ist = formatTimeInZone(isoUtc, CANONICAL_TIMEZONE);
   const local = formatTimeInZone(isoUtc, tz);
   return {

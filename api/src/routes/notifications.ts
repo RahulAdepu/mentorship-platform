@@ -58,23 +58,36 @@ export async function processNotificationQueue(
   if (!resendApiKey) return { sent: 0, failed: 0, processed: 0, skipped: 'EMAIL_NOT_CONFIGURED' };
 
   const now = new Date().toISOString();
+  const isDue = () => and(
+    or(eq(schema.notifications.status, 'PENDING'), eq(schema.notifications.status, 'FAILED')),
+    or(isNull(schema.notifications.nextRetryAt), lte(schema.notifications.nextRetryAt, now)),
+  );
+  // Only EMAIL is delivered here. CALENDAR rows wait for a calendar integration; selecting them
+  // into the batch and skipping them let ~50 of them starve every email behind them.
   const due = await db.select().from(schema.notifications)
-    .where(and(
-      or(eq(schema.notifications.status, 'PENDING'), eq(schema.notifications.status, 'FAILED')),
-      or(isNull(schema.notifications.nextRetryAt), lte(schema.notifications.nextRetryAt, now)),
-    ))
+    .where(and(eq(schema.notifications.channel, 'EMAIL'), isDue()))
     .orderBy(asc(schema.notifications.createdAt))
     .limit(50)
     .all();
 
-  let sent = 0, failed = 0;
+  let sent = 0, failed = 0, processed = 0;
   for (const n of due) {
-    if (n.channel !== 'EMAIL') continue;
-
+    // Claim the row before sending. The cron trigger and the admin "Deliver now" can run at the
+    // same time; the schema has no SENDING status, so the claim is a lease: bump `attempts` and push
+    // `next_retry_at` 10 minutes out, but only if the row is still exactly as this run read it and
+    // still due. Whoever changes the row owns it; anyone else sees 0 changes and skips it. If the
+    // Worker dies mid-send the lease expires and the row is retried.
     const attempt = n.attempts + 1;
-    await db.update(schema.notifications).set({
+    const claim = await db.update(schema.notifications).set({
       attempts: attempt, nextRetryAt: new Date(Date.now() + 10 * 60_000).toISOString(), updatedAt: now,
-    }).where(eq(schema.notifications.id, n.id)).run();
+    }).where(and(
+      eq(schema.notifications.id, n.id),
+      eq(schema.notifications.attempts, n.attempts),
+      eq(schema.notifications.status, n.status),
+      isDue(),
+    )).run();
+    if ((claim.meta?.changes ?? 0) !== 1) continue;
+    processed++;
 
     try {
       const rendered = renderEmailBody(n.template);
@@ -96,7 +109,7 @@ export async function processNotificationQueue(
     }
   }
 
-  return { sent, failed, processed: due.length };
+  return { sent, failed, processed };
 }
 
 export function notificationsRoutes() {

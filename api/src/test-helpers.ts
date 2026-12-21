@@ -16,6 +16,7 @@ import { adminRoutes } from './routes/admin';
 import { opsRoutes } from './routes/ops';
 import { notificationsRoutes } from './routes/notifications';
 import { reportsRoutes } from './routes/reports';
+import { settingsRoutes } from './routes/settings';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo | null } };
 type SqlJsDatabase = InstanceType<Awaited<ReturnType<typeof initSqlJs>>['Database']>;
@@ -168,6 +169,7 @@ export function createTestApp(db: D1Database) {
   app.route('/api/ops', opsRoutes());
   app.route('/api/notifications', notificationsRoutes());
   app.route('/api/reports', reportsRoutes());
+  app.route('/api/settings', settingsRoutes());
 
   return app;
 }

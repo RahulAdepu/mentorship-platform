@@ -15,6 +15,18 @@ import type { Role, UserStatus } from '../../../shared/types';
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
 
 const VALID_ROLES: Role[] = ['FOUNDER', 'CO_FOUNDER', 'INTERVIEWER', 'CANDIDATE'];
+const DEFAULT_TIMEZONE = 'Asia/Kolkata';
+
+/** The frontend formats every slot time with Intl in this zone; an unknown one throws RangeError there. */
+function isValidTimeZone(tz: string): boolean {
+  if (!tz) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function toUserDTO(u: typeof schema.users.$inferSelect) {
   return {
@@ -76,7 +88,8 @@ export function usersRoutes() {
 
     const userId = generateId('usr');
     const now = new Date().toISOString();
-    const tz = sanitize(body.timezone || 'Asia/Kolkata', 64);
+    const tz = sanitize(body.timezone || DEFAULT_TIMEZONE, 64);
+    if (!isValidTimeZone(tz)) throw new AppError('VALIDATION_ERROR', 'Timezone must be a valid IANA zone, e.g. Asia/Kolkata.');
 
     await db.insert(schema.users).values({
       id: userId, email, fullName, role, emailVerified: false, status: 'INVITED',
@@ -197,8 +210,15 @@ export function usersRoutes() {
     const body = await c.req.json();
 
     const fullName = sanitize(body.fullName, 100);
-    const timezone = sanitize(body.timezone || actor.timezone, 64);
     if (fullName.length < 2) throw new AppError('VALIDATION_ERROR', 'Full name must be at least 2 characters.');
+    let timezone: string;
+    if (body.timezone) {
+      timezone = sanitize(body.timezone, 64);
+      if (!isValidTimeZone(timezone)) throw new AppError('VALIDATION_ERROR', 'Timezone must be a valid IANA zone, e.g. Asia/Kolkata.');
+    } else {
+      // Not changing it: keep the stored zone, but repair one that older data left invalid.
+      timezone = isValidTimeZone(actor.timezone) ? actor.timezone : DEFAULT_TIMEZONE;
+    }
 
     const now = new Date().toISOString();
     await db.update(schema.users).set({ fullName, timezone, updatedAt: now }).where(eq(schema.users.id, actor.id)).run();

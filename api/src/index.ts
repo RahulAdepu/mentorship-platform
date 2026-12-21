@@ -18,6 +18,7 @@ import { opsRoutes } from './routes/ops';
 import { notificationsRoutes } from './routes/notifications';
 import { scheduled } from './scheduled';
 import { reportsRoutes } from './routes/reports';
+import { settingsRoutes } from './routes/settings';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: import('./env').ActorInfo | null } };
 
@@ -33,17 +34,33 @@ app.use('*', async (c, next) => {
 app.use('*', requestId());
 app.use('*', securityHeaders());
 
-app.use('*', cors({
-  origin: (origin, c) => {
-    const allowed = c.env.CORS_ORIGIN;
-    if (!allowed || allowed === '*') return '*';
-    return allowed.split(',').map((s: string) => s.trim()).includes(origin) ? origin : '';
-  },
+// CORS fails closed, matching middleware/csrf.ts:
+//  * CORS_ORIGIN set to one or more origins: echo the request origin only on an exact match,
+//    with credentials (the session cookie). Never '*' together with credentials.
+//  * CORS_ORIGIN unset or '*': in test/development allow '*' without credentials; anywhere else
+//    send no Access-Control-Allow-Origin at all, so browsers block cross-origin reads.
+const CORS_LAX_ENVS = new Set(['test', 'development']);
+const CORS_COMMON = {
   allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowHeaders: ['Content-Type', 'Authorization'],
-  credentials: true,
   maxAge: 86400,
-}));
+};
+const corsConfigured = cors({
+  ...CORS_COMMON,
+  origin: (origin, c) => {
+    const allowed = String(c.env.CORS_ORIGIN ?? '').split(',').map((s: string) => s.trim()).filter(Boolean);
+    return origin && allowed.includes(origin) ? origin : null;
+  },
+  credentials: true,
+});
+const corsDevWildcard = cors({ ...CORS_COMMON, origin: '*', credentials: false });
+
+app.use('*', async (c, next) => {
+  const allowed = c.env.CORS_ORIGIN?.trim();
+  if (allowed && allowed !== '*') return corsConfigured(c, next);
+  if (CORS_LAX_ENVS.has(c.env.APP_ENV)) return corsDevWildcard(c, next);
+  await next();
+});
 
 app.use('*', csrfProtection());
 app.use('*', rateLimit());
@@ -66,5 +83,6 @@ app.route('/api/admin', adminRoutes());
 app.route('/api/ops', opsRoutes());
 app.route('/api/notifications', notificationsRoutes());
 app.route('/api/reports', reportsRoutes());
+  app.route('/api/settings', settingsRoutes());
 
 export default { fetch: app.fetch, scheduled } satisfies ExportedHandler<Env>;
