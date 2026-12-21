@@ -526,8 +526,13 @@ export function ScheduleManagerPage() {
                               +
                             </button>
                           </div>
-                          <Button variant="secondary" size="sm" onClick={() => void handleToggleBlock(slot)}>
-                            {slot.status === 'BLOCKED' ? 'Unblock' : 'Block break'}
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            aria-label={`${slot.status === 'BLOCKED' ? 'Unblock' : 'Block'} ${slot.label}`}
+                            onClick={() => void handleToggleBlock(slot)}
+                          >
+                            {slot.status === 'BLOCKED' ? 'Unblock' : 'Block slot'}
                           </Button>
                         </div>
                       )}

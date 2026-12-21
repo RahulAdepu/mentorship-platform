@@ -13,6 +13,7 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { hasPermission, ROLE_LABELS } from '@/lib/rbac';
 import { isValidEmail } from '@/lib/validators';
 import { CANONICAL_TIMEZONE } from '@/lib/timezone';
+import { formatIst } from '@/features/shared/format';
 import {
   useUsers,
   useAuditLog,
@@ -332,20 +333,23 @@ export function UsersPage() {
                       <td className="px-4 py-3 text-xs text-ink-muted">{u.timezone}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-2">
-                          {canTransferOwnership && u.id !== actor?.id && u.status === 'ACTIVE' && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => {
-                                setTransferTarget(u);
-                                setConfirmEmail('');
-                                setTransferError(null);
-                              }}
-                              leftIcon={<Crown className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />}
-                            >
-                              Transfer
-                            </Button>
-                          )}
+                          {canTransferOwnership &&
+                            u.id !== actor?.id &&
+                            u.status === 'ACTIVE' &&
+                            u.role !== 'CANDIDATE' && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setTransferTarget(u);
+                                  setConfirmEmail('');
+                                  setTransferError(null);
+                                }}
+                                leftIcon={<Crown className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />}
+                              >
+                                Transfer
+                              </Button>
+                            )}
                           <Button
                             variant={u.status === 'SUSPENDED' ? 'secondary' : 'danger'}
                             size="sm"
@@ -409,7 +413,7 @@ export function UsersPage() {
                     >
                       {u.status === 'SUSPENDED' ? 'Reactivate' : 'Suspend'}
                     </Button>
-                    {canTransferOwnership && u.id !== actor?.id && u.status === 'ACTIVE' && (
+                    {canTransferOwnership && u.id !== actor?.id && u.status === 'ACTIVE' && u.role !== 'CANDIDATE' && (
                       <Button
                         variant="secondary"
                         size="sm"
@@ -449,7 +453,7 @@ export function UsersPage() {
                     {ev.action} · by {ROLE_LABELS[ev.actorRole]}
                   </p>
                 </div>
-                <span className="text-xs text-ink-muted">{new Date(ev.timestampUtc).toLocaleTimeString()}</span>
+                <span className="text-xs text-ink-muted">{formatIst(ev.timestampUtc)}</span>
               </li>
             ))}
           </ul>

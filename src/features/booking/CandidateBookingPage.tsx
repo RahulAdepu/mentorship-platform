@@ -278,7 +278,12 @@ export function CandidateBookingPage() {
             }
 
             return (
-              <Card key={slot.id} className="flex flex-col justify-between gap-3 p-4">
+              <Card
+                key={slot.id}
+                role="group"
+                aria-label={slot.label}
+                className="flex flex-col justify-between gap-3 p-4"
+              >
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-semibold text-ink">{slot.label}</span>
