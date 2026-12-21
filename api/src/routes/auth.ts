@@ -246,6 +246,14 @@ export function authRoutes() {
       .where(and(eq(schema.authChallenges.id, challenge.id), isNull(schema.authChallenges.consumedAt)))
       .run();
     if (!changes(consumed)) throw new AppError('UNAUTHORIZED', 'Verification code is invalid or expired.');
+    // Retire every other outstanding code for this email. Only the newest unconsumed code is
+    // checked, so once it was used an older, still-unexpired code became the "newest" and could
+    // sign in again within its 10 minutes.
+    await db
+      .update(schema.authChallenges)
+      .set({ consumedAt })
+      .where(and(eq(schema.authChallenges.email, email), isNull(schema.authChallenges.consumedAt)))
+      .run();
 
     await ensureFounderUser(db, c.env.FOUNDER_EMAIL, email);
 
