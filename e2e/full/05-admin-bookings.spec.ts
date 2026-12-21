@@ -8,7 +8,7 @@ const bookingCard = (page: Page, name: string) =>
     .locator('div')
     .filter({ has: page.getByText(name, { exact: true }) })
     .filter({
-      has: page.getByRole('button'),
+      has: page.getByRole('button', { name: 'Cancel', exact: true }),
     });
 
 test.describe('Admin bookings', () => {

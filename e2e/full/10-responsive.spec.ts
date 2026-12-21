@@ -18,11 +18,11 @@ const PAGES: Array<{ user: UserKey; routes: string[] }> = [
       '/ops?tab=notifications',
       '/ops?tab=audit',
       '/reports',
-      '/security',
+      '/profile',
     ],
   },
-  { user: 'interviewer', routes: ['/interviewer', '/interviewer/evaluations', '/security'] },
-  { user: 'asha', routes: ['/candidate', '/candidate/slots', '/candidate/history', '/security'] },
+  { user: 'interviewer', routes: ['/interviewer', '/interviewer/evaluations', '/profile'] },
+  { user: 'asha', routes: ['/candidate', '/candidate/slots', '/candidate/history', '/profile'] },
 ];
 
 const WIDTHS = [

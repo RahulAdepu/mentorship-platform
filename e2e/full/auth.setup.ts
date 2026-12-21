@@ -51,10 +51,12 @@ setup('founder bootstraps the platform and everyone signs in', async ({ browser 
   await expect(page.getByRole('heading', { name: 'Admin & Operations Portal' })).toBeVisible();
 
   // Give the bootstrapped founder a real name (defaults to the email's local part).
-  await page.getByRole('link', { name: 'Security & RBAC' }).click();
+  await page.getByRole('link', { name: 'My Profile' }).click();
+  await expect(page.getByText('Your profile is empty')).toBeVisible();
+  await page.getByRole('button', { name: 'Build your profile' }).click();
   await page.getByLabel('Full name').fill(USERS.founder.name);
   await page.getByRole('button', { name: 'Save profile' }).click();
-  await expect(page.getByText(/profile updated/i)).toBeVisible();
+  await expect(page.getByText('Profile saved.')).toBeVisible();
 
   await page.getByRole('link', { name: 'Users & RBAC' }).click();
   await expect(page.getByRole('heading', { name: 'Users & RBAC Management' })).toBeVisible();

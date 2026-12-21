@@ -86,3 +86,29 @@ test("signing out and in as someone else doesn't show the previous user's data",
   await expect(page.getByRole('heading', { name: 'Book Saturday Interview' })).toBeVisible();
   await expect(page.getByText(/PRIVATE-TOPIC-OF-ANANYA/)).toBeHidden();
 });
+
+test('every role edits their own profile on the My Profile tab', async ({ page }) => {
+  await signIn(page, 'interviewer@example.com');
+  await expect(page.getByRole('link', { name: 'Security & RBAC' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'My Profile' }).first().click();
+  await expect(page.getByRole('heading', { name: 'My Profile', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Build your profile' }).click();
+  await page.getByLabel('Headline').fill('Staff engineer, system design interviews');
+  await page.getByLabel('New skill').fill('System design');
+  await page.getByLabel('Level', { exact: true }).selectOption('EXPERT');
+  await page.getByRole('button', { name: 'Add skill' }).click();
+  await page.getByLabel('GitHub').fill('https://github.com/rohan');
+  await page.getByRole('button', { name: 'Save profile' }).click();
+
+  await expect(page.getByText('Profile saved.')).toBeVisible();
+  await expect(page.getByText('Staff engineer, system design interviews')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Skills' }).getByText('Expert')).toBeVisible();
+  await expect(page.getByRole('link', { name: /github/i })).toHaveAttribute('href', 'https://github.com/rohan');
+
+  // An assigned candidate's profile opens read-only from the schedule.
+  await page.getByRole('link', { name: 'My Schedule' }).first().click();
+  await page.getByRole('button', { name: 'View profile of Dev Patel' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Profile: Dev Patel' });
+  await expect(dialog.getByText('Backend engineer moving into distributed systems')).toBeVisible();
+  await expect(dialog.getByText('+44 20 7946 0000')).toHaveCount(0);
+});
