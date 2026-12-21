@@ -7,6 +7,14 @@ import type { SessionDTO, UserDTO } from '@/types/domain';
 
 const SESSION_KEY = 'miop_session_token_v1';
 
+/**
+ * The D1 Worker keeps the session in an HttpOnly cookie. The app must not copy the raw token into
+ * script-readable storage (that would undo HttpOnly), and must restore the session from the cookie
+ * so a new tab or window stays signed in. This placeholder stands in for the token in that mode.
+ */
+const COOKIE_SESSION = apiClient.mode === 'd1';
+const COOKIE_SESSION_TOKEN = 'http-only-cookie';
+
 interface AuthContextValue {
   user: UserDTO | null;
   token: string | null;
@@ -48,7 +56,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    const stored = readStoredToken();
+    if (COOKIE_SESSION) writeStoredToken(null); // drop a raw token an older build may have stored
+    const stored = COOKIE_SESSION ? COOKIE_SESSION_TOKEN : readStoredToken();
 
     if (!stored) {
       setIsLoading(false);
@@ -85,8 +94,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     if (result.ok) {
       queryClient.clear();
-      writeStoredToken(result.data.token);
-      setToken(result.data.token);
+      const sessionToken = COOKIE_SESSION ? COOKIE_SESSION_TOKEN : result.data.token;
+      if (!COOKIE_SESSION) writeStoredToken(sessionToken);
+      setToken(sessionToken);
       setUser(result.data.user);
     }
     return result;
