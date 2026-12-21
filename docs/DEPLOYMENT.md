@@ -5,7 +5,7 @@
 1. Create a **new private Google Sheet** (do **NOT** enable link sharing / "Anyone with the link"). Copy its Spreadsheet ID from the URL.
 2. Open [script.google.com](https://script.google.com) → **New project**.
 3. Copy all files from `backend/gas/` into the project:
-   - `appsscript.json` (enable *Show "appsscript.json" manifest file* in Project Settings)
+   - `appsscript.json` (enable _Show "appsscript.json" manifest file_ in Project Settings)
    - every `.gs` file: `Config`, `Security`, `Rbac`, `SheetsRepo`, `BookingService`, `AdminService`, `EvaluationService`, `OpsService`, `NotificationService`, `ReportService`, `Setup`, `Code`
 4. Open **Project Settings → Script Properties** and add:
    - `SPREADSHEET_ID`: your private Sheet ID
@@ -25,6 +25,7 @@ To update the backend later, replace the changed files, then use **Deploy → Ma
 ## 2. Frontend Static Hosting
 
 ### Vercel
+
 1. Import repository with root `mentorship-platform`.
 2. `vercel.json` is preconfigured with SPA rewrites and security headers (`CSP`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`).
 3. Add **public** Environment Variables only:
@@ -33,6 +34,7 @@ To update the backend later, replace the changed files, then use **Deploy → Ma
    - `VITE_APP_ENV=production`
 
 ### GitHub Pages
+
 1. `vite.config.ts` uses `base: './'` and `HashRouter`, so subpath hosting works cleanly.
 2. Build with `npm run build` and publish `dist/`.
 3. Meta CSP and referrer tags in `index.html` cover browsers where custom HTTP headers cannot be set on GitHub Pages.

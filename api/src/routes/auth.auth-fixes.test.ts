@@ -9,14 +9,17 @@ function b64url(s: string) {
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-  if (String(url).includes('oauth2.googleapis.com/token')) {
-    const idToken = `${b64url('{"alg":"none"}')}.${b64url(JSON.stringify(idTokenPayload))}.sig`;
-    return new Response(JSON.stringify({ id_token: idToken }), { status: 200 });
-  }
-  if (String(url).includes('resend.com')) return new Response('{"id":"x"}', { status: 200 });
-  return new Response('Not found', { status: 404 });
-}));
+vi.stubGlobal(
+  'fetch',
+  vi.fn(async (url: string) => {
+    if (String(url).includes('oauth2.googleapis.com/token')) {
+      const idToken = `${b64url('{"alg":"none"}')}.${b64url(JSON.stringify(idTokenPayload))}.sig`;
+      return new Response(JSON.stringify({ id_token: idToken }), { status: 200 });
+    }
+    if (String(url).includes('resend.com')) return new Response('{"id":"x"}', { status: 200 });
+    return new Response('Not found', { status: 404 });
+  }),
+);
 
 describe('auth security fixes', () => {
   let db: Awaited<ReturnType<typeof createTestDb>>;
@@ -32,8 +35,10 @@ describe('auth security fixes', () => {
   async function insertChallenge(id: string, email: string, code: string) {
     const codeHash = await hashWithPepper(code, `otp|${email}`, PEPPER);
     const expiresAt = new Date(Date.now() + 600_000).toISOString();
-    await db.db.prepare('INSERT INTO auth_challenges (id, email, code_hash, expires_at) VALUES (?, ?, ?, ?)')
-      .bind(id, email, codeHash, expiresAt).run();
+    await db.db
+      .prepare('INSERT INTO auth_challenges (id, email, code_hash, expires_at) VALUES (?, ?, ?, ?)')
+      .bind(id, email, codeHash, expiresAt)
+      .run();
   }
 
   function verify(email: string, code: string) {
@@ -50,11 +55,14 @@ describe('auth security fixes', () => {
       const results = await Promise.all(
         Array.from({ length: 20 }, (_, i) => verify('candidate@test.com', String(900000 + i))),
       );
-      const evaluated = results.filter(r => r.status === 401).length;
+      const evaluated = results.filter((r) => r.status === 401).length;
       expect(evaluated).toBeLessThanOrEqual(5);
-      expect(results.filter(r => r.status === 429).length).toBe(20 - evaluated);
+      expect(results.filter((r) => r.status === 429).length).toBe(20 - evaluated);
 
-      const row = await db.db.prepare('SELECT attempts FROM auth_challenges WHERE id = ?').bind('otp_race_wrong').first<{ attempts: number }>();
+      const row = await db.db
+        .prepare('SELECT attempts FROM auth_challenges WHERE id = ?')
+        .bind('otp_race_wrong')
+        .first<{ attempts: number }>();
       expect(row!.attempts).toBeLessThanOrEqual(5);
 
       // The right code is now locked out too.
@@ -64,9 +72,12 @@ describe('auth security fixes', () => {
     it('lets a correct code mint only one session when replayed in parallel', async () => {
       await insertChallenge('otp_race_right', 'interviewer@test.com', '654321');
       const results = await Promise.all(Array.from({ length: 5 }, () => verify('interviewer@test.com', '654321')));
-      expect(results.filter(r => r.status === 200).length).toBe(1);
+      expect(results.filter((r) => r.status === 200).length).toBe(1);
 
-      const sessions = await db.db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?').bind(TEST_IDS.INTERVIEWER_ID).first<{ n: number }>();
+      const sessions = await db.db
+        .prepare('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?')
+        .bind(TEST_IDS.INTERVIEWER_ID)
+        .first<{ n: number }>();
       expect(sessions!.n).toBe(1);
     });
   });
@@ -95,7 +106,9 @@ describe('auth security fixes', () => {
       const { state } = await start();
       const noCookie = await app.request(`/auth/callback?code=abc&state=${state}`);
       expect(noCookie.status).toBe(401);
-      const wrong = await app.request(`/auth/callback?code=abc&state=${state}`, { headers: { Cookie: 'oauth_state=somethingelse' } });
+      const wrong = await app.request(`/auth/callback?code=abc&state=${state}`, {
+        headers: { Cookie: 'oauth_state=somethingelse' },
+      });
       expect(wrong.status).toBe(401);
       const noState = await app.request('/auth/callback?code=abc', { headers: { Cookie: `oauth_state=${state}` } });
       expect(noState.status).toBe(401);
@@ -105,7 +118,9 @@ describe('auth security fixes', () => {
       const { state } = await start();
       for (const email_verified of [false, undefined, 'true']) {
         idTokenPayload = { email: 'candidate@test.com', email_verified };
-        const res = await app.request(`/auth/callback?code=abc&state=${state}`, { headers: { Cookie: `oauth_state=${state}` } });
+        const res = await app.request(`/auth/callback?code=abc&state=${state}`, {
+          headers: { Cookie: `oauth_state=${state}` },
+        });
         expect(res.status, `email_verified=${String(email_verified)}`).toBe(401);
       }
     });
@@ -113,7 +128,9 @@ describe('auth security fixes', () => {
     it('signs in with a valid state and verified email', async () => {
       idTokenPayload = { email: 'candidate@test.com', email_verified: true, name: 'Test Candidate' };
       const { state } = await start();
-      const res = await app.request(`/auth/callback?code=abc&state=${state}`, { headers: { Cookie: `oauth_state=${state}` } });
+      const res = await app.request(`/auth/callback?code=abc&state=${state}`, {
+        headers: { Cookie: `oauth_state=${state}` },
+      });
       expect(res.status).toBe(302);
       expect(res.headers.get('Set-Cookie')).toMatch(/session=/);
     });

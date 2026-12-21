@@ -63,11 +63,7 @@ export class GasApiAdapter implements ApiAdapter {
     this.endpointUrl = endpointUrl.trim();
   }
 
-  private async post<T>(
-    action: string,
-    payload: Record<string, unknown>,
-    token?: string,
-  ): Promise<ApiResult<T>> {
+  private async post<T>(action: string, payload: Record<string, unknown>, token?: string): Promise<ApiResult<T>> {
     const requestId = createRequestId();
 
     if (!this.endpointUrl || !this.endpointUrl.startsWith('https://')) {
@@ -195,19 +191,11 @@ export class GasApiAdapter implements ApiAdapter {
     token: string,
     payload: TransferOwnershipPayload,
   ): Promise<ApiResult<{ previousOwner: UserDTO; newOwner: UserDTO }>> {
-    return this.post<{ previousOwner: UserDTO; newOwner: UserDTO }>(
-      'users.transferOwnership',
-      { ...payload },
-      token,
-    );
+    return this.post<{ previousOwner: UserDTO; newOwner: UserDTO }>('users.transferOwnership', { ...payload }, token);
   }
 
   updateSelfProfile(token: string, payload: UpdateSelfProfilePayload): Promise<ApiResult<UserDTO>> {
-    return this.post<UserDTO>(
-      'profile.updateSelf',
-      { fullName: payload.fullName, timezone: payload.timezone },
-      token,
-    );
+    return this.post<UserDTO>('profile.updateSelf', { fullName: payload.fullName, timezone: payload.timezone }, token);
   }
 
   listIdentityAudit(token: string): Promise<ApiResult<AuditEventDTO[]>> {
@@ -218,10 +206,7 @@ export class GasApiAdapter implements ApiAdapter {
     return this.post<PlatformSettings>('settings.get', {}, token);
   }
 
-  updateSettings(
-    token: string,
-    patch: Partial<PlatformSettings>,
-  ): Promise<ApiResult<PlatformSettings>> {
+  updateSettings(token: string, patch: Partial<PlatformSettings>): Promise<ApiResult<PlatformSettings>> {
     return this.post<PlatformSettings>('settings.update', { ...patch }, token);
   }
 
@@ -229,10 +214,7 @@ export class GasApiAdapter implements ApiAdapter {
     return this.post<SlotDTO[]>('slots.list', { dateIst: dateIst ?? null }, token);
   }
 
-  generateSaturdaySlots(
-    token: string,
-    payload: GenerateSaturdaySlotsPayload,
-  ): Promise<ApiResult<SlotDTO[]>> {
+  generateSaturdaySlots(token: string, payload: GenerateSaturdaySlotsPayload): Promise<ApiResult<SlotDTO[]>> {
     return this.post<SlotDTO[]>('slots.generateSaturday', { ...payload }, token);
   }
 
@@ -248,10 +230,7 @@ export class GasApiAdapter implements ApiAdapter {
     return this.post<BookingDTO>('bookings.cancel', { ...payload }, token);
   }
 
-  rescheduleBooking(
-    token: string,
-    payload: RescheduleBookingPayload,
-  ): Promise<ApiResult<BookingDTO>> {
+  rescheduleBooking(token: string, payload: RescheduleBookingPayload): Promise<ApiResult<BookingDTO>> {
     return this.post<BookingDTO>('bookings.reschedule', { ...payload }, token);
   }
 
@@ -283,31 +262,19 @@ export class GasApiAdapter implements ApiAdapter {
     return this.post<SlotSwitchRequestDTO[]>('switchRequests.listMine', {}, token);
   }
 
-  createSwitchRequest(
-    token: string,
-    payload: CreateSwitchRequestPayload,
-  ): Promise<ApiResult<SlotSwitchRequestDTO>> {
+  createSwitchRequest(token: string, payload: CreateSwitchRequestPayload): Promise<ApiResult<SlotSwitchRequestDTO>> {
     return this.post<SlotSwitchRequestDTO>('switchRequests.create', { ...payload }, token);
   }
 
-  cancelSwitchRequest(
-    token: string,
-    requestId: string,
-  ): Promise<ApiResult<SlotSwitchRequestDTO>> {
+  cancelSwitchRequest(token: string, requestId: string): Promise<ApiResult<SlotSwitchRequestDTO>> {
     return this.post<SlotSwitchRequestDTO>('switchRequests.cancel', { requestId }, token);
   }
 
-  createManualBooking(
-    token: string,
-    payload: ManualBookingPayload,
-  ): Promise<ApiResult<BookingDTO>> {
+  createManualBooking(token: string, payload: ManualBookingPayload): Promise<ApiResult<BookingDTO>> {
     return this.post<BookingDTO>('admin.manualBooking', { ...payload }, token);
   }
 
-  assignInterviewer(
-    token: string,
-    payload: AssignInterviewerPayload,
-  ): Promise<ApiResult<BookingDTO>> {
+  assignInterviewer(token: string, payload: AssignInterviewerPayload): Promise<ApiResult<BookingDTO>> {
     return this.post<BookingDTO>('bookings.assignInterviewer', { ...payload }, token);
   }
 
@@ -315,10 +282,7 @@ export class GasApiAdapter implements ApiAdapter {
     return this.post<WaitlistDTO[]>('waitlist.listAll', {}, token);
   }
 
-  updateWaitlistStatus(
-    token: string,
-    payload: UpdateWaitlistStatusPayload,
-  ): Promise<ApiResult<WaitlistDTO>> {
+  updateWaitlistStatus(token: string, payload: UpdateWaitlistStatusPayload): Promise<ApiResult<WaitlistDTO>> {
     return this.post<WaitlistDTO>('waitlist.updateStatus', { ...payload }, token);
   }
 
@@ -326,10 +290,7 @@ export class GasApiAdapter implements ApiAdapter {
     return this.post<SlotSwitchRequestDTO[]>('switchRequests.listAll', {}, token);
   }
 
-  reviewSwitchRequest(
-    token: string,
-    payload: ReviewSwitchRequestPayload,
-  ): Promise<ApiResult<SlotSwitchRequestDTO>> {
+  reviewSwitchRequest(token: string, payload: ReviewSwitchRequestPayload): Promise<ApiResult<SlotSwitchRequestDTO>> {
     return this.post<SlotSwitchRequestDTO>('switchRequests.review', { ...payload }, token);
   }
 

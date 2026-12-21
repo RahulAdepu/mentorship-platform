@@ -45,8 +45,7 @@ export const formatIst = (iso: string): string =>
 export const hasStarted = (b: BookingDTO): boolean => Date.parse(b.slotStartUtc) <= Date.now();
 
 /** Confirmed and not over yet. A past one still waiting for paperwork is not upcoming. */
-export const isUpcoming = (b: BookingDTO): boolean =>
-  b.status === 'CONFIRMED' && Date.parse(b.slotEndUtc) > Date.now();
+export const isUpcoming = (b: BookingDTO): boolean => b.status === 'CONFIRMED' && Date.parse(b.slotEndUtc) > Date.now();
 
 export const activeStaff = (users: UserDTO[]): UserDTO[] =>
   users.filter((u) => u.role !== 'CANDIDATE' && u.status === 'ACTIVE');

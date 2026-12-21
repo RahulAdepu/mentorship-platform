@@ -46,11 +46,7 @@ describe('Phase 4 — Saturday Scheduling & Break Template Engine', () => {
     const breaks = slots.filter((s) => s.slotType === 'BREAK');
 
     expect(interviews.length).toBeGreaterThanOrEqual(5);
-    expect(breaks.map((b) => b.label)).toEqual([
-      'Morning Tea Break',
-      'Lunch Break',
-      'Evening Break',
-    ]);
+    expect(breaks.map((b) => b.label)).toEqual(['Morning Tea Break', 'Lunch Break', 'Evening Break']);
     expect(breaks.every((b) => b.status === 'BLOCKED' && b.capacity === 0)).toBe(true);
 
     // Ensure strictly non-overlapping chronological order

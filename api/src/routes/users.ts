@@ -30,11 +30,16 @@ function isValidTimeZone(tz: string): boolean {
 
 function toUserDTO(u: typeof schema.users.$inferSelect) {
   return {
-    id: u.id, email: u.email, fullName: u.fullName,
-    role: u.role, emailVerified: !!u.emailVerified,
-    status: u.status, timezone: u.timezone,
+    id: u.id,
+    email: u.email,
+    fullName: u.fullName,
+    role: u.role,
+    emailVerified: !!u.emailVerified,
+    status: u.status,
+    timezone: u.timezone,
     lastLoginAt: u.lastLoginAt || null,
-    createdAt: u.createdAt, updatedAt: u.updatedAt,
+    createdAt: u.createdAt,
+    updatedAt: u.updatedAt,
   };
 }
 
@@ -53,12 +58,17 @@ export function usersRoutes() {
     const conditions = [];
     if (role && role !== 'ALL') conditions.push(eq(schema.users.role, role as Role));
     if (status && status !== 'ALL') conditions.push(eq(schema.users.status, status as UserStatus));
-    if (search) conditions.push(or(
-      like(sql`LOWER(${schema.users.email})`, `%${search}%`),
-      like(sql`LOWER(${schema.users.fullName})`, `%${search}%`),
-    ));
+    if (search)
+      conditions.push(
+        or(
+          like(sql`LOWER(${schema.users.email})`, `%${search}%`),
+          like(sql`LOWER(${schema.users.fullName})`, `%${search}%`),
+        ),
+      );
 
-    const rows = await db.select().from(schema.users)
+    const rows = await db
+      .select()
+      .from(schema.users)
       .where(conditions.length ? and(...conditions) : undefined)
       .orderBy(desc(schema.users.createdAt))
       .limit(500)
@@ -83,18 +93,33 @@ export function usersRoutes() {
       throw new AppError('FORBIDDEN', 'Only a Founder can invite another Founder.');
     }
 
-    const existing = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email)).get();
+    const existing = await db
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.email, email))
+      .get();
     if (existing) throw new AppError('CONFLICT', 'A user with this email already exists.');
 
     const userId = generateId('usr');
     const now = new Date().toISOString();
     const tz = sanitize(body.timezone || DEFAULT_TIMEZONE, 64);
-    if (!isValidTimeZone(tz)) throw new AppError('VALIDATION_ERROR', 'Timezone must be a valid IANA zone, e.g. Asia/Kolkata.');
+    if (!isValidTimeZone(tz))
+      throw new AppError('VALIDATION_ERROR', 'Timezone must be a valid IANA zone, e.g. Asia/Kolkata.');
 
-    await db.insert(schema.users).values({
-      id: userId, email, fullName, role, emailVerified: false, status: 'INVITED',
-      timezone: tz, createdAt: now, updatedAt: now,
-    }).run();
+    await db
+      .insert(schema.users)
+      .values({
+        id: userId,
+        email,
+        fullName,
+        role,
+        emailVerified: false,
+        status: 'INVITED',
+        timezone: tz,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
 
     await appendAudit(db, actor, 'users.invite', 'user', userId, `Invited ${email} as ${role}`, { email, role });
     await enqueueNotifications(db, [{ channel: 'EMAIL', template: 'user.invited', entityId: userId, email }]);
@@ -121,9 +146,10 @@ export function usersRoutes() {
     }
     if (target.role === 'FOUNDER' && nextRole !== 'FOUNDER') {
       const founderCount = await db.get<{ cnt: number }>(
-        sql`SELECT COUNT(*) as cnt FROM users WHERE role = 'FOUNDER' AND status = 'ACTIVE'`
+        sql`SELECT COUNT(*) as cnt FROM users WHERE role = 'FOUNDER' AND status = 'ACTIVE'`,
       );
-      if (founderCount && founderCount.cnt <= 1) throw new AppError('CONFLICT', 'Cannot demote the only active Founder.');
+      if (founderCount && founderCount.cnt <= 1)
+        throw new AppError('CONFLICT', 'Cannot demote the only active Founder.');
     }
     if (actor.role === 'CO_FOUNDER' && nextRole === 'FOUNDER') {
       throw new AppError('FORBIDDEN', 'Only a Founder can promote to Founder.');
@@ -131,7 +157,10 @@ export function usersRoutes() {
 
     const now = new Date().toISOString();
     await db.update(schema.users).set({ role: nextRole, updatedAt: now }).where(eq(schema.users.id, targetId)).run();
-    await appendAudit(db, actor, 'users.updateRole', 'user', targetId, `Changed ${target.email} role to ${nextRole}`, { fromRole: target.role, toRole: nextRole });
+    await appendAudit(db, actor, 'users.updateRole', 'user', targetId, `Changed ${target.email} role to ${nextRole}`, {
+      fromRole: target.role,
+      toRole: nextRole,
+    });
 
     const updated = await db.select().from(schema.users).where(eq(schema.users.id, targetId)).get();
     return ok(c, toUserDTO(updated!));
@@ -157,20 +186,36 @@ export function usersRoutes() {
     }
     if (target.role === 'FOUNDER' && nextStatus === 'SUSPENDED') {
       const founderCount = await db.get<{ cnt: number }>(
-        sql`SELECT COUNT(*) as cnt FROM users WHERE role = 'FOUNDER' AND status = 'ACTIVE'`
+        sql`SELECT COUNT(*) as cnt FROM users WHERE role = 'FOUNDER' AND status = 'ACTIVE'`,
       );
-      if (founderCount && founderCount.cnt <= 1) throw new AppError('CONFLICT', 'Cannot suspend the only active Founder.');
+      if (founderCount && founderCount.cnt <= 1)
+        throw new AppError('CONFLICT', 'Cannot suspend the only active Founder.');
     }
 
     const now = new Date().toISOString();
-    await db.update(schema.users).set({ status: nextStatus, updatedAt: now }).where(eq(schema.users.id, targetId)).run();
+    await db
+      .update(schema.users)
+      .set({ status: nextStatus, updatedAt: now })
+      .where(eq(schema.users.id, targetId))
+      .run();
 
     if (nextStatus === 'SUSPENDED') {
-      await db.update(schema.sessions).set({ revokedAt: now })
-        .where(and(eq(schema.sessions.userId, targetId), sql`revoked_at IS NULL`)).run();
+      await db
+        .update(schema.sessions)
+        .set({ revokedAt: now })
+        .where(and(eq(schema.sessions.userId, targetId), sql`revoked_at IS NULL`))
+        .run();
     }
 
-    await appendAudit(db, actor, 'users.updateStatus', 'user', targetId, `Changed ${target.email} status to ${nextStatus}`, { status: nextStatus });
+    await appendAudit(
+      db,
+      actor,
+      'users.updateStatus',
+      'user',
+      targetId,
+      `Changed ${target.email} status to ${nextStatus}`,
+      { status: nextStatus },
+    );
 
     const updated = await db.select().from(schema.users).where(eq(schema.users.id, targetId)).get();
     return ok(c, toUserDTO(updated!));
@@ -185,7 +230,8 @@ export function usersRoutes() {
     const target = await db.select().from(schema.users).where(eq(schema.users.id, body.targetUserId)).get();
     if (!target) throw new AppError('NOT_FOUND', 'Target user not found.');
     if (target.status !== 'ACTIVE') throw new AppError('VALIDATION_ERROR', 'Target user must be active.');
-    if (target.role === 'CANDIDATE') throw new AppError('VALIDATION_ERROR', 'Cannot transfer ownership to a candidate.');
+    if (target.role === 'CANDIDATE')
+      throw new AppError('VALIDATION_ERROR', 'Cannot transfer ownership to a candidate.');
 
     if (normalizeEmail(body.confirmEmail ?? '') !== normalizeEmail(target.email)) {
       throw new AppError('VALIDATION_ERROR', 'Confirmation email does not match.');
@@ -197,7 +243,10 @@ export function usersRoutes() {
       c.env.DB.prepare("UPDATE users SET role = 'FOUNDER', updated_at = ? WHERE id = ?").bind(now, target.id),
     ]);
 
-    await appendAudit(db, actor, 'ownership.transfer', 'user', target.id, `Transferred ownership to ${target.email}`, { previousOwnerId: actor.id, newOwnerId: target.id });
+    await appendAudit(db, actor, 'ownership.transfer', 'user', target.id, `Transferred ownership to ${target.email}`, {
+      previousOwnerId: actor.id,
+      newOwnerId: target.id,
+    });
 
     const prevOwner = await db.select().from(schema.users).where(eq(schema.users.id, actor.id)).get();
     const newOwner = await db.select().from(schema.users).where(eq(schema.users.id, target.id)).get();
@@ -214,14 +263,19 @@ export function usersRoutes() {
     let timezone: string;
     if (body.timezone) {
       timezone = sanitize(body.timezone, 64);
-      if (!isValidTimeZone(timezone)) throw new AppError('VALIDATION_ERROR', 'Timezone must be a valid IANA zone, e.g. Asia/Kolkata.');
+      if (!isValidTimeZone(timezone))
+        throw new AppError('VALIDATION_ERROR', 'Timezone must be a valid IANA zone, e.g. Asia/Kolkata.');
     } else {
       // Not changing it: keep the stored zone, but repair one that older data left invalid.
       timezone = isValidTimeZone(actor.timezone) ? actor.timezone : DEFAULT_TIMEZONE;
     }
 
     const now = new Date().toISOString();
-    await db.update(schema.users).set({ fullName, timezone, updatedAt: now }).where(eq(schema.users.id, actor.id)).run();
+    await db
+      .update(schema.users)
+      .set({ fullName, timezone, updatedAt: now })
+      .where(eq(schema.users.id, actor.id))
+      .run();
     await appendAudit(db, actor, 'profile.updateSelf', 'user', actor.id, 'Updated own profile details');
 
     const updated = await db.select().from(schema.users).where(eq(schema.users.id, actor.id)).get();
@@ -233,16 +287,21 @@ export function usersRoutes() {
     authorize(actor.role, 'audit.view');
     const db = getDb(c.env.DB);
 
-    const rows = await db.select({
-      id: schema.auditLogs.id,
-      timestampUtc: schema.auditLogs.timestampUtc,
-      actorId: schema.auditLogs.actorId,
-      actorRole: schema.auditLogs.actorRole,
-      action: schema.auditLogs.action,
-      entityType: schema.auditLogs.entityType,
-      entityId: schema.auditLogs.entityId,
-      summary: schema.auditLogs.summary,
-    }).from(schema.auditLogs).orderBy(desc(schema.auditLogs.timestampUtc)).limit(200).all();
+    const rows = await db
+      .select({
+        id: schema.auditLogs.id,
+        timestampUtc: schema.auditLogs.timestampUtc,
+        actorId: schema.auditLogs.actorId,
+        actorRole: schema.auditLogs.actorRole,
+        action: schema.auditLogs.action,
+        entityType: schema.auditLogs.entityType,
+        entityId: schema.auditLogs.entityId,
+        summary: schema.auditLogs.summary,
+      })
+      .from(schema.auditLogs)
+      .orderBy(desc(schema.auditLogs.timestampUtc))
+      .limit(200)
+      .all();
 
     return ok(c, rows);
   });

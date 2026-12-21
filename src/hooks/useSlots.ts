@@ -14,7 +14,8 @@ export function useSlots(token: string | null, dateIst?: string) {
 export function useGenerateSlots(token: string | null) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: GenerateSaturdaySlotsPayload) => apiClient.generateSaturdaySlots(token!, payload).then(unwrap),
+    mutationFn: (payload: GenerateSaturdaySlotsPayload) =>
+      apiClient.generateSaturdaySlots(token!, payload).then(unwrap),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['slots'] }),
   });
 }

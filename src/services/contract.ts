@@ -46,9 +46,7 @@ export interface ApiError {
   message: string;
 }
 
-export type ApiResult<T> =
-  | { ok: true; requestId: string; data: T }
-  | { ok: false; requestId: string; error: ApiError };
+export type ApiResult<T> = { ok: true; requestId: string; data: T } | { ok: false; requestId: string; error: ApiError };
 
 export interface RequestOtpPayload {
   email: string;
@@ -247,22 +245,13 @@ export interface ApiAdapter {
 
   // Phase 4 — Interview Booking & Schedule Controls
   getSettings(token: string): Promise<ApiResult<PlatformSettings>>;
-  updateSettings(
-    token: string,
-    patch: Partial<PlatformSettings>,
-  ): Promise<ApiResult<PlatformSettings>>;
+  updateSettings(token: string, patch: Partial<PlatformSettings>): Promise<ApiResult<PlatformSettings>>;
   listSlots(token: string, dateIst?: string): Promise<ApiResult<SlotDTO[]>>;
-  generateSaturdaySlots(
-    token: string,
-    payload: GenerateSaturdaySlotsPayload,
-  ): Promise<ApiResult<SlotDTO[]>>;
+  generateSaturdaySlots(token: string, payload: GenerateSaturdaySlotsPayload): Promise<ApiResult<SlotDTO[]>>;
   updateSlot(token: string, payload: UpdateSlotPayload): Promise<ApiResult<SlotDTO>>;
   createBooking(token: string, payload: CreateBookingPayload): Promise<ApiResult<BookingDTO>>;
   cancelBooking(token: string, payload: CancelBookingPayload): Promise<ApiResult<BookingDTO>>;
-  rescheduleBooking(
-    token: string,
-    payload: RescheduleBookingPayload,
-  ): Promise<ApiResult<BookingDTO>>;
+  rescheduleBooking(token: string, payload: RescheduleBookingPayload): Promise<ApiResult<BookingDTO>>;
   listMyBookings(token: string): Promise<ApiResult<BookingDTO[]>>;
   listAllBookings(token: string, dateIst?: string): Promise<ApiResult<BookingDTO[]>>;
 
@@ -272,55 +261,28 @@ export interface ApiAdapter {
   joinWaitlist(token: string, payload: JoinWaitlistPayload): Promise<ApiResult<WaitlistDTO>>;
   leaveWaitlist(token: string, waitlistId: string): Promise<ApiResult<WaitlistDTO>>;
   listMySwitchRequests(token: string): Promise<ApiResult<SlotSwitchRequestDTO[]>>;
-  createSwitchRequest(
-    token: string,
-    payload: CreateSwitchRequestPayload,
-  ): Promise<ApiResult<SlotSwitchRequestDTO>>;
-  cancelSwitchRequest(
-    token: string,
-    requestId: string,
-  ): Promise<ApiResult<SlotSwitchRequestDTO>>;
+  createSwitchRequest(token: string, payload: CreateSwitchRequestPayload): Promise<ApiResult<SlotSwitchRequestDTO>>;
+  cancelSwitchRequest(token: string, requestId: string): Promise<ApiResult<SlotSwitchRequestDTO>>;
 
   // Phase 6 — Admin Portal controls
-  createManualBooking(
-    token: string,
-    payload: ManualBookingPayload,
-  ): Promise<ApiResult<BookingDTO>>;
-  assignInterviewer(
-    token: string,
-    payload: AssignInterviewerPayload,
-  ): Promise<ApiResult<BookingDTO>>;
+  createManualBooking(token: string, payload: ManualBookingPayload): Promise<ApiResult<BookingDTO>>;
+  assignInterviewer(token: string, payload: AssignInterviewerPayload): Promise<ApiResult<BookingDTO>>;
   listAllWaitlists(token: string): Promise<ApiResult<WaitlistDTO[]>>;
-  updateWaitlistStatus(
-    token: string,
-    payload: UpdateWaitlistStatusPayload,
-  ): Promise<ApiResult<WaitlistDTO>>;
+  updateWaitlistStatus(token: string, payload: UpdateWaitlistStatusPayload): Promise<ApiResult<WaitlistDTO>>;
   listAllSwitchRequests(token: string): Promise<ApiResult<SlotSwitchRequestDTO[]>>;
-  reviewSwitchRequest(
-    token: string,
-    payload: ReviewSwitchRequestPayload,
-  ): Promise<ApiResult<SlotSwitchRequestDTO>>;
+  reviewSwitchRequest(token: string, payload: ReviewSwitchRequestPayload): Promise<ApiResult<SlotSwitchRequestDTO>>;
 
   // Phase 7 — Interviewer Portal
   listAssignedBookings(token: string): Promise<ApiResult<BookingDTO[]>>;
   markAttendance(token: string, payload: MarkAttendancePayload): Promise<ApiResult<BookingDTO>>;
   listEvaluations(token: string): Promise<ApiResult<EvaluationDTO[]>>;
   saveEvaluation(token: string, payload: SaveEvaluationPayload): Promise<ApiResult<EvaluationDTO>>;
-  publishEvaluation(
-    token: string,
-    payload: PublishEvaluationPayload,
-  ): Promise<ApiResult<EvaluationDTO>>;
+  publishEvaluation(token: string, payload: PublishEvaluationPayload): Promise<ApiResult<EvaluationDTO>>;
 
   // Phase 8 — Technical Operations
   listChangeRequests(token: string): Promise<ApiResult<ChangeRequestDTO[]>>;
-  createChangeRequest(
-    token: string,
-    payload: CreateChangeRequestPayload,
-  ): Promise<ApiResult<ChangeRequestDTO>>;
-  updateChangeRequest(
-    token: string,
-    payload: UpdateChangeRequestPayload,
-  ): Promise<ApiResult<ChangeRequestDTO>>;
+  createChangeRequest(token: string, payload: CreateChangeRequestPayload): Promise<ApiResult<ChangeRequestDTO>>;
+  updateChangeRequest(token: string, payload: UpdateChangeRequestPayload): Promise<ApiResult<ChangeRequestDTO>>;
   listDemos(token: string): Promise<ApiResult<TechnicalDemoDTO[]>>;
   createDemo(token: string, payload: CreateDemoPayload): Promise<ApiResult<TechnicalDemoDTO>>;
   updateDemo(token: string, payload: UpdateDemoPayload): Promise<ApiResult<TechnicalDemoDTO>>;

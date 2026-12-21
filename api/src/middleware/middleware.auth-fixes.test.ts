@@ -97,21 +97,27 @@ describe('malformed request bodies', () => {
     const a = new Hono();
     a.onError(onError);
     a.post('/json', async (c) => c.json(await c.req.json()));
-    a.post('/http400', () => { throw new HTTPException(400, { message: 'Malformed JSON in request body' }); });
+    a.post('/http400', () => {
+      throw new HTTPException(400, { message: 'Malformed JSON in request body' });
+    });
     return a;
   }
 
   it('maps a JSON SyntaxError to 400 VALIDATION_ERROR', async () => {
-    const res = await app().request('/json', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{not json' });
+    const res = await app().request('/json', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{not json',
+    });
     expect(res.status).toBe(400);
-    const body = await res.json() as { error: { code: string } };
+    const body = (await res.json()) as { error: { code: string } };
     expect(body.error.code).toBe('VALIDATION_ERROR');
   });
 
   it('maps a Hono HTTPException(400) to 400 VALIDATION_ERROR', async () => {
     const res = await app().request('/http400', { method: 'POST' });
     expect(res.status).toBe(400);
-    const body = await res.json() as { error: { code: string } };
+    const body = (await res.json()) as { error: { code: string } };
     expect(body.error.code).toBe('VALIDATION_ERROR');
   });
 });

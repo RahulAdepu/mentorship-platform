@@ -1,6 +1,7 @@
 # Data Model
 
 Single source of truth:
+
 - TypeScript types: `src/types/domain.ts`
 - Canonical schema metadata: `src/services/schema.ts`
 - Google Apps Script repository: `backend/gas/SheetsRepo.gs`
@@ -19,23 +20,23 @@ A unit test (`tests/unit/schema.test.ts`) verifies **column-for-column parity** 
 
 ## 15 Normalized Tabs
 
-| Tab Name | Primary Key | Prefix | Purpose |
-| :--- | :--- | :--- | :--- |
-| `users` | `id` | `usr` | Accounts, roles, verification & status |
-| `sessions` | `tokenHash` | — | SHA-256 hashed opaque sessions & revocations |
-| `auth_challenges` | `id` | `otp` | Hashed 6-digit email OTPs with TTL & attempt count |
-| `candidates` | `userId` | — | Candidate profile metadata & admin-only notes |
-| `interviewers` | `userId` | — | Specialties, daily caps, meeting link & active flag |
-| `interview_slots` | `id` | `slt` | Saturday 09:00–20:00 IST slots (45/60m + buffer) |
-| `bookings` | `id` | `bkg` | Confirmed/cancelled/rescheduled bookings + idempotencyKey |
-| `evaluations` | `id` | `evl` | Structured scorecards, privateNotes & published flag |
-| `waitlists` | `id` | `wtl` | FIFO waitlist queue & offer expiry |
-| `slot_switch_requests` | `id` | `swr` | Candidate slot-switch requests & approvals |
-| `change_requests` | `id` | `crq` | Technical operations CR lifecycle |
-| `technical_demos` | `id` | `dmo` | Scheduled team demos & calendar sync status |
-| `notifications` | `id` | `ntf` | Idempotent Gmail/Calendar queue with retry backoff |
-| `audit_logs` | `id` | `aud` | Append-only redacted audit trail |
-| `system_settings` | `key` | — | Global runtime policy (open/close, cutoffs, rubric) |
+| Tab Name               | Primary Key | Prefix | Purpose                                                   |
+| :--------------------- | :---------- | :----- | :-------------------------------------------------------- |
+| `users`                | `id`        | `usr`  | Accounts, roles, verification & status                    |
+| `sessions`             | `tokenHash` | —      | SHA-256 hashed opaque sessions & revocations              |
+| `auth_challenges`      | `id`        | `otp`  | Hashed 6-digit email OTPs with TTL & attempt count        |
+| `candidates`           | `userId`    | —      | Candidate profile metadata & admin-only notes             |
+| `interviewers`         | `userId`    | —      | Specialties, daily caps, meeting link & active flag       |
+| `interview_slots`      | `id`        | `slt`  | Saturday 09:00–20:00 IST slots (45/60m + buffer)          |
+| `bookings`             | `id`        | `bkg`  | Confirmed/cancelled/rescheduled bookings + idempotencyKey |
+| `evaluations`          | `id`        | `evl`  | Structured scorecards, privateNotes & published flag      |
+| `waitlists`            | `id`        | `wtl`  | FIFO waitlist queue & offer expiry                        |
+| `slot_switch_requests` | `id`        | `swr`  | Candidate slot-switch requests & approvals                |
+| `change_requests`      | `id`        | `crq`  | Technical operations CR lifecycle                         |
+| `technical_demos`      | `id`        | `dmo`  | Scheduled team demos & calendar sync status               |
+| `notifications`        | `id`        | `ntf`  | Idempotent Gmail/Calendar queue with retry backoff        |
+| `audit_logs`           | `id`        | `aud`  | Append-only redacted audit trail                          |
+| `system_settings`      | `key`       | —      | Global runtime policy (open/close, cutoffs, rubric)       |
 
 ## Migration Readiness (Future PostgreSQL / Supabase)
 

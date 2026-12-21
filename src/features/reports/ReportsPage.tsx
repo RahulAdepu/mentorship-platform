@@ -103,8 +103,14 @@ export function ReportsPage() {
         </Button>
       </form>
 
-      {exportMut.error && <Alert tone="error">{exportMut.error instanceof Error ? exportMut.error.message : 'Export failed.'}</Alert>}
-      {reportMut.error && <Alert tone="error">{reportMut.error instanceof Error ? reportMut.error.message : 'Failed to load report.'}</Alert>}
+      {exportMut.error && (
+        <Alert tone="error">{exportMut.error instanceof Error ? exportMut.error.message : 'Export failed.'}</Alert>
+      )}
+      {reportMut.error && (
+        <Alert tone="error">
+          {reportMut.error instanceof Error ? reportMut.error.message : 'Failed to load report.'}
+        </Alert>
+      )}
       {notice && <Alert tone="success">{notice}</Alert>}
       {reportMut.isPending && <LoadingState label="Building report..." />}
 
@@ -134,7 +140,10 @@ export function ReportsPage() {
             />
             <Breakdown
               title="Attendance"
-              rows={Object.entries(report.attendance).map(([k, v]) => [k === 'PENDING' ? 'Not marked' : humanize(k), v])}
+              rows={Object.entries(report.attendance).map(([k, v]) => [
+                k === 'PENDING' ? 'Not marked' : humanize(k),
+                v,
+              ])}
             />
             <Breakdown
               title="Outcomes"
@@ -150,17 +159,29 @@ export function ReportsPage() {
               <table className="w-full min-w-[520px] text-left text-sm">
                 <thead className="border-b border-border text-xs text-ink-muted">
                   <tr>
-                    <th scope="col" className="py-2 pr-4 font-medium">Name</th>
-                    <th scope="col" className="py-2 pr-4 text-right font-medium">Assigned</th>
-                    <th scope="col" className="py-2 pr-4 text-right font-medium">Completed</th>
-                    <th scope="col" className="py-2 pr-4 text-right font-medium">Scored</th>
-                    <th scope="col" className="py-2 text-right font-medium">Average given</th>
+                    <th scope="col" className="py-2 pr-4 font-medium">
+                      Name
+                    </th>
+                    <th scope="col" className="py-2 pr-4 text-right font-medium">
+                      Assigned
+                    </th>
+                    <th scope="col" className="py-2 pr-4 text-right font-medium">
+                      Completed
+                    </th>
+                    <th scope="col" className="py-2 pr-4 text-right font-medium">
+                      Scored
+                    </th>
+                    <th scope="col" className="py-2 text-right font-medium">
+                      Average given
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border tabular-nums">
                   {report.interviewers.map((i) => (
                     <tr key={i.interviewerId}>
-                      <th scope="row" className="py-2.5 pr-4 font-medium text-ink">{i.name}</th>
+                      <th scope="row" className="py-2.5 pr-4 font-medium text-ink">
+                        {i.name}
+                      </th>
                       <td className="py-2.5 pr-4 text-right">{i.assigned}</td>
                       <td className="py-2.5 pr-4 text-right">{i.completed}</td>
                       <td className="py-2.5 pr-4 text-right">{i.evaluated}</td>

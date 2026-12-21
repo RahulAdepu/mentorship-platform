@@ -41,11 +41,14 @@ describe('CORS policy (api/src/index.ts)', () => {
     }
   });
 
-  it.each([['test'], ['development']])('allows * without credentials in %s when CORS_ORIGIN is unset or *', async (APP_ENV) => {
-    for (const CORS_ORIGIN of [undefined, '*']) {
-      const res = await preflight('http://localhost:5173', { APP_ENV, CORS_ORIGIN });
-      expect(res.headers.get('access-control-allow-origin')).toBe('*');
-      expect(res.headers.get('access-control-allow-credentials')).toBeNull();
-    }
-  });
+  it.each([['test'], ['development']])(
+    'allows * without credentials in %s when CORS_ORIGIN is unset or *',
+    async (APP_ENV) => {
+      for (const CORS_ORIGIN of [undefined, '*']) {
+        const res = await preflight('http://localhost:5173', { APP_ENV, CORS_ORIGIN });
+        expect(res.headers.get('access-control-allow-origin')).toBe('*');
+        expect(res.headers.get('access-control-allow-credentials')).toBeNull();
+      }
+    },
+  );
 });

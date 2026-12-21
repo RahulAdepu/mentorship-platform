@@ -73,10 +73,7 @@ export function rateLimit(opts: RateLimitOptions = {}): MiddlewareHandler {
     c.header('X-RateLimit-Reset', String(Math.ceil(entry.resetAt / 1000)));
 
     if (entry.count > max) {
-      return c.json(
-        { ok: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } },
-        429,
-      );
+      return c.json({ ok: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } }, 429);
     }
 
     await next();

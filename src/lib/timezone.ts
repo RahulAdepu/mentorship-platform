@@ -45,7 +45,10 @@ export function formatTimeInZone(isoUtc: string, timeZone: string): string {
   }).format(date);
 }
 
-export function formatDualTime(isoUtc: string, userTimezone?: string): {
+export function formatDualTime(
+  isoUtc: string,
+  userTimezone?: string,
+): {
   ist: string;
   local: string;
   sameAsIst: boolean;

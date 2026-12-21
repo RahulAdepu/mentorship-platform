@@ -12,10 +12,13 @@ const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => {
 vi.stubGlobal('fetch', fetchMock);
 
 async function enqueue(db: D1Database, id: string, channel: 'EMAIL' | 'CALENDAR', createdAt: string) {
-  await db.prepare(
-    `INSERT INTO notifications (id, event_key, channel, recipient_email, template, created_at)
-     VALUES (?, ?, ?, ?, 'booking.confirmed', ?)`
-  ).bind(id, `evt-${id}`, channel, `${id}@test.com`, createdAt).run();
+  await db
+    .prepare(
+      `INSERT INTO notifications (id, event_key, channel, recipient_email, template, created_at)
+     VALUES (?, ?, ?, ?, 'booking.confirmed', ?)`,
+    )
+    .bind(id, `evt-${id}`, channel, `${id}@test.com`, createdAt)
+    .run();
 }
 
 describe('processNotificationQueue: channel filter and row claiming', () => {
@@ -29,7 +32,12 @@ describe('processNotificationQueue: channel filter and row claiming', () => {
 
   it('is not blocked by more than a batch of older CALENDAR rows', async () => {
     for (let i = 0; i < 60; i++) {
-      await enqueue(db.db, `ntf_cal${String(i).padStart(2, '0')}`, 'CALENDAR', `2026-01-01T00:00:${String(i).padStart(2, '0')}.000Z`);
+      await enqueue(
+        db.db,
+        `ntf_cal${String(i).padStart(2, '0')}`,
+        'CALENDAR',
+        `2026-01-01T00:00:${String(i).padStart(2, '0')}.000Z`,
+      );
     }
     await enqueue(db.db, 'ntf_mail', 'EMAIL', '2026-01-02T00:00:00.000Z');
 
@@ -37,13 +45,18 @@ describe('processNotificationQueue: channel filter and row claiming', () => {
     expect(result.sent).toBe(1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    const mail = await db.db.prepare('SELECT status FROM notifications WHERE id = ?').bind('ntf_mail').first<{ status: string }>();
+    const mail = await db.db
+      .prepare('SELECT status FROM notifications WHERE id = ?')
+      .bind('ntf_mail')
+      .first<{ status: string }>();
     expect(mail!.status).toBe('SENT');
 
     // Calendar rows are left untouched for a future calendar integration.
-    const cal = await db.db.prepare(
-      "SELECT COUNT(*) AS n FROM notifications WHERE channel = 'CALENDAR' AND status = 'PENDING' AND attempts = 0"
-    ).first<{ n: number }>();
+    const cal = await db.db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM notifications WHERE channel = 'CALENDAR' AND status = 'PENDING' AND attempts = 0",
+      )
+      .first<{ n: number }>();
     expect(cal!.n).toBe(60);
   });
 
@@ -59,18 +72,23 @@ describe('processNotificationQueue: channel filter and row claiming', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(r1.sent + r2.sent).toBe(3);
-    const rows = await db.db.prepare('SELECT status, attempts FROM notifications ORDER BY id').all<{ status: string; attempts: number }>();
+    const rows = await db.db
+      .prepare('SELECT status, attempts FROM notifications ORDER BY id')
+      .all<{ status: string; attempts: number }>();
     expect(rows.results).toEqual([
-      { status: 'SENT', attempts: 1 }, { status: 'SENT', attempts: 1 }, { status: 'SENT', attempts: 1 },
+      { status: 'SENT', attempts: 1 },
+      { status: 'SENT', attempts: 1 },
+      { status: 'SENT', attempts: 1 },
     ]);
   });
 
   it('skips a row another run has already claimed', async () => {
     await enqueue(db.db, 'ntf_x', 'EMAIL', '2026-01-01T00:00:01.000Z');
     // Simulate a claim by another run: attempt counted and leased into the future.
-    await db.db.prepare(
-      "UPDATE notifications SET attempts = 1, next_retry_at = ? WHERE id = 'ntf_x'"
-    ).bind(new Date(Date.now() + 10 * 60_000).toISOString()).run();
+    await db.db
+      .prepare("UPDATE notifications SET attempts = 1, next_retry_at = ? WHERE id = 'ntf_x'")
+      .bind(new Date(Date.now() + 10 * 60_000).toISOString())
+      .run();
 
     const result = await processNotificationQueue(getDb(db.db), { RESEND_API_KEY: 'test-key' });
     expect(result.sent).toBe(0);

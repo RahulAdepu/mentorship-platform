@@ -7,6 +7,7 @@
 **Via admin UI:** Sign in as Founder/Co-Founder → Users → Invite User → enter email, name, role.
 
 **Via D1 console:**
+
 ```bash
 wrangler d1 execute mentorship-prod --command "INSERT INTO users (id, email, full_name, role, status, created_at, updated_at) VALUES ('usr_$(uuidgen)', 'user@example.com', 'Jane Doe', 'CANDIDATE', 'ACTIVE', datetime('now'), datetime('now'));" --env production
 ```
@@ -16,6 +17,7 @@ wrangler d1 execute mentorship-prod --command "INSERT INTO users (id, email, ful
 **Via admin UI:** Users → find user → Change Status → Suspended.
 
 **Via D1:**
+
 ```bash
 wrangler d1 execute mentorship-prod --command "UPDATE users SET status = 'SUSPENDED', updated_at = datetime('now') WHERE email = 'user@example.com';" --env production
 ```
@@ -71,12 +73,14 @@ wrangler d1 info mentorship-prod --env production
 **Symptoms:** 429 errors in logs, API returning "Too many requests", slow page loads.
 
 **Diagnosis:**
+
 ```bash
 wrangler d1 info mentorship-prod --env production
 # Check rows read/written counts
 ```
 
 **Fix:**
+
 1. If approaching D1 limits (5M reads/month): optimize queries, add caching, or upgrade to Workers Paid ($5/mo).
 2. If Workers request limit (100K/month): reduce polling frequency in frontend, add client-side caching.
 3. **Upgrade path:** `wrangler` → Cloudflare Dashboard → Workers & Pages → Plans → Workers Paid ($5/month).
@@ -94,6 +98,7 @@ wrangler d1 time-travel restore mentorship-prod --timestamp "2026-12-20T10:00:00
 ```
 
 **Warning:** This overwrites the current database state. Take a snapshot first:
+
 ```bash
 wrangler d1 export mentorship-prod --output backup-before-restore.sql --env production
 ```
@@ -117,11 +122,13 @@ If D1/Workers is down and you need the platform operational:
 **Symptoms:** Users not receiving OTP codes or notifications.
 
 **Diagnosis:**
+
 ```bash
 wrangler d1 execute mentorship-prod --command "SELECT template, status, last_error, attempts FROM notifications ORDER BY created_at DESC LIMIT 10;" --env production
 ```
 
 **Fixes:**
+
 1. Check Resend dashboard for bounces/blocks: https://resend.com/emails
 2. Verify `RESEND_API_KEY` is set: `wrangler secret list --env production`
 3. Check daily limit (100 free): reduce notification frequency or upgrade Resend plan

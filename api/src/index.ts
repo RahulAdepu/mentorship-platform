@@ -48,7 +48,10 @@ const CORS_COMMON = {
 const corsConfigured = cors({
   ...CORS_COMMON,
   origin: (origin, c) => {
-    const allowed = String(c.env.CORS_ORIGIN ?? '').split(',').map((s: string) => s.trim()).filter(Boolean);
+    const allowed = String(c.env.CORS_ORIGIN ?? '')
+      .split(',')
+      .map((s: string) => s.trim())
+      .filter(Boolean);
     return origin && allowed.includes(origin) ? origin : null;
   },
   credentials: true,
@@ -83,6 +86,6 @@ app.route('/api/admin', adminRoutes());
 app.route('/api/ops', opsRoutes());
 app.route('/api/notifications', notificationsRoutes());
 app.route('/api/reports', reportsRoutes());
-  app.route('/api/settings', settingsRoutes());
+app.route('/api/settings', settingsRoutes());
 
 export default { fetch: app.fetch, scheduled } satisfies ExportedHandler<Env>;

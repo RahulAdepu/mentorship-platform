@@ -11,26 +11,26 @@ All authorization MUST be enforced server-side using the session-resolved `user.
 
 ## Matrix
 
-| Permission Key | FOUNDER | CO_FOUNDER | INTERVIEWER | CANDIDATE | Server Ownership Rule |
-| :--- | :---: | :---: | :---: | :---: | :--- |
-| `ownership.manage` | Yes | No | No | No | Founder only |
-| `users.manage` | Yes | Yes | No | No | Co-Founder cannot demote/suspend/delete Founder |
-| `settings.manage` | Yes | Yes | No | No | Admin only |
-| `slots.manage` | Yes | Yes | No | No | Admin only |
-| `slots.view` | Yes | Yes | Yes | Yes | Anonymized counts only for Candidate/Interviewer |
-| `bookings.manage_all` | Yes | Yes | No | No | Admin only |
-| `bookings.view_assigned` | Yes | Yes | Yes | No | Interviewer: `booking.interviewerId === user.id` |
-| `bookings.book_self` | Yes | Yes | No | Yes | Candidate: own `candidateId` only, cutoff & capacity checks |
-| `evaluations.submit` | Yes | Yes | Yes | No | Interviewer: assigned booking only |
-| `evaluations.view_private` | Yes | Yes | Own only | Never | Never serialize `privateNotes` to Candidate DTO |
-| `evaluations.publish` | Yes | Yes | No | No | Admin only |
-| `results.view_own` | Yes | Yes | Own submitted | Own published | Candidate: `isPublished === true` and own booking |
-| `waitlist.manage_all` | Yes | Yes | No | No | Admin only |
-| `waitlist.join_self` | Yes | Yes | No | Yes | Candidate: own `candidateId` only |
-| `switch_requests.approve` | Yes | Yes | No | No | Admin approves; counterparty can consent |
-| `switch_requests.create` | Yes | Yes | No | Yes | Requester must own `requesterBookingId` |
-| `ops.cr_manage` | Yes | Yes | No | No | Admin only |
-| `ops.demos_manage` | Yes | Yes | View assigned | No | Admin manages; Interviewer sees assigned demos |
-| `reports.export` | Yes | Yes | No | No | Formula-safe CSV export, audited |
-| `audit.view` | Yes | Yes | No | No | Append-only, secrets redacted |
-| `notifications.manage` | Yes | Yes | No | No | Queue inspection & manual retry |
+| Permission Key             | FOUNDER | CO_FOUNDER |  INTERVIEWER  |   CANDIDATE   | Server Ownership Rule                                       |
+| :------------------------- | :-----: | :--------: | :-----------: | :-----------: | :---------------------------------------------------------- |
+| `ownership.manage`         |   Yes   |     No     |      No       |      No       | Founder only                                                |
+| `users.manage`             |   Yes   |    Yes     |      No       |      No       | Co-Founder cannot demote/suspend/delete Founder             |
+| `settings.manage`          |   Yes   |    Yes     |      No       |      No       | Admin only                                                  |
+| `slots.manage`             |   Yes   |    Yes     |      No       |      No       | Admin only                                                  |
+| `slots.view`               |   Yes   |    Yes     |      Yes      |      Yes      | Anonymized counts only for Candidate/Interviewer            |
+| `bookings.manage_all`      |   Yes   |    Yes     |      No       |      No       | Admin only                                                  |
+| `bookings.view_assigned`   |   Yes   |    Yes     |      Yes      |      No       | Interviewer: `booking.interviewerId === user.id`            |
+| `bookings.book_self`       |   Yes   |    Yes     |      No       |      Yes      | Candidate: own `candidateId` only, cutoff & capacity checks |
+| `evaluations.submit`       |   Yes   |    Yes     |      Yes      |      No       | Interviewer: assigned booking only                          |
+| `evaluations.view_private` |   Yes   |    Yes     |   Own only    |     Never     | Never serialize `privateNotes` to Candidate DTO             |
+| `evaluations.publish`      |   Yes   |    Yes     |      No       |      No       | Admin only                                                  |
+| `results.view_own`         |   Yes   |    Yes     | Own submitted | Own published | Candidate: `isPublished === true` and own booking           |
+| `waitlist.manage_all`      |   Yes   |    Yes     |      No       |      No       | Admin only                                                  |
+| `waitlist.join_self`       |   Yes   |    Yes     |      No       |      Yes      | Candidate: own `candidateId` only                           |
+| `switch_requests.approve`  |   Yes   |    Yes     |      No       |      No       | Admin approves; counterparty can consent                    |
+| `switch_requests.create`   |   Yes   |    Yes     |      No       |      Yes      | Requester must own `requesterBookingId`                     |
+| `ops.cr_manage`            |   Yes   |    Yes     |      No       |      No       | Admin only                                                  |
+| `ops.demos_manage`         |   Yes   |    Yes     | View assigned |      No       | Admin manages; Interviewer sees assigned demos              |
+| `reports.export`           |   Yes   |    Yes     |      No       |      No       | Formula-safe CSV export, audited                            |
+| `audit.view`               |   Yes   |    Yes     |      No       |      No       | Append-only, secrets redacted                               |
+| `notifications.manage`     |   Yes   |    Yes     |      No       |      No       | Queue inspection & manual retry                             |

@@ -7,13 +7,15 @@ import { processNotificationQueue } from './routes/notifications';
  * notification queue, which the admin UI promises happens automatically.
  */
 export async function scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-  ctx.waitUntil((async () => {
-    try {
-      await env.DB.exec('PRAGMA foreign_keys = ON');
-      const result = await processNotificationQueue(getDb(env.DB), env);
-      console.log(JSON.stringify({ event: 'notifications_cron', ...result }));
-    } catch (err) {
-      console.error(JSON.stringify({ event: 'notifications_cron_failed', error: (err as Error).message }));
-    }
-  })());
+  ctx.waitUntil(
+    (async () => {
+      try {
+        await env.DB.exec('PRAGMA foreign_keys = ON');
+        const result = await processNotificationQueue(getDb(env.DB), env);
+        console.log(JSON.stringify({ event: 'notifications_cron', ...result }));
+      } catch (err) {
+        console.error(JSON.stringify({ event: 'notifications_cron_failed', error: (err as Error).message }));
+      }
+    })(),
+  );
 }

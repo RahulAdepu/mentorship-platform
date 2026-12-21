@@ -7,10 +7,7 @@ function extractGasSchemas(): Record<string, { pk: string; headers: string[] }> 
   if (!match || !match[1]) {
     throw new Error('Could not locate SCHEMAS block in backend/gas/SheetsRepo.gs');
   }
-  return new Function(`"use strict"; return (${match[1]});`)() as Record<
-    string,
-    { pk: string; headers: string[] }
-  >;
+  return new Function(`"use strict"; return (${match[1]});`)() as Record<string, { pk: string; headers: string[] }>;
 }
 
 describe('Phase 3 — Data Layer Schema & Parity', () => {

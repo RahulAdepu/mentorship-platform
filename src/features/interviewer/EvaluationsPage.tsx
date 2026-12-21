@@ -87,14 +87,18 @@ export function EvaluationsPage() {
     setActionError(null);
     try {
       await publishEvaluation.mutateAsync({ evaluationId: ev.id, publish: !ev.isPublished });
-      setNotice(ev.isPublished ? 'Withdrawn. The candidate can no longer see it.' : `Published to ${ev.candidateName}.`);
+      setNotice(
+        ev.isPublished ? 'Withdrawn. The candidate can no longer see it.' : `Published to ${ev.candidateName}.`,
+      );
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unknown error');
     }
   }
 
   const scored = new Set(evaluations?.map((e: EvaluationDTO) => e.bookingId));
-  const toScore = (bookings ?? []).filter((b: BookingDTO) => b.status !== 'NO_SHOW' && hasStarted(b) && !scored.has(b.id));
+  const toScore = (bookings ?? []).filter(
+    (b: BookingDTO) => b.status !== 'NO_SHOW' && hasStarted(b) && !scored.has(b.id),
+  );
 
   return (
     <div className="space-y-6">

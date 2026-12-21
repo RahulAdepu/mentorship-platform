@@ -33,9 +33,7 @@ export function CandidateDashboardPage() {
   const activeBooking = bookings.find(isUpcoming) ?? null;
   const completedCount = bookings.filter((b) => b.status === 'COMPLETED').length;
   const activeWaitlists = waitlists.filter((w) => w.status === 'WAITING' || w.status === 'OFFERED');
-  const pendingSwitches = switches.filter(
-    (s) => s.status === 'PENDING' || s.status === 'COUNTERPARTY_ACCEPTED',
-  );
+  const pendingSwitches = switches.filter((s) => s.status === 'PENDING' || s.status === 'COUNTERPARTY_ACCEPTED');
 
   return (
     <div className="space-y-6">
@@ -55,8 +53,8 @@ export function CandidateDashboardPage() {
 
       {settings && !settings.bookingsOpen && (
         <Alert tone="warning" title="Booking window currently closed">
-          Self-service slot bookings are paused. You can still view your history, published results,
-          and waiting list status below.
+          Self-service slot bookings are paused. You can still view your history, published results, and waiting list
+          status below.
         </Alert>
       )}
 
@@ -76,7 +74,9 @@ export function CandidateDashboardPage() {
         </Card>
         <Card className="p-4">
           <p className="text-xs font-medium text-ink-muted">Waitlist / Switches</p>
-          <p className="mt-1 text-2xl font-bold text-ink">{activeWaitlists.length} / {pendingSwitches.length}</p>
+          <p className="mt-1 text-2xl font-bold text-ink">
+            {activeWaitlists.length} / {pendingSwitches.length}
+          </p>
         </Card>
       </div>
 
@@ -99,12 +99,25 @@ export function CandidateDashboardPage() {
                   <Clock className="h-4 w-4 text-brand-600" aria-hidden="true" />
                   <span>IST: {dual.ist}</span>
                 </p>
-                {!dual.sameAsIst && <p className="text-ink-muted">Local ({userTz}): {dual.local}</p>}
+                {!dual.sameAsIst && (
+                  <p className="text-ink-muted">
+                    Local ({userTz}): {dual.local}
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-2 pt-2">
-                  <Button size="sm" onClick={() => navigate('/candidate/slots')} leftIcon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}>
+                  <Button
+                    size="sm"
+                    onClick={() => navigate('/candidate/slots')}
+                    leftIcon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
+                  >
                     Manage / Reschedule
                   </Button>
-                  <Button variant="secondary" size="sm" onClick={() => navigate('/candidate/history')} leftIcon={<ListChecks className="h-4 w-4" aria-hidden="true" />}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => navigate('/candidate/history')}
+                    leftIcon={<ListChecks className="h-4 w-4" aria-hidden="true" />}
+                  >
                     Request slot switch
                   </Button>
                   <Button
@@ -143,7 +156,12 @@ export function CandidateDashboardPage() {
           title="Latest Published Feedback"
           description="Only ratings formally published by the mentorship team appear here."
           action={
-            <Button variant="ghost" size="sm" onClick={() => navigate('/candidate/history')} leftIcon={<History className="h-4 w-4" aria-hidden="true" />}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => navigate('/candidate/history')}
+              leftIcon={<History className="h-4 w-4" aria-hidden="true" />}
+            >
               View all
             </Button>
           }
@@ -153,7 +171,9 @@ export function CandidateDashboardPage() {
         ) : (
           <div className="space-y-2 text-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-ink">{results[0]!.slotDateIst} · {results[0]!.slotLabel}</span>
+              <span className="font-semibold text-ink">
+                {results[0]!.slotDateIst} · {results[0]!.slotLabel}
+              </span>
               <Badge tone="brand">Score: {results[0]!.overallScore.toFixed(1)} / 5</Badge>
               <Badge tone="success">{results[0]!.outcome.replace('_', ' ')}</Badge>
             </div>

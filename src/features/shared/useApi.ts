@@ -54,7 +54,7 @@ export function useAction() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const run = useCallback(
-    async <T,>(
+    async <T>(
       key: string,
       call: (token: string) => Promise<ApiResult<T>>,
       success: string | ((data: T) => string),

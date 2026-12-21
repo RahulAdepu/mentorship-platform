@@ -68,11 +68,7 @@ export function isValidDateIst(dateIst: string): boolean {
   if (!DATE_IST_RE.test(dateIst)) return false;
   const [y, m, d] = dateIst.split('-').map(Number);
   const check = new Date(Date.UTC(y!, m! - 1, d!));
-  return (
-    check.getUTCFullYear() === y &&
-    check.getUTCMonth() === m! - 1 &&
-    check.getUTCDate() === d
-  );
+  return check.getUTCFullYear() === y && check.getUTCMonth() === m! - 1 && check.getUTCDate() === d;
 }
 
 /**

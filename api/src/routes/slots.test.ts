@@ -1,7 +1,18 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { createTestApp, createTestDb, seedTestData, insertSession, authedRequest, TEST_IDS, getNextSaturday } from '../test-helpers';
+import {
+  createTestApp,
+  createTestDb,
+  seedTestData,
+  insertSession,
+  authedRequest,
+  TEST_IDS,
+  getNextSaturday,
+} from '../test-helpers';
 
-vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ id: 'mock' }), { status: 200 })));
+vi.stubGlobal(
+  'fetch',
+  vi.fn(async () => new Response(JSON.stringify({ id: 'mock' }), { status: 200 })),
+);
 
 describe('Slots routes', () => {
   let db: Awaited<ReturnType<typeof createTestDb>>;
@@ -23,7 +34,7 @@ describe('Slots routes', () => {
       const nextSat = getNextSaturday();
       const res = await app.request(authedRequest(`/api/slots?dateIst=${nextSat}`, candidateToken));
       expect(res.status).toBe(200);
-      const body = await res.json() as { ok: boolean; data: Array<{ id: string; dateIst: string }> };
+      const body = (await res.json()) as { ok: boolean; data: Array<{ id: string; dateIst: string }> };
       expect(body.ok).toBe(true);
       expect(body.data.length).toBeGreaterThanOrEqual(2);
       expect(body.data[0]!.dateIst).toBe(nextSat);
@@ -38,17 +49,19 @@ describe('Slots routes', () => {
       while (d.getUTCDay() !== 6) d.setUTCDate(d.getUTCDate() + 1);
       const futureSat = d.toISOString().slice(0, 10);
 
-      const res = await app.request(authedRequest('/api/slots/generate', founderToken, {
-        method: 'POST',
-        body: JSON.stringify({ dateIst: futureSat }),
-      }));
+      const res = await app.request(
+        authedRequest('/api/slots/generate', founderToken, {
+          method: 'POST',
+          body: JSON.stringify({ dateIst: futureSat }),
+        }),
+      );
       expect(res.status).toBe(200);
-      const body = await res.json() as { ok: boolean; data: Array<{ slotType: string; label: string }> };
+      const body = (await res.json()) as { ok: boolean; data: Array<{ slotType: string; label: string }> };
       expect(body.ok).toBe(true);
       expect(body.data.length).toBeGreaterThan(0);
 
-      const interviews = body.data.filter(s => s.slotType === 'INTERVIEW');
-      const breaks = body.data.filter(s => s.slotType === 'BREAK');
+      const interviews = body.data.filter((s) => s.slotType === 'INTERVIEW');
+      const breaks = body.data.filter((s) => s.slotType === 'BREAK');
       expect(interviews.length).toBeGreaterThan(0);
       expect(breaks.length).toBeGreaterThan(0);
     });
@@ -59,10 +72,12 @@ describe('Slots routes', () => {
       while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() + 1);
       const weekday = d.toISOString().slice(0, 10);
 
-      const res = await app.request(authedRequest('/api/slots/generate', founderToken, {
-        method: 'POST',
-        body: JSON.stringify({ dateIst: weekday }),
-      }));
+      const res = await app.request(
+        authedRequest('/api/slots/generate', founderToken, {
+          method: 'POST',
+          body: JSON.stringify({ dateIst: weekday }),
+        }),
+      );
       expect(res.status).toBe(400);
     });
 
@@ -71,10 +86,12 @@ describe('Slots routes', () => {
       d.setUTCDate(d.getUTCDate() + 21);
       while (d.getUTCDay() !== 6) d.setUTCDate(d.getUTCDate() + 1);
 
-      const res = await app.request(authedRequest('/api/slots/generate', candidateToken, {
-        method: 'POST',
-        body: JSON.stringify({ dateIst: d.toISOString().slice(0, 10) }),
-      }));
+      const res = await app.request(
+        authedRequest('/api/slots/generate', candidateToken, {
+          method: 'POST',
+          body: JSON.stringify({ dateIst: d.toISOString().slice(0, 10) }),
+        }),
+      );
       expect(res.status).toBe(403);
     });
   });

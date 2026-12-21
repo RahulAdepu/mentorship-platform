@@ -127,7 +127,14 @@ export function createGas(founderEmail = 'founder@example.com') {
     getEventById: (id: string) => events.find((e) => e.id === id && !e.deleted) ?? null,
     createEvent: (title: string, start: Date, end: Date, o: { description: string; guests: string }) => {
       if (state.calendarError) throw new Error(state.calendarError);
-      const event = new FakeEvent(`evt_${events.length + 1}`, title, start, end, o.description, o.guests.split(',').filter(Boolean));
+      const event = new FakeEvent(
+        `evt_${events.length + 1}`,
+        title,
+        start,
+        end,
+        o.description,
+        o.guests.split(',').filter(Boolean),
+      );
       events.push(event);
       return event;
     },
@@ -144,8 +151,16 @@ export function createGas(founderEmail = 'founder@example.com') {
     SpreadsheetApp: { openById: () => spreadsheet, flush() {} },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k: string) => props[k] ?? null }) },
     LockService: {
-      getScriptLock: () => makeLock(() => state.scriptLockHeld, (v) => (state.scriptLockHeld = v)),
-      getUserLock: () => makeLock(() => userLockHeld, (v) => (userLockHeld = v)),
+      getScriptLock: () =>
+        makeLock(
+          () => state.scriptLockHeld,
+          (v) => (state.scriptLockHeld = v),
+        ),
+      getUserLock: () =>
+        makeLock(
+          () => userLockHeld,
+          (v) => (userLockHeld = v),
+        ),
     },
     CacheService: {
       getScriptCache: () => ({
@@ -200,7 +215,9 @@ export function createGas(founderEmail = 'founder@example.com') {
   Object.defineProperty(sandbox, 'Date', { get: () => globalThis.Date, configurable: true });
 
   const context = vm.createContext(sandbox);
-  for (const file of readdirSync(GAS_DIR).filter((f) => f.endsWith('.gs')).sort()) {
+  for (const file of readdirSync(GAS_DIR)
+    .filter((f) => f.endsWith('.gs'))
+    .sort()) {
     vm.runInContext(readFileSync(path.join(GAS_DIR, file), 'utf8'), context, { filename: file });
   }
   const call = <T>(expression: string): T => vm.runInContext(expression, context) as T;

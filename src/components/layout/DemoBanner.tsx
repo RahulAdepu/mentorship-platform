@@ -11,8 +11,8 @@ export function DemoBanner() {
     >
       <FlaskConical className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>
-        <strong>Local Dev Adapter Active:</strong> Data is in-memory only. Gmail OTP, Calendar sync,
-        and Google Sheets storage are simulated until connected to your GAS deployment.
+        <strong>Local Dev Adapter Active:</strong> Data is in-memory only. Gmail OTP, Calendar sync, and Google Sheets
+        storage are simulated until connected to your GAS deployment.
       </span>
     </div>
   );

@@ -6,41 +6,20 @@ export type SlotStatus = 'OPEN' | 'FULL' | 'BLOCKED' | 'CANCELLED';
 
 export type SlotType = 'INTERVIEW' | 'BREAK';
 
-export type BookingStatus =
-  | 'CONFIRMED'
-  | 'CANCELLED'
-  | 'RESCHEDULED'
-  | 'COMPLETED'
-  | 'NO_SHOW';
+export type BookingStatus = 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED' | 'COMPLETED' | 'NO_SHOW';
 
 export type AttendanceStatus = 'PENDING' | 'PRESENT' | 'LATE' | 'NO_SHOW' | 'EXCUSED';
 
-export type EvaluationOutcome =
-  | 'STRONG_YES'
-  | 'YES'
-  | 'MAYBE'
-  | 'NO'
-  | 'NEEDS_FOLLOWUP';
+export type EvaluationOutcome = 'STRONG_YES' | 'YES' | 'MAYBE' | 'NO' | 'NEEDS_FOLLOWUP';
 
 export type WaitlistStatus = 'WAITING' | 'OFFERED' | 'CONVERTED' | 'EXPIRED' | 'CANCELLED';
 
-export type SwitchRequestStatus =
-  | 'PENDING'
-  | 'COUNTERPARTY_ACCEPTED'
-  | 'APPROVED'
-  | 'REJECTED'
-  | 'CANCELLED';
+export type SwitchRequestStatus = 'PENDING' | 'COUNTERPARTY_ACCEPTED' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
 export type ChangeRequestPriority = 'P0' | 'P1' | 'P2' | 'P3';
 
 export type ChangeRequestStatus =
-  | 'PROPOSED'
-  | 'TRIAGED'
-  | 'IN_PROGRESS'
-  | 'IN_REVIEW'
-  | 'APPROVED'
-  | 'DEPLOYED'
-  | 'REJECTED';
+  'PROPOSED' | 'TRIAGED' | 'IN_PROGRESS' | 'IN_REVIEW' | 'APPROVED' | 'DEPLOYED' | 'REJECTED';
 
 export type DemoStatus = 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
 

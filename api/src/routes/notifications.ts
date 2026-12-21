@@ -16,24 +16,60 @@ const MAX_ATTEMPTS = 4;
 
 function toNotificationDTO(n: typeof schema.notifications.$inferSelect) {
   return {
-    id: n.id, channel: n.channel, recipientEmail: n.recipientEmail,
-    template: n.template, status: n.status, attempts: n.attempts,
-    lastError: n.lastError || '', nextRetryAt: n.nextRetryAt || null,
-    sentAt: n.sentAt || null, createdAt: n.createdAt,
+    id: n.id,
+    channel: n.channel,
+    recipientEmail: n.recipientEmail,
+    template: n.template,
+    status: n.status,
+    attempts: n.attempts,
+    lastError: n.lastError || '',
+    nextRetryAt: n.nextRetryAt || null,
+    sentAt: n.sentAt || null,
+    createdAt: n.createdAt,
   };
 }
 
 function renderEmailBody(template: string): { subject: string; body: string } {
   switch (template) {
-    case 'user.invited': return { subject: 'You have been invited to the Mentorship Platform', body: 'An account has been created for you. Sign in with this email address to get a one-time code.' };
-    case 'booking.confirmed': return { subject: 'Interview confirmed', body: 'Your mentorship interview is confirmed.\nYou can reschedule or cancel in the app before the cutoff.' };
-    case 'booking.rescheduled': return { subject: 'Interview moved', body: 'Your mentorship interview has a new time. Check the app for details.' };
-    case 'booking.cancelled': return { subject: 'Interview cancelled', body: 'Your interview has been cancelled.' };
-    case 'interviewer.assigned': return { subject: 'Interview assigned to you', body: 'You have been assigned an interview. Check the app for details.' };
-    case 'waitlist.offered': return { subject: 'An interview seat may be available', body: 'A seat has opened. Book it in the app before it expires.' };
-    case 'switch.rejected': return { subject: 'Your slot switch request was not approved', body: 'Your original interview time still stands.' };
-    case 'evaluation.published': return { subject: 'Your interview feedback is ready', body: 'Feedback from your mentorship interview is now available. Sign in to read it.' };
-    default: return { subject: `Notification: ${template}`, body: 'You have a new notification. Please sign in to the app.' };
+    case 'user.invited':
+      return {
+        subject: 'You have been invited to the Mentorship Platform',
+        body: 'An account has been created for you. Sign in with this email address to get a one-time code.',
+      };
+    case 'booking.confirmed':
+      return {
+        subject: 'Interview confirmed',
+        body: 'Your mentorship interview is confirmed.\nYou can reschedule or cancel in the app before the cutoff.',
+      };
+    case 'booking.rescheduled':
+      return {
+        subject: 'Interview moved',
+        body: 'Your mentorship interview has a new time. Check the app for details.',
+      };
+    case 'booking.cancelled':
+      return { subject: 'Interview cancelled', body: 'Your interview has been cancelled.' };
+    case 'interviewer.assigned':
+      return {
+        subject: 'Interview assigned to you',
+        body: 'You have been assigned an interview. Check the app for details.',
+      };
+    case 'waitlist.offered':
+      return {
+        subject: 'An interview seat may be available',
+        body: 'A seat has opened. Book it in the app before it expires.',
+      };
+    case 'switch.rejected':
+      return {
+        subject: 'Your slot switch request was not approved',
+        body: 'Your original interview time still stands.',
+      };
+    case 'evaluation.published':
+      return {
+        subject: 'Your interview feedback is ready',
+        body: 'Feedback from your mentorship interview is now available. Sign in to read it.',
+      };
+    default:
+      return { subject: `Notification: ${template}`, body: 'You have a new notification. Please sign in to the app.' };
   }
 }
 
@@ -58,19 +94,24 @@ export async function processNotificationQueue(
   if (!resendApiKey) return { sent: 0, failed: 0, processed: 0, skipped: 'EMAIL_NOT_CONFIGURED' };
 
   const now = new Date().toISOString();
-  const isDue = () => and(
-    or(eq(schema.notifications.status, 'PENDING'), eq(schema.notifications.status, 'FAILED')),
-    or(isNull(schema.notifications.nextRetryAt), lte(schema.notifications.nextRetryAt, now)),
-  );
+  const isDue = () =>
+    and(
+      or(eq(schema.notifications.status, 'PENDING'), eq(schema.notifications.status, 'FAILED')),
+      or(isNull(schema.notifications.nextRetryAt), lte(schema.notifications.nextRetryAt, now)),
+    );
   // Only EMAIL is delivered here. CALENDAR rows wait for a calendar integration; selecting them
   // into the batch and skipping them let ~50 of them starve every email behind them.
-  const due = await db.select().from(schema.notifications)
+  const due = await db
+    .select()
+    .from(schema.notifications)
     .where(and(eq(schema.notifications.channel, 'EMAIL'), isDue()))
     .orderBy(asc(schema.notifications.createdAt))
     .limit(50)
     .all();
 
-  let sent = 0, failed = 0, processed = 0;
+  let sent = 0,
+    failed = 0,
+    processed = 0;
   for (const n of due) {
     // Claim the row before sending. The cron trigger and the admin "Deliver now" can run at the
     // same time; the schema has no SENDING status, so the claim is a lease: bump `attempts` and push
@@ -78,33 +119,54 @@ export async function processNotificationQueue(
     // still due. Whoever changes the row owns it; anyone else sees 0 changes and skips it. If the
     // Worker dies mid-send the lease expires and the row is retried.
     const attempt = n.attempts + 1;
-    const claim = await db.update(schema.notifications).set({
-      attempts: attempt, nextRetryAt: new Date(Date.now() + 10 * 60_000).toISOString(), updatedAt: now,
-    }).where(and(
-      eq(schema.notifications.id, n.id),
-      eq(schema.notifications.attempts, n.attempts),
-      eq(schema.notifications.status, n.status),
-      isDue(),
-    )).run();
+    const claim = await db
+      .update(schema.notifications)
+      .set({
+        attempts: attempt,
+        nextRetryAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(schema.notifications.id, n.id),
+          eq(schema.notifications.attempts, n.attempts),
+          eq(schema.notifications.status, n.status),
+          isDue(),
+        ),
+      )
+      .run();
     if ((claim.meta?.changes ?? 0) !== 1) continue;
     processed++;
 
     try {
       const rendered = renderEmailBody(n.template);
       await sendEmail(resendApiKey, n.recipientEmail, rendered.subject, rendered.body, mail.EMAIL_FROM || undefined);
-      await db.update(schema.notifications).set({
-        status: 'SENT', lastError: '', nextRetryAt: null, sentAt: now, updatedAt: now,
-      }).where(eq(schema.notifications.id, n.id)).run();
+      await db
+        .update(schema.notifications)
+        .set({
+          status: 'SENT',
+          lastError: '',
+          nextRetryAt: null,
+          sentAt: now,
+          updatedAt: now,
+        })
+        .where(eq(schema.notifications.id, n.id))
+        .run();
       sent++;
     } catch (err) {
       const dead = attempt >= MAX_ATTEMPTS;
       const backoffMin = BACKOFF_MINUTES[Math.min(attempt - 1, BACKOFF_MINUTES.length - 1)]!;
       const nextRetry = dead ? null : new Date(Date.now() + backoffMin * 60_000).toISOString();
-      await db.update(schema.notifications).set({
-        status: dead ? 'DEAD_LETTER' : 'FAILED',
-        lastError: String((err as Error).message).slice(0, 300),
-        nextRetryAt: nextRetry, updatedAt: now,
-      }).where(eq(schema.notifications.id, n.id)).run();
+      await db
+        .update(schema.notifications)
+        .set({
+          status: dead ? 'DEAD_LETTER' : 'FAILED',
+          lastError: String((err as Error).message).slice(0, 300),
+          nextRetryAt: nextRetry,
+          updatedAt: now,
+        })
+        .where(eq(schema.notifications.id, n.id))
+        .run();
       failed++;
     }
   }
@@ -119,7 +181,12 @@ export function notificationsRoutes() {
     const actor = c.get('actor');
     authorize(actor.role, 'notifications.manage');
     const db = getDb(c.env.DB);
-    const rows = await db.select().from(schema.notifications).orderBy(sql`created_at DESC`).limit(200).all();
+    const rows = await db
+      .select()
+      .from(schema.notifications)
+      .orderBy(sql`created_at DESC`)
+      .limit(200)
+      .all();
     return ok(c, rows.map(toNotificationDTO));
   });
 
@@ -136,9 +203,16 @@ export function notificationsRoutes() {
     }
 
     const now = new Date().toISOString();
-    await db.update(schema.notifications).set({
-      status: 'PENDING', attempts: 0, nextRetryAt: null, updatedAt: now,
-    }).where(eq(schema.notifications.id, nId)).run();
+    await db
+      .update(schema.notifications)
+      .set({
+        status: 'PENDING',
+        attempts: 0,
+        nextRetryAt: null,
+        updatedAt: now,
+      })
+      .where(eq(schema.notifications.id, nId))
+      .run();
 
     await appendAudit(db, actor, 'notifications.retry', 'notifications', nId, `Requeued ${entry.template}`);
 

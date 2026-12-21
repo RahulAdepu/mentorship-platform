@@ -140,7 +140,10 @@ function generateSessionToken(): string {
 }
 
 export function sanitizeName(raw: string): string {
-  return String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  return String(raw || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 100);
 }
 
 /**
@@ -249,7 +252,8 @@ export abstract class LocalCoreAdapter {
       overallScore: 4.3,
       outcome: 'YES',
       privateNotes: 'CONFIDENTIAL_INTERNAL_NOTE_MUST_NEVER_LEAK',
-      candidateFeedback: 'Strong structured communication and clear decomposition of edge cases. Practice dynamic programming patterns before the next round.',
+      candidateFeedback:
+        'Strong structured communication and clear decomposition of edge cases. Practice dynamic programming patterns before the next round.',
       isPublished: true,
       publishedAt: '2026-12-13T08:00:00.000Z',
       publishedBy: 'usr_founder_01',
@@ -263,9 +267,7 @@ export abstract class LocalCoreAdapter {
       id: 'evl_draft_sample_01',
       bookingId: pastBookingId,
       interviewerId: 'usr_interviewer_01',
-      criteriaScores: [
-        { criterionId: 'problem_solving', label: 'Problem Solving & Approach', score: 2, maxScore: 5 },
-      ],
+      criteriaScores: [{ criterionId: 'problem_solving', label: 'Problem Solving & Approach', score: 2, maxScore: 5 }],
       overallScore: 2,
       outcome: 'NEEDS_FOLLOWUP',
       privateNotes: 'UNPUBLISHED_DRAFT_SECRET_DO_NOT_EXPOSE',
@@ -282,9 +284,7 @@ export abstract class LocalCoreAdapter {
   /** A past interview still awaiting attendance and a scorecard, so the interviewer flow is usable in dev. */
   protected seedAwaitingScorecardSample(): void {
     const upcoming = getUpcomingSaturdaysIst(1)[0]!;
-    const dateIst = new Date(Date.parse(`${upcoming}T00:00:00Z`) - 7 * 86_400_000)
-      .toISOString()
-      .slice(0, 10);
+    const dateIst = new Date(Date.parse(`${upcoming}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
     const startUtc = istDateMinutesToUtcIso(dateIst, 14 * 60);
     const base = { createdAt: startUtc, updatedAt: startUtc, version: 1 };
     this.slots.set('slt_past_sample_02', {
@@ -320,12 +320,7 @@ export abstract class LocalCoreAdapter {
   }
 
   /** Queues a notification once per eventKey. Local mode never sends anything. */
-  protected enqueue(
-    channel: NotificationChannel,
-    template: string,
-    entityKey: string,
-    recipientEmail: string,
-  ): void {
+  protected enqueue(channel: NotificationChannel, template: string, entityKey: string, recipientEmail: string): void {
     const eventKey = `${template}|${entityKey}|${recipientEmail}`;
     for (const n of this.notifications.values()) {
       if (n.eventKey === eventKey) return;
@@ -429,10 +424,7 @@ export abstract class LocalCoreAdapter {
       });
     }
     for (const r of this.switchRequests.values()) {
-      if (
-        r.requesterBookingId === booking.id &&
-        (r.status === 'PENDING' || r.status === 'COUNTERPARTY_ACCEPTED')
-      ) {
+      if (r.requesterBookingId === booking.id && (r.status === 'PENDING' || r.status === 'COUNTERPARTY_ACCEPTED')) {
         this.switchRequests.set(r.id, { ...r, status: 'CANCELLED', updatedAt: ts, version: r.version + 1 });
       }
     }
@@ -464,16 +456,13 @@ export abstract class LocalCoreAdapter {
     const now = new Date().toISOString();
     return Array.from(this.bookings.values()).filter(
       (b) =>
-        b.candidateId === candidateId &&
-        b.status === 'CONFIRMED' &&
-        (this.slots.get(b.slotId)?.endUtc ?? '') > now,
+        b.candidateId === candidateId && b.status === 'CONFIRMED' && (this.slots.get(b.slotId)?.endUtc ?? '') > now,
     ).length;
   }
 
   /** An unanswered offer stops counting as active once it expires. */
   protected waitlistStatus(w: WaitlistRecord): WaitlistRecord['status'] {
-    const expired =
-      w.status === 'OFFERED' && w.offerExpiresAt !== null && Date.parse(w.offerExpiresAt) < Date.now();
+    const expired = w.status === 'OFFERED' && w.offerExpiresAt !== null && Date.parse(w.offerExpiresAt) < Date.now();
     return expired ? 'EXPIRED' : w.status;
   }
 
@@ -486,8 +475,7 @@ export abstract class LocalCoreAdapter {
   protected waitlistPosition(w: WaitlistRecord): number {
     if (!this.isWaitlistActive(w)) return w.position;
     return Array.from(this.waitlists.values()).filter(
-      (o) =>
-        o.targetDateIst === w.targetDateIst && this.isWaitlistActive(o) && o.position <= w.position,
+      (o) => o.targetDateIst === w.targetDateIst && this.isWaitlistActive(o) && o.position <= w.position,
     ).length;
   }
 
@@ -601,9 +589,7 @@ export abstract class LocalCoreAdapter {
             candidateName: candidate.fullName,
             candidateEmail: candidate.email,
             interviewerId: booking.interviewerId,
-            interviewerName: booking.interviewerId
-              ? (this.users.get(booking.interviewerId)?.fullName ?? null)
-              : null,
+            interviewerName: booking.interviewerId ? (this.users.get(booking.interviewerId)?.fullName ?? null) : null,
           }
         : {}),
       status: booking.status,
@@ -653,13 +639,7 @@ export abstract class LocalCoreAdapter {
     return count;
   }
 
-  protected recordAudit(
-    actor: UserDTO,
-    action: string,
-    entityType: string,
-    entityId: string,
-    summary: string,
-  ): void {
+  protected recordAudit(actor: UserDTO, action: string, entityType: string, entityId: string, summary: string): void {
     this.auditEvents.unshift({
       id: `aud_${createRequestId().slice(0, 8)}`,
       timestampUtc: new Date().toISOString(),
@@ -883,9 +863,7 @@ export abstract class LocalCoreAdapter {
 
     const token = generateSessionToken();
     const ttl =
-      updatedUser.role === 'FOUNDER' || updatedUser.role === 'CO_FOUNDER'
-        ? SESSION_TTL_ADMIN_MS
-        : SESSION_TTL_USER_MS;
+      updatedUser.role === 'FOUNDER' || updatedUser.role === 'CO_FOUNDER' ? SESSION_TTL_ADMIN_MS : SESSION_TTL_USER_MS;
     const expiresAtMs = Date.now() + ttl;
     this.sessions.set(token, {
       token,
@@ -947,11 +925,7 @@ export abstract class LocalCoreAdapter {
       .filter((u) => {
         if (filters?.role && filters.role !== 'ALL' && u.role !== filters.role) return false;
         if (filters?.status && filters.status !== 'ALL' && u.status !== filters.status) return false;
-        if (
-          search &&
-          !u.email.toLowerCase().includes(search) &&
-          !u.fullName.toLowerCase().includes(search)
-        ) {
+        if (search && !u.email.toLowerCase().includes(search) && !u.fullName.toLowerCase().includes(search)) {
           return false;
         }
         return true;
@@ -1021,13 +995,7 @@ export abstract class LocalCoreAdapter {
     };
     this.users.set(newUser.id, newUser);
     this.enqueue('EMAIL', 'user.invited', newUser.id, newUser.email);
-    this.recordAudit(
-      actor,
-      'users.invite',
-      'user',
-      newUser.id,
-      `Invited ${newUser.email} as ${newUser.role}`,
-    );
+    this.recordAudit(actor, 'users.invite', 'user', newUser.id, `Invited ${newUser.email} as ${newUser.role}`);
 
     return { ok: true, requestId, data: { ...newUser } };
   }
@@ -1062,10 +1030,7 @@ export abstract class LocalCoreAdapter {
     return { ok: true, requestId, data: { ...updated } };
   }
 
-  async updateUserStatus(
-    token: string,
-    payload: UpdateUserStatusPayload,
-  ): Promise<ApiResult<UserDTO>> {
+  async updateUserStatus(token: string, payload: UpdateUserStatusPayload): Promise<ApiResult<UserDTO>> {
     const requestId = createRequestId();
     const actor = this.resolveActor(token);
     if (!actor) {
@@ -1163,10 +1128,7 @@ export abstract class LocalCoreAdapter {
     };
   }
 
-  async updateSelfProfile(
-    token: string,
-    payload: UpdateSelfProfilePayload,
-  ): Promise<ApiResult<UserDTO>> {
+  async updateSelfProfile(token: string, payload: UpdateSelfProfilePayload): Promise<ApiResult<UserDTO>> {
     const requestId = createRequestId();
     const actor = this.resolveActor(token);
     if (!actor) {
@@ -1228,10 +1190,7 @@ export abstract class LocalCoreAdapter {
     };
   }
 
-  async updateSettings(
-    token: string,
-    patch: Partial<PlatformSettings>,
-  ): Promise<ApiResult<PlatformSettings>> {
+  async updateSettings(token: string, patch: Partial<PlatformSettings>): Promise<ApiResult<PlatformSettings>> {
     const requestId = createRequestId();
     const actor = this.resolveActor(token);
     if (!actor) {
@@ -1250,11 +1209,7 @@ export abstract class LocalCoreAdapter {
         error: { code: 'VALIDATION_ERROR', message: 'End hour must be greater than start hour (0–24 IST).' },
       };
     }
-    if (
-      patch.defaultDurationMin !== undefined &&
-      patch.defaultDurationMin !== 45 &&
-      patch.defaultDurationMin !== 60
-    ) {
+    if (patch.defaultDurationMin !== undefined && patch.defaultDurationMin !== 45 && patch.defaultDurationMin !== 60) {
       return {
         ok: false,
         requestId,
@@ -1339,10 +1294,7 @@ export abstract class LocalCoreAdapter {
     return { ok: true, requestId, data: list };
   }
 
-  async generateSaturdaySlots(
-    token: string,
-    payload: GenerateSaturdaySlotsPayload,
-  ): Promise<ApiResult<SlotDTO[]>> {
+  async generateSaturdaySlots(token: string, payload: GenerateSaturdaySlotsPayload): Promise<ApiResult<SlotDTO[]>> {
     const requestId = createRequestId();
     const actor = this.resolveActor(token);
     if (!actor) {
@@ -1470,7 +1422,13 @@ export abstract class LocalCoreAdapter {
       version: slot.version + 1,
     };
     this.slots.set(updated.id, updated);
-    this.recordAudit(actor, 'slots.update', 'interview_slots', updated.id, `Updated ${updated.label} (${updated.status})`);
+    this.recordAudit(
+      actor,
+      'slots.update',
+      'interview_slots',
+      updated.id,
+      `Updated ${updated.label} (${updated.status})`,
+    );
     return { ok: true, requestId, data: this.toSlotDTO(updated) };
   }
 
@@ -1549,7 +1507,11 @@ export abstract class LocalCoreAdapter {
     }
     const reason = sanitizeName(payload.reason);
     if (reason.length < 3) {
-      return { ok: false, requestId, error: { code: 'VALIDATION_ERROR', message: 'Please provide a cancellation reason (at least 3 characters).' } };
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'VALIDATION_ERROR', message: 'Please provide a cancellation reason (at least 3 characters).' },
+      };
     }
 
     const booking = this.bookings.get(payload.bookingId);
@@ -1561,7 +1523,11 @@ export abstract class LocalCoreAdapter {
       return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'You can only cancel your own booking.' } };
     }
     if (booking.status !== 'CONFIRMED') {
-      return { ok: false, requestId, error: { code: 'CONFLICT', message: 'Only confirmed bookings can be cancelled.' } };
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'CONFLICT', message: 'Only confirmed bookings can be cancelled.' },
+      };
     }
 
     const slot = this.slots.get(booking.slotId);
@@ -1582,10 +1548,7 @@ export abstract class LocalCoreAdapter {
     return { ok: true, requestId, data: this.toBookingDTO(updatedBooking, admin) };
   }
 
-  async rescheduleBooking(
-    token: string,
-    payload: RescheduleBookingPayload,
-  ): Promise<ApiResult<BookingDTO>> {
+  async rescheduleBooking(token: string, payload: RescheduleBookingPayload): Promise<ApiResult<BookingDTO>> {
     const requestId = createRequestId();
     const actor = this.resolveActor(token);
     if (!actor) {
@@ -1593,7 +1556,11 @@ export abstract class LocalCoreAdapter {
     }
     const reason = sanitizeName(payload.reason);
     if (reason.length < 3) {
-      return { ok: false, requestId, error: { code: 'VALIDATION_ERROR', message: 'Please provide a reschedule reason.' } };
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'VALIDATION_ERROR', message: 'Please provide a reschedule reason.' },
+      };
     }
 
     const oldBooking = this.bookings.get(payload.bookingId);
@@ -1602,14 +1569,22 @@ export abstract class LocalCoreAdapter {
     }
     const admin = isAdminRole(actor.role);
     if (!admin && oldBooking.candidateId !== actor.id) {
-      return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'You can only reschedule your own booking.' } };
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'FORBIDDEN', message: 'You can only reschedule your own booking.' },
+      };
     }
     const repeated = Array.from(this.bookings.values()).find(
       (b) => b.rescheduledFromId === oldBooking.id && b.idempotencyKey === payload.idempotencyKey,
     );
     if (repeated) return { ok: true, requestId, data: this.toBookingDTO(repeated, admin) };
     if (oldBooking.status !== 'CONFIRMED') {
-      return { ok: false, requestId, error: { code: 'CONFLICT', message: 'Only confirmed bookings can be rescheduled.' } };
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'CONFLICT', message: 'Only confirmed bookings can be rescheduled.' },
+      };
     }
     if (!this.settings.bookingsOpen && !admin) {
       return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'Bookings are currently closed.' } };
@@ -1625,17 +1600,31 @@ export abstract class LocalCoreAdapter {
 
     const newSlot = this.slots.get(payload.newSlotId);
     if (!newSlot || newSlot.id === oldBooking.slotId) {
-      return { ok: false, requestId, error: { code: 'VALIDATION_ERROR', message: 'Choose a different available slot.' } };
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'VALIDATION_ERROR', message: 'Choose a different available slot.' },
+      };
     }
     if (newSlot.slotType === 'BREAK' || newSlot.status !== 'OPEN' || newSlot.bookedCount >= newSlot.capacity) {
       return { ok: false, requestId, error: { code: 'SLOT_FULL', message: 'Target slot is unavailable.' } };
     }
     if (Date.now() > new Date(newSlot.bookingDeadlineUtc).getTime()) {
-      return { ok: false, requestId, error: { code: 'CUTOFF_PASSED', message: 'Target slot booking deadline has passed.' } };
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'CUTOFF_PASSED', message: 'Target slot booking deadline has passed.' },
+      };
     }
 
     const newBooking = this.moveBooking(oldBooking, newSlot, reason, payload.idempotencyKey);
-    this.recordAudit(actor, 'bookings.reschedule', 'bookings', newBooking.id, `Rescheduled from ${oldBooking.id} to ${newSlot.label}`);
+    this.recordAudit(
+      actor,
+      'bookings.reschedule',
+      'bookings',
+      newBooking.id,
+      `Rescheduled from ${oldBooking.id} to ${newSlot.label}`,
+    );
     return { ok: true, requestId, data: this.toBookingDTO(newBooking, admin) };
   }
 
@@ -1726,12 +1715,15 @@ export abstract class LocalCoreAdapter {
       return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'Your role cannot join the waiting list.' } };
     }
     if (!isSaturdayIst(payload.targetDateIst)) {
-      return { ok: false, requestId, error: { code: 'VALIDATION_ERROR', message: 'Waiting lists are only available for Saturdays.' } };
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'VALIDATION_ERROR', message: 'Waiting lists are only available for Saturdays.' },
+      };
     }
 
     const active = Array.from(this.waitlists.values()).filter(
-      (w) =>
-        w.targetDateIst === payload.targetDateIst && this.isWaitlistActive(w),
+      (w) => w.targetDateIst === payload.targetDateIst && this.isWaitlistActive(w),
     );
     if (active.some((w) => w.candidateId === actor.id)) {
       return {
@@ -1755,7 +1747,13 @@ export abstract class LocalCoreAdapter {
       version: 1,
     };
     this.waitlists.set(rec.id, rec);
-    this.recordAudit(actor, 'waitlist.join', 'waitlists', rec.id, `Joined waitlist for ${rec.targetDateIst} (#${rec.position})`);
+    this.recordAudit(
+      actor,
+      'waitlist.join',
+      'waitlists',
+      rec.id,
+      `Joined waitlist for ${rec.targetDateIst} (#${rec.position})`,
+    );
     return { ok: true, requestId, data: this.toWaitlistDTO(rec, false) };
   }
 
@@ -1770,7 +1768,11 @@ export abstract class LocalCoreAdapter {
       return { ok: false, requestId, error: { code: 'NOT_FOUND', message: 'Waitlist entry not found.' } };
     }
     if (!isAdminRole(actor.role) && rec.candidateId !== actor.id) {
-      return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'You can only leave your own waitlist entry.' } };
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'FORBIDDEN', message: 'You can only leave your own waitlist entry.' },
+      };
     }
     if (!this.isWaitlistActive(rec)) {
       return { ok: false, requestId, error: { code: 'CONFLICT', message: 'This waitlist entry is already closed.' } };
@@ -1815,27 +1817,47 @@ export abstract class LocalCoreAdapter {
 
     const reason = sanitizeName(payload.reason);
     if (reason.length < 3) {
-      return { ok: false, requestId, error: { code: 'VALIDATION_ERROR', message: 'Provide a brief reason for the switch request.' } };
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'VALIDATION_ERROR', message: 'Provide a brief reason for the switch request.' },
+      };
     }
 
     const booking = this.bookings.get(payload.requesterBookingId);
     if (!booking || booking.candidateId !== actor.id) {
-      return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'You can only request a switch for your own confirmed booking.' } };
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'FORBIDDEN', message: 'You can only request a switch for your own confirmed booking.' },
+      };
     }
     if (booking.status !== 'CONFIRMED') {
-      return { ok: false, requestId, error: { code: 'CONFLICT', message: 'Only confirmed bookings are eligible for slot switching.' } };
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'CONFLICT', message: 'Only confirmed bookings are eligible for slot switching.' },
+      };
     }
 
     const targetSlot = this.slots.get(payload.targetSlotId);
     if (!targetSlot || targetSlot.slotType === 'BREAK' || targetSlot.id === booking.slotId) {
-      return { ok: false, requestId, error: { code: 'VALIDATION_ERROR', message: 'Select a valid different interview slot.' } };
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'VALIDATION_ERROR', message: 'Select a valid different interview slot.' },
+      };
     }
 
     const hasOpen = Array.from(this.switchRequests.values()).some(
       (r) => r.requesterBookingId === booking.id && (r.status === 'PENDING' || r.status === 'COUNTERPARTY_ACCEPTED'),
     );
     if (hasOpen) {
-      return { ok: false, requestId, error: { code: 'CONFLICT', message: 'You already have a pending switch request for this booking.' } };
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'CONFLICT', message: 'You already have a pending switch request for this booking.' },
+      };
     }
 
     const ts = new Date().toISOString();
@@ -1854,14 +1876,17 @@ export abstract class LocalCoreAdapter {
       version: 1,
     };
     this.switchRequests.set(rec.id, rec);
-    this.recordAudit(actor, 'switchRequests.create', 'slot_switch_requests', rec.id, `Requested switch to ${targetSlot.label}`);
+    this.recordAudit(
+      actor,
+      'switchRequests.create',
+      'slot_switch_requests',
+      rec.id,
+      `Requested switch to ${targetSlot.label}`,
+    );
     return { ok: true, requestId, data: this.toSwitchRequestDTO(rec, false) };
   }
 
-  async cancelSwitchRequest(
-    token: string,
-    switchRequestId: string,
-  ): Promise<ApiResult<SlotSwitchRequestDTO>> {
+  async cancelSwitchRequest(token: string, switchRequestId: string): Promise<ApiResult<SlotSwitchRequestDTO>> {
     const requestId = createRequestId();
     const actor = this.resolveActor(token);
     if (!actor) {
@@ -1872,7 +1897,11 @@ export abstract class LocalCoreAdapter {
       return { ok: false, requestId, error: { code: 'NOT_FOUND', message: 'Switch request not found.' } };
     }
     if (!isAdminRole(actor.role) && rec.requesterId !== actor.id) {
-      return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'You can only cancel your own switch request.' } };
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'FORBIDDEN', message: 'You can only cancel your own switch request.' },
+      };
     }
     if (rec.status !== 'PENDING' && rec.status !== 'COUNTERPARTY_ACCEPTED') {
       return { ok: false, requestId, error: { code: 'CONFLICT', message: 'This switch request is already resolved.' } };

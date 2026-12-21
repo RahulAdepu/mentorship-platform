@@ -40,14 +40,22 @@ const slotSummaryFields = {
 
 function toBookingDTO(b: BookingRow, slot: SlotSummary | null, withIdentity: boolean, ident?: Identity | null) {
   const dto: Record<string, unknown> = {
-    id: b.id, slotId: b.slotId,
-    slotDateIst: slot?.dateIst ?? '', slotStartUtc: slot?.startUtc ?? '', slotEndUtc: slot?.endUtc ?? '',
-    slotDurationMin: slot ? Number(slot.durationMin) : 60, slotLabel: slot?.label ?? '',
-    candidateId: b.candidateId, status: b.status,
-    attendance: b.attendance ?? 'PENDING', topicNote: b.topicNote ?? '',
-    cancelReason: b.cancelReason ?? '', calendarSyncStatus: b.calendarSyncStatus ?? 'NOT_STARTED',
+    id: b.id,
+    slotId: b.slotId,
+    slotDateIst: slot?.dateIst ?? '',
+    slotStartUtc: slot?.startUtc ?? '',
+    slotEndUtc: slot?.endUtc ?? '',
+    slotDurationMin: slot ? Number(slot.durationMin) : 60,
+    slotLabel: slot?.label ?? '',
+    candidateId: b.candidateId,
+    status: b.status,
+    attendance: b.attendance ?? 'PENDING',
+    topicNote: b.topicNote ?? '',
+    cancelReason: b.cancelReason ?? '',
+    calendarSyncStatus: b.calendarSyncStatus ?? 'NOT_STARTED',
     rescheduledFromId: b.rescheduledFromId || null,
-    createdAt: b.createdAt, updatedAt: b.updatedAt,
+    createdAt: b.createdAt,
+    updatedAt: b.updatedAt,
   };
   if (withIdentity) {
     dto.interviewerId = b.interviewerId || null;
@@ -66,7 +74,11 @@ async function getSlot(db: DrizzleDb, slotId: string) {
 
 async function requireBookableSlot(db: DrizzleDb, slotId: string) {
   const slot = await getSlot(db, slotId);
-  if (slot.slotType === 'BREAK' || slot.status !== 'OPEN' || Number(slot.bookedCount ?? 0) >= Number(slot.capacity ?? 0)) {
+  if (
+    slot.slotType === 'BREAK' ||
+    slot.status !== 'OPEN' ||
+    Number(slot.bookedCount ?? 0) >= Number(slot.capacity ?? 0)
+  ) {
     throw new AppError('SLOT_FULL', 'This slot is unavailable for booking.');
   }
   if (new Date(slot.startUtc).getTime() <= Date.now()) {
@@ -77,19 +89,23 @@ async function requireBookableSlot(db: DrizzleDb, slotId: string) {
 
 async function activeBookingCount(db: DrizzleDb, candidateId: string): Promise<number> {
   const now = new Date().toISOString();
-  const result = await db.select({ cnt: count() }).from(schema.bookings)
+  const result = await db
+    .select({ cnt: count() })
+    .from(schema.bookings)
     .innerJoin(slots, eq(schema.bookings.slotId, slots.id))
-    .where(and(
-      eq(schema.bookings.candidateId, candidateId),
-      eq(schema.bookings.status, 'CONFIRMED'),
-      gt(slots.endUtc, now),
-    ))
+    .where(
+      and(eq(schema.bookings.candidateId, candidateId), eq(schema.bookings.status, 'CONFIRMED'), gt(slots.endUtc, now)),
+    )
     .get();
   return result?.cnt ?? 0;
 }
 
 async function getCandidateEmail(db: DrizzleDb, candidateId: string): Promise<string> {
-  const user = await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, candidateId)).get();
+  const user = await db
+    .select({ email: schema.users.email })
+    .from(schema.users)
+    .where(eq(schema.users.id, candidateId))
+    .get();
   return user?.email || '';
 }
 
@@ -142,7 +158,9 @@ async function findReplay(db: DrizzleDb, idemKey: string, candidateId: string) {
 
 /** Statements that confirm a new booking; must be executed inside a single batch. */
 function confirmBookingStatements(
-  db: DrizzleDb, candidateId: string, slot: SlotRow,
+  db: DrizzleDb,
+  candidateId: string,
+  slot: SlotRow,
   opts: { topicNote: string; idempotencyKey: string; rescheduledFromId?: string },
 ) {
   const bookingId = generateId('bkg');
@@ -151,57 +169,77 @@ function confirmBookingStatements(
   // booked_count / FULL status are maintained by triggers on bookings (migration 0004).
   const stmts: BatchStmts = [
     db.insert(schema.bookings).values({
-      id: bookingId, slotId: slot.id, candidateId,
-      status: 'CONFIRMED', attendance: 'PENDING',
-      topicNote: opts.topicNote, cancelReason: '', calendarSyncStatus: 'PENDING',
+      id: bookingId,
+      slotId: slot.id,
+      candidateId,
+      status: 'CONFIRMED',
+      attendance: 'PENDING',
+      topicNote: opts.topicNote,
+      cancelReason: '',
+      calendarSyncStatus: 'PENDING',
       rescheduledFromId: opts.rescheduledFromId || null,
       idempotencyKey: opts.idempotencyKey,
-      createdAt: now, updatedAt: now,
+      createdAt: now,
+      updatedAt: now,
     }),
-    db.update(schema.waitlists)
+    db
+      .update(schema.waitlists)
       .set({ status: 'CONVERTED', updatedAt: now })
-      .where(and(
-        eq(schema.waitlists.candidateId, candidateId),
-        eq(schema.waitlists.targetDateIst, slot.dateIst),
-        inArray(schema.waitlists.status, ['WAITING', 'OFFERED']),
-      )),
+      .where(
+        and(
+          eq(schema.waitlists.candidateId, candidateId),
+          eq(schema.waitlists.targetDateIst, slot.dateIst),
+          inArray(schema.waitlists.status, ['WAITING', 'OFFERED']),
+        ),
+      ),
   ];
   return { bookingId, slotId: slot.id, stmts };
 }
 
 /** Statements that close an existing booking; must be executed inside a single batch. */
 function closeBookingStatements(
-  db: DrizzleDb, booking: BookingRow, status: 'CANCELLED' | 'RESCHEDULED', reason: string,
+  db: DrizzleDb,
+  booking: BookingRow,
+  status: 'CANCELLED' | 'RESCHEDULED',
+  reason: string,
 ): BatchStmts {
   const now = new Date().toISOString();
 
   // Releasing the seat is done by a trigger on the status change (migration 0004); closing a
   // booking that is no longer CONFIRMED aborts the batch with BOOKING_NOT_CONFIRMED.
   return [
-    db.update(schema.bookings)
+    db
+      .update(schema.bookings)
       .set({ status, cancelReason: reason, updatedAt: now })
       .where(eq(schema.bookings.id, booking.id)),
-    db.update(schema.slotSwitchRequests)
+    db
+      .update(schema.slotSwitchRequests)
       .set({ status: 'CANCELLED', updatedAt: now })
-      .where(and(
-        eq(schema.slotSwitchRequests.requesterBookingId, booking.id),
-        inArray(schema.slotSwitchRequests.status, ['PENDING', 'COUNTERPARTY_ACCEPTED']),
-      )),
+      .where(
+        and(
+          eq(schema.slotSwitchRequests.requesterBookingId, booking.id),
+          inArray(schema.slotSwitchRequests.status, ['PENDING', 'COUNTERPARTY_ACCEPTED']),
+        ),
+      ),
   ];
 }
 
 function waitlistQuery(db: DrizzleDb) {
-  return db.select({ w: schema.waitlists, slotDateIst: slots.dateIst, slotLabel: slots.label })
+  return db
+    .select({ w: schema.waitlists, slotDateIst: slots.dateIst, slotLabel: slots.label })
     .from(schema.waitlists)
     .leftJoin(slots, eq(schema.waitlists.preferredSlotId, slots.id));
 }
 
 function switchRequestQuery(db: DrizzleDb) {
-  return db.select({
-    r: schema.slotSwitchRequests,
-    currentDate: currentSlot.dateIst, currentLabel: currentSlot.label,
-    targetDate: targetSlot.dateIst, targetLabel: targetSlot.label,
-  })
+  return db
+    .select({
+      r: schema.slotSwitchRequests,
+      currentDate: currentSlot.dateIst,
+      currentLabel: currentSlot.label,
+      targetDate: targetSlot.dateIst,
+      targetLabel: targetSlot.label,
+    })
     .from(schema.slotSwitchRequests)
     .leftJoin(schema.bookings, eq(schema.slotSwitchRequests.requesterBookingId, schema.bookings.id))
     .leftJoin(currentSlot, eq(schema.bookings.slotId, currentSlot.id))
@@ -214,38 +252,55 @@ export function bookingsRoutes() {
   app.get('/mine', async (c) => {
     const actor = c.get('actor');
     const ddb = getDb(c.env.DB);
-    const rows = await ddb.select({ b: schema.bookings, s: slotSummaryFields })
+    const rows = await ddb
+      .select({ b: schema.bookings, s: slotSummaryFields })
       .from(schema.bookings)
       .leftJoin(slots, eq(schema.bookings.slotId, slots.id))
       .where(eq(schema.bookings.candidateId, actor.id))
       .orderBy(desc(schema.bookings.createdAt))
       .all();
-    return ok(c, rows.map(r => toBookingDTO(r.b, r.s, false)));
+    return ok(
+      c,
+      rows.map((r) => toBookingDTO(r.b, r.s, false)),
+    );
   });
 
   app.get('/results', async (c) => {
     const actor = c.get('actor');
     const ddb = getDb(c.env.DB);
     const e = schema.evaluations;
-    const rows = await ddb.select({
-      id: e.id, bookingId: e.bookingId, criteriaScores: e.criteriaScores, overallScore: e.overallScore,
-      outcome: e.outcome, candidateFeedback: e.candidateFeedback, publishedAt: e.publishedAt, updatedAt: e.updatedAt,
-      slotDateIst: slots.dateIst, slotLabel: slots.label,
-    })
+    const rows = await ddb
+      .select({
+        id: e.id,
+        bookingId: e.bookingId,
+        criteriaScores: e.criteriaScores,
+        overallScore: e.overallScore,
+        outcome: e.outcome,
+        candidateFeedback: e.candidateFeedback,
+        publishedAt: e.publishedAt,
+        updatedAt: e.updatedAt,
+        slotDateIst: slots.dateIst,
+        slotLabel: slots.label,
+      })
       .from(e)
       .innerJoin(schema.bookings, eq(e.bookingId, schema.bookings.id))
       .leftJoin(slots, eq(schema.bookings.slotId, slots.id))
       .where(and(eq(schema.bookings.candidateId, actor.id), eq(e.isPublished, true)))
       .all();
-    return ok(c, rows.map(r => ({
-      id: r.id, bookingId: r.bookingId,
-      slotDateIst: r.slotDateIst ?? '', slotLabel: r.slotLabel ?? '',
-      criteriaScores: JSON.parse(r.criteriaScores || '[]'),
-      overallScore: Number(r.overallScore ?? 0),
-      outcome: r.outcome,
-      candidateFeedback: r.candidateFeedback ?? '',
-      publishedAt: r.publishedAt ?? r.updatedAt,
-    })));
+    return ok(
+      c,
+      rows.map((r) => ({
+        id: r.id,
+        bookingId: r.bookingId,
+        slotDateIst: r.slotDateIst ?? '',
+        slotLabel: r.slotLabel ?? '',
+        criteriaScores: JSON.parse(r.criteriaScores || '[]'),
+        overallScore: Number(r.overallScore ?? 0),
+        outcome: r.outcome,
+        candidateFeedback: r.candidateFeedback ?? '',
+        publishedAt: r.publishedAt ?? r.updatedAt,
+      })),
+    );
   });
 
   app.get('/waitlist', async (c) => {
@@ -270,23 +325,34 @@ export function bookingsRoutes() {
     }
 
     const activeStatuses = inArray(schema.waitlists.status, ['WAITING', 'OFFERED']);
-    const existing = await ddb.select({ id: schema.waitlists.id }).from(schema.waitlists)
+    const existing = await ddb
+      .select({ id: schema.waitlists.id })
+      .from(schema.waitlists)
       .where(and(eq(schema.waitlists.candidateId, actor.id), eq(schema.waitlists.targetDateIst, date), activeStatuses))
       .get();
     if (existing) throw new AppError('CONFLICT', 'You are already on the waiting list for this Saturday.');
 
-    const maxPos = await ddb.select({ maxPos: max(schema.waitlists.position) }).from(schema.waitlists)
+    const maxPos = await ddb
+      .select({ maxPos: max(schema.waitlists.position) })
+      .from(schema.waitlists)
       .where(and(eq(schema.waitlists.targetDateIst, date), activeStatuses))
       .get();
 
     const id = generateId('wtl');
     const now = new Date().toISOString();
-    await ddb.insert(schema.waitlists).values({
-      id, candidateId: actor.id, targetDateIst: date,
-      preferredSlotId: sanitize(body.preferredSlotId, 40) || null,
-      status: 'WAITING', position: (maxPos?.maxPos ?? 0) + 1,
-      createdAt: now, updatedAt: now,
-    }).run();
+    await ddb
+      .insert(schema.waitlists)
+      .values({
+        id,
+        candidateId: actor.id,
+        targetDateIst: date,
+        preferredSlotId: sanitize(body.preferredSlotId, 40) || null,
+        status: 'WAITING',
+        position: (maxPos?.maxPos ?? 0) + 1,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
 
     await appendAudit(ddb, actor, 'waitlist.join', 'waitlists', id, `Joined waitlist for ${date}`);
     const created = await waitlistQuery(ddb).where(eq(schema.waitlists.id, id)).get();
@@ -300,14 +366,27 @@ export function bookingsRoutes() {
 
     const entry = await ddb.select().from(schema.waitlists).where(eq(schema.waitlists.id, waitlistId)).get();
     if (!entry) throw new AppError('NOT_FOUND', 'Waitlist entry not found.');
-    if (!isAdmin(actor.role) && entry.candidateId !== actor.id) throw new AppError('FORBIDDEN', 'You can only leave your own waitlist entry.');
+    if (!isAdmin(actor.role) && entry.candidateId !== actor.id)
+      throw new AppError('FORBIDDEN', 'You can only leave your own waitlist entry.');
 
     const status = resolveWaitlistStatus(entry);
-    if (status !== 'WAITING' && status !== 'OFFERED') throw new AppError('CONFLICT', 'This waitlist entry is already closed.');
+    if (status !== 'WAITING' && status !== 'OFFERED')
+      throw new AppError('CONFLICT', 'This waitlist entry is already closed.');
 
     const now = new Date().toISOString();
-    await ddb.update(schema.waitlists).set({ status: 'CANCELLED', updatedAt: now }).where(eq(schema.waitlists.id, waitlistId)).run();
-    await appendAudit(ddb, actor, 'waitlist.leave', 'waitlists', waitlistId, `Left waitlist for ${entry.targetDateIst}`);
+    await ddb
+      .update(schema.waitlists)
+      .set({ status: 'CANCELLED', updatedAt: now })
+      .where(eq(schema.waitlists.id, waitlistId))
+      .run();
+    await appendAudit(
+      ddb,
+      actor,
+      'waitlist.leave',
+      'waitlists',
+      waitlistId,
+      `Left waitlist for ${entry.targetDateIst}`,
+    );
 
     const updated = await waitlistQuery(ddb).where(eq(schema.waitlists.id, waitlistId)).get();
     return ok(c, toWaitlistDTO(updated!));
@@ -331,33 +410,63 @@ export function bookingsRoutes() {
     const reason = sanitize(body.reason, 300);
     if (reason.length < 3) throw new AppError('VALIDATION_ERROR', 'Provide a brief reason for the switch request.');
 
-    const booking = await ddb.select().from(schema.bookings)
-      .where(and(eq(schema.bookings.id, String(body.requesterBookingId ?? '')), eq(schema.bookings.candidateId, actor.id)))
+    const booking = await ddb
+      .select()
+      .from(schema.bookings)
+      .where(
+        and(eq(schema.bookings.id, String(body.requesterBookingId ?? '')), eq(schema.bookings.candidateId, actor.id)),
+      )
       .get();
     if (!booking) throw new AppError('FORBIDDEN', 'You can only request a switch for your own confirmed booking.');
-    if (booking.status !== 'CONFIRMED') throw new AppError('CONFLICT', 'Only confirmed bookings are eligible for slot switching.');
+    if (booking.status !== 'CONFIRMED')
+      throw new AppError('CONFLICT', 'Only confirmed bookings are eligible for slot switching.');
 
-    const target = await ddb.select().from(slots).where(eq(slots.id, String(body.targetSlotId ?? ''))).get();
+    const target = await ddb
+      .select()
+      .from(slots)
+      .where(eq(slots.id, String(body.targetSlotId ?? '')))
+      .get();
     if (!target || target.slotType === 'BREAK' || target.id === booking.slotId) {
       throw new AppError('VALIDATION_ERROR', 'Select a valid different interview slot.');
     }
 
-    const pendingSwitch = await ddb.select({ id: schema.slotSwitchRequests.id }).from(schema.slotSwitchRequests)
-      .where(and(
-        eq(schema.slotSwitchRequests.requesterBookingId, booking.id),
-        inArray(schema.slotSwitchRequests.status, ['PENDING', 'COUNTERPARTY_ACCEPTED']),
-      ))
+    const pendingSwitch = await ddb
+      .select({ id: schema.slotSwitchRequests.id })
+      .from(schema.slotSwitchRequests)
+      .where(
+        and(
+          eq(schema.slotSwitchRequests.requesterBookingId, booking.id),
+          inArray(schema.slotSwitchRequests.status, ['PENDING', 'COUNTERPARTY_ACCEPTED']),
+        ),
+      )
       .get();
     if (pendingSwitch) throw new AppError('CONFLICT', 'You already have a pending switch request for this booking.');
 
     const id = generateId('swr');
     const now = new Date().toISOString();
-    await ddb.insert(schema.slotSwitchRequests).values({
-      id, requesterBookingId: booking.id, requesterId: actor.id, targetSlotId: target.id,
-      reason, status: 'PENDING', reviewNote: '', createdAt: now, updatedAt: now,
-    }).run();
+    await ddb
+      .insert(schema.slotSwitchRequests)
+      .values({
+        id,
+        requesterBookingId: booking.id,
+        requesterId: actor.id,
+        targetSlotId: target.id,
+        reason,
+        status: 'PENDING',
+        reviewNote: '',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
 
-    await appendAudit(ddb, actor, 'switchRequests.create', 'slot_switch_requests', id, `Requested switch to ${target.label}`);
+    await appendAudit(
+      ddb,
+      actor,
+      'switchRequests.create',
+      'slot_switch_requests',
+      id,
+      `Requested switch to ${target.label}`,
+    );
 
     const created = await switchRequestQuery(ddb).where(eq(schema.slotSwitchRequests.id, id)).get();
     return ok(c, toSwitchRequestDTO(created!), 201);
@@ -368,14 +477,23 @@ export function bookingsRoutes() {
     const ddb = getDb(c.env.DB);
     const reqId = c.req.param('id');
 
-    const entry = await ddb.select().from(schema.slotSwitchRequests).where(eq(schema.slotSwitchRequests.id, reqId)).get();
+    const entry = await ddb
+      .select()
+      .from(schema.slotSwitchRequests)
+      .where(eq(schema.slotSwitchRequests.id, reqId))
+      .get();
     if (!entry) throw new AppError('NOT_FOUND', 'Switch request not found.');
-    if (!isAdmin(actor.role) && entry.requesterId !== actor.id) throw new AppError('FORBIDDEN', 'You can only cancel your own switch request.');
-    if (entry.status !== 'PENDING' && entry.status !== 'COUNTERPARTY_ACCEPTED') throw new AppError('CONFLICT', 'This switch request is already resolved.');
+    if (!isAdmin(actor.role) && entry.requesterId !== actor.id)
+      throw new AppError('FORBIDDEN', 'You can only cancel your own switch request.');
+    if (entry.status !== 'PENDING' && entry.status !== 'COUNTERPARTY_ACCEPTED')
+      throw new AppError('CONFLICT', 'This switch request is already resolved.');
 
     const now = new Date().toISOString();
-    await ddb.update(schema.slotSwitchRequests).set({ status: 'CANCELLED', updatedAt: now })
-      .where(eq(schema.slotSwitchRequests.id, reqId)).run();
+    await ddb
+      .update(schema.slotSwitchRequests)
+      .set({ status: 'CANCELLED', updatedAt: now })
+      .where(eq(schema.slotSwitchRequests.id, reqId))
+      .run();
     await appendAudit(ddb, actor, 'switchRequests.cancel', 'slot_switch_requests', reqId, 'Cancelled switch request');
 
     const updated = await switchRequestQuery(ddb).where(eq(schema.slotSwitchRequests.id, reqId)).get();
@@ -388,13 +506,14 @@ export function bookingsRoutes() {
     const ddb = getDb(c.env.DB);
     const dateIst = c.req.query('dateIst') || '';
 
-    const rows = await ddb.select({
-      b: schema.bookings,
-      s: slotSummaryFields,
-      candidateName: candidateUser.fullName,
-      candidateEmail: candidateUser.email,
-      interviewerName: interviewerUser.fullName,
-    })
+    const rows = await ddb
+      .select({
+        b: schema.bookings,
+        s: slotSummaryFields,
+        candidateName: candidateUser.fullName,
+        candidateEmail: candidateUser.email,
+        interviewerName: interviewerUser.fullName,
+      })
       .from(schema.bookings)
       .leftJoin(slots, eq(schema.bookings.slotId, slots.id))
       .leftJoin(candidateUser, eq(schema.bookings.candidateId, candidateUser.id))
@@ -402,7 +521,10 @@ export function bookingsRoutes() {
       .where(dateIst ? eq(slots.dateIst, dateIst) : undefined)
       .orderBy(desc(schema.bookings.createdAt))
       .all();
-    return ok(c, rows.map(r => toBookingDTO(r.b, r.s, true, r)));
+    return ok(
+      c,
+      rows.map((r) => toBookingDTO(r.b, r.s, true, r)),
+    );
   });
 
   app.post('/', async (c) => {
@@ -421,7 +543,7 @@ export function bookingsRoutes() {
     const replayed = await findReplay(ddb, idemKey, actor.id);
     if (replayed) return ok(c, replayed);
 
-    if (await activeBookingCount(ddb, actor.id) >= settings.maxActiveBookingsPerCandidate) {
+    if ((await activeBookingCount(ddb, actor.id)) >= settings.maxActiveBookingsPerCandidate) {
       throw new AppError('DUPLICATE_BOOKING', 'You already have an active booking. Cancel or reschedule it first.');
     }
 
@@ -431,7 +553,8 @@ export function bookingsRoutes() {
     }
 
     const result = confirmBookingStatements(ddb, actor.id, slot, {
-      topicNote: sanitize(body.topicNote, 300), idempotencyKey: idemKey,
+      topicNote: sanitize(body.topicNote, 300),
+      idempotencyKey: idemKey,
     });
     try {
       await ddb.batch(result.stmts);
@@ -444,7 +567,15 @@ export function bookingsRoutes() {
 
     const email = await getCandidateEmail(ddb, actor.id);
     await enqueueNotifications(ddb, notificationsForBooking(email, result.bookingId, 'booking.confirmed', 'CONFIRMED'));
-    await appendAudit(ddb, actor, 'bookings.create', 'bookings', result.bookingId, `Booked ${slot.dateIst} ${slot.label}`, { slotId: slot.id });
+    await appendAudit(
+      ddb,
+      actor,
+      'bookings.create',
+      'bookings',
+      result.bookingId,
+      `Booked ${slot.dateIst} ${slot.label}`,
+      { slotId: slot.id },
+    );
 
     const booking = await getBooking(ddb, result.bookingId);
     const updatedSlot = await getSlot(ddb, result.slotId);
@@ -457,23 +588,30 @@ export function bookingsRoutes() {
     const bookingId = c.req.param('id');
     const body = await c.req.json();
     const reason = sanitize(body.reason, 300);
-    if (reason.length < 3) throw new AppError('VALIDATION_ERROR', 'Please provide a cancellation reason (at least 3 characters).');
+    if (reason.length < 3)
+      throw new AppError('VALIDATION_ERROR', 'Please provide a cancellation reason (at least 3 characters).');
 
     const booking = await getBooking(ddb, bookingId);
     if (!booking) throw new AppError('NOT_FOUND', 'Booking not found.');
     const slot = await getSlot(ddb, booking.slotId);
 
     const admin = isAdmin(actor.role);
-    if (!admin && booking.candidateId !== actor.id) throw new AppError('FORBIDDEN', 'You can only cancel your own booking.');
+    if (!admin && booking.candidateId !== actor.id)
+      throw new AppError('FORBIDDEN', 'You can only cancel your own booking.');
     if (booking.status !== 'CONFIRMED') throw new AppError('CONFLICT', 'Only confirmed bookings can be cancelled.');
 
     if (!admin) {
       const settings = await loadSettings(ddb);
       const cutoffMs = new Date(slot.startUtc).getTime() - settings.cancelCutoffHours * 3600_000;
-      if (Date.now() > cutoffMs) throw new AppError('CUTOFF_PASSED', 'Cancellation cutoff has passed. Contact an administrator.');
+      if (Date.now() > cutoffMs)
+        throw new AppError('CUTOFF_PASSED', 'Cancellation cutoff has passed. Contact an administrator.');
     }
 
-    await runClosingBatch(ddb, closeBookingStatements(ddb, booking, 'CANCELLED', reason), 'This booking was already cancelled or changed.');
+    await runClosingBatch(
+      ddb,
+      closeBookingStatements(ddb, booking, 'CANCELLED', reason),
+      'This booking was already cancelled or changed.',
+    );
 
     const email = await getCandidateEmail(ddb, booking.candidateId);
     await enqueueNotifications(ddb, notificationsForBooking(email, bookingId, 'booking.cancelled', 'CANCELLED'));
@@ -498,13 +636,21 @@ export function bookingsRoutes() {
     const slot = await getSlot(ddb, booking.slotId);
 
     const admin = isAdmin(actor.role);
-    if (!admin && booking.candidateId !== actor.id) throw new AppError('FORBIDDEN', 'You can only reschedule your own booking.');
+    if (!admin && booking.candidateId !== actor.id)
+      throw new AppError('FORBIDDEN', 'You can only reschedule your own booking.');
 
     const findRescheduleReplay = async () => {
-      const existing = await ddb.select().from(schema.bookings).where(eq(schema.bookings.idempotencyKey, idemKey)).get();
+      const existing = await ddb
+        .select()
+        .from(schema.bookings)
+        .where(eq(schema.bookings.idempotencyKey, idemKey))
+        .get();
       if (!existing) return null;
       if (existing.rescheduledFromId !== bookingId || existing.candidateId !== booking.candidateId) {
-        throw new AppError('CONFLICT', 'This request key was already used for a different booking. Refresh and try again.');
+        throw new AppError(
+          'CONFLICT',
+          'This request key was already used for a different booking. Refresh and try again.',
+        );
       }
       return toBookingDTO(existing, await getSlot(ddb, existing.slotId), admin);
     };
@@ -528,7 +674,9 @@ export function bookingsRoutes() {
 
     // Close the old booking and confirm the new one in a single atomic batch.
     const result = confirmBookingStatements(ddb, booking.candidateId, newSlot, {
-      topicNote: booking.topicNote || '', idempotencyKey: idemKey, rescheduledFromId: bookingId,
+      topicNote: booking.topicNote || '',
+      idempotencyKey: idemKey,
+      rescheduledFromId: bookingId,
     });
     try {
       await ddb.batch([...closeBookingStatements(ddb, booking, 'RESCHEDULED', reason), ...result.stmts]);
@@ -543,8 +691,19 @@ export function bookingsRoutes() {
     }
 
     const email = await getCandidateEmail(ddb, booking.candidateId);
-    await enqueueNotifications(ddb, notificationsForBooking(email, result.bookingId, 'booking.rescheduled', 'CONFIRMED'));
-    await appendAudit(ddb, actor, 'bookings.reschedule', 'bookings', result.bookingId, `Rescheduled from ${bookingId}`, { newSlotId: newSlot.id });
+    await enqueueNotifications(
+      ddb,
+      notificationsForBooking(email, result.bookingId, 'booking.rescheduled', 'CONFIRMED'),
+    );
+    await appendAudit(
+      ddb,
+      actor,
+      'bookings.reschedule',
+      'bookings',
+      result.bookingId,
+      `Rescheduled from ${bookingId}`,
+      { newSlotId: newSlot.id },
+    );
 
     const newBooking = await getBooking(ddb, result.bookingId);
     const updatedNewSlot = await getSlot(ddb, result.slotId);
@@ -578,8 +737,10 @@ function toWaitlistDTO(row: { w: WaitlistRow; slotDateIst: string | null; slotLa
 
 function toSwitchRequestDTO(row: {
   r: SwitchRequestRow;
-  currentDate: string | null; currentLabel: string | null;
-  targetDate: string | null; targetLabel: string | null;
+  currentDate: string | null;
+  currentLabel: string | null;
+  targetDate: string | null;
+  targetLabel: string | null;
 }) {
   const r = row.r;
   return {

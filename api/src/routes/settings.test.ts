@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { createTestApp, createTestDb, seedTestData, insertSession, authedRequest, TEST_IDS } from '../test-helpers';
 
-vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ id: 'mock' }), { status: 200 })));
+vi.stubGlobal(
+  'fetch',
+  vi.fn(async () => new Response(JSON.stringify({ id: 'mock' }), { status: 200 })),
+);
 
 const SECRET = 'test-session-secret-at-least-32-chars';
 
@@ -46,7 +49,7 @@ describe('Settings routes (/api/settings, used by d1Adapter.getSettings/updateSe
     for (const token of [founderToken, interviewerToken, candidateToken]) {
       const res = await app.request(authedRequest('/api/settings', token));
       expect(res.status).toBe(200);
-      const body = await res.json() as { ok: boolean; data: Settings };
+      const body = (await res.json()) as { ok: boolean; data: Settings };
       expect(body.ok).toBe(true);
       expect(body.data.defaultRubric.length).toBeGreaterThan(0);
       expect(body.data.registrationMode).toBe('INVITE_ONLY');
@@ -66,22 +69,24 @@ describe('Settings routes (/api/settings, used by d1Adapter.getSettings/updateSe
     ];
     const res = await patch(founderToken, { bookingsOpen: false, bufferMinutes: 10, defaultRubric: rubric });
     expect(res.status).toBe(200);
-    const body = await res.json() as { ok: boolean; data: Settings };
+    const body = (await res.json()) as { ok: boolean; data: Settings };
     expect(body.data.bookingsOpen).toBe(false);
     expect(body.data.bufferMinutes).toBe(10);
     expect(body.data.defaultRubric).toEqual(rubric);
     expect(body.data.windowStartHourIst).toBe(9);
 
-    const row = await db.db.prepare("SELECT value, updated_by FROM system_settings WHERE key = 'bookingsOpen'")
+    const row = await db.db
+      .prepare("SELECT value, updated_by FROM system_settings WHERE key = 'bookingsOpen'")
       .first<{ value: string; updated_by: string }>();
     expect(row).toEqual({ value: 'false', updated_by: TEST_IDS.FOUNDER_ID });
 
-    const audit = await db.db.prepare("SELECT actor_id, entity_type FROM audit_logs WHERE action = 'settings.update'")
+    const audit = await db.db
+      .prepare("SELECT actor_id, entity_type FROM audit_logs WHERE action = 'settings.update'")
       .first<{ actor_id: string; entity_type: string }>();
     expect(audit).toEqual({ actor_id: TEST_IDS.FOUNDER_ID, entity_type: 'system_settings' });
 
     const again = await app.request(authedRequest('/api/settings', candidateToken));
-    const againBody = await again.json() as { data: Settings };
+    const againBody = (await again.json()) as { data: Settings };
     expect(againBody.data.bookingsOpen).toBe(false);
     expect(againBody.data.defaultRubric).toEqual(rubric);
   });
@@ -99,9 +104,20 @@ describe('Settings routes (/api/settings, used by d1Adapter.getSettings/updateSe
     ['max active zero', { maxActiveBookingsPerCandidate: 0 }],
     ['empty rubric', { defaultRubric: [] }],
     ['rubric bad maxScore', { defaultRubric: [{ id: 'abc', label: 'Label', maxScore: 50 }] }],
-    ['rubric duplicate id', { defaultRubric: [{ id: 'abc', label: 'One', maxScore: 5 }, { id: 'abc', label: 'Two', maxScore: 5 }] }],
+    [
+      'rubric duplicate id',
+      {
+        defaultRubric: [
+          { id: 'abc', label: 'One', maxScore: 5 },
+          { id: 'abc', label: 'Two', maxScore: 5 },
+        ],
+      },
+    ],
     ['rubric not array', { defaultRubric: 'nope' }],
-    ['break end before start', { defaultBreaks: [{ id: 'brk_1', label: 'Tea', startMinuteIst: 700, endMinuteIst: 600 }] }],
+    [
+      'break end before start',
+      { defaultBreaks: [{ id: 'brk_1', label: 'Tea', startMinuteIst: 700, endMinuteIst: 600 }] },
+    ],
     ['break missing label', { defaultBreaks: [{ id: 'brk_1', label: '', startMinuteIst: 600, endMinuteIst: 615 }] }],
     ['body not object', [1, 2]],
     ['empty patch', {}],
@@ -109,7 +125,7 @@ describe('Settings routes (/api/settings, used by d1Adapter.getSettings/updateSe
     const before = await db.db.prepare('SELECT COUNT(*) AS n FROM system_settings').first<{ n: number }>();
     const res = await patch(founderToken, body);
     expect(res.status).toBe(400);
-    const json = await res.json() as { ok: boolean; error: { code: string } };
+    const json = (await res.json()) as { ok: boolean; error: { code: string } };
     expect(json.error.code).toBe('VALIDATION_ERROR');
     const after = await db.db.prepare('SELECT COUNT(*) AS n FROM system_settings').first<{ n: number }>();
     expect(after!.n).toBe(before!.n);
@@ -117,14 +133,22 @@ describe('Settings routes (/api/settings, used by d1Adapter.getSettings/updateSe
 
   it('PATCH accepts the full template payload ScheduleManagerPage sends', async () => {
     const res = await patch(founderToken, {
-      windowStartHourIst: 10, windowEndHourIst: 18, defaultDurationMin: 45, bufferMinutes: 15,
-      defaultCapacityPerSlot: 3, cancelCutoffHours: 12, bookingDeadlineHours: 24, maxActiveBookingsPerCandidate: 2,
+      windowStartHourIst: 10,
+      windowEndHourIst: 18,
+      defaultDurationMin: 45,
+      bufferMinutes: 15,
+      defaultCapacityPerSlot: 3,
+      cancelCutoffHours: 12,
+      bookingDeadlineHours: 24,
+      maxActiveBookingsPerCandidate: 2,
       defaultBreaks: [{ id: 'brk_1700000000000', label: 'Lunch', startMinuteIst: 780, endMinuteIst: 840 }],
     });
     expect(res.status).toBe(200);
-    const body = await res.json() as { data: Settings };
+    const body = (await res.json()) as { data: Settings };
     expect(body.data.defaultDurationMin).toBe(45);
     expect(body.data.maxActiveBookingsPerCandidate).toBe(2);
-    expect(body.data.defaultBreaks).toEqual([{ id: 'brk_1700000000000', label: 'Lunch', startMinuteIst: 780, endMinuteIst: 840 }]);
+    expect(body.data.defaultBreaks).toEqual([
+      { id: 'brk_1700000000000', label: 'Lunch', startMinuteIst: 780, endMinuteIst: 840 },
+    ]);
   });
 });

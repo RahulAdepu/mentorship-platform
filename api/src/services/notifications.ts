@@ -15,17 +15,21 @@ export async function enqueueNotifications(db: DrizzleDb, items: QueueItem[]): P
   for (const item of items) {
     const key = [item.template, item.entityId, item.revision ?? 0, item.email].join('|');
     try {
-      await db.insert(schema.notifications).values({
-        id: generateId('ntf'),
-        eventKey: key,
-        channel: item.channel,
-        recipientEmail: item.email,
-        template: item.template,
-        payload: JSON.stringify({ entityId: item.entityId }),
-        status: 'PENDING',
-        attempts: 0,
-        lastError: '',
-      }).onConflictDoNothing().run();
+      await db
+        .insert(schema.notifications)
+        .values({
+          id: generateId('ntf'),
+          eventKey: key,
+          channel: item.channel,
+          recipientEmail: item.email,
+          template: item.template,
+          payload: JSON.stringify({ entityId: item.entityId }),
+          status: 'PENDING',
+          attempts: 0,
+          lastError: '',
+        })
+        .onConflictDoNothing()
+        .run();
     } catch {
       // duplicate event_key — skip
     }

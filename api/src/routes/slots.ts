@@ -33,8 +33,15 @@ function istDateMinToUtcIso(dateIst: string, minutesFromMidnight: number): strin
 }
 
 interface SlotTemplate {
-  startUtc: string; endUtc: string; durationMin: number; bufferMin: number;
-  capacity: number; slotType: string; label: string; status: string; bookingDeadlineUtc: string;
+  startUtc: string;
+  endUtc: string;
+  durationMin: number;
+  bufferMin: number;
+  capacity: number;
+  slotType: string;
+  label: string;
+  status: string;
+  bookingDeadlineUtc: string;
 }
 
 function buildTemplate(dateIst: string, settings: PlatformSettings): SlotTemplate[] {
@@ -44,8 +51,13 @@ function buildTemplate(dateIst: string, settings: PlatformSettings): SlotTemplat
   const buf = settings.bufferMinutes;
 
   const breaks = settings.defaultBreaks
-    .filter(b => b.endMinuteIst > b.startMinuteIst && b.endMinuteIst > startMin && b.startMinuteIst < endMin)
-    .map(b => ({ id: b.id, label: b.label, start: Math.max(startMin, b.startMinuteIst), end: Math.min(endMin, b.endMinuteIst) }))
+    .filter((b) => b.endMinuteIst > b.startMinuteIst && b.endMinuteIst > startMin && b.startMinuteIst < endMin)
+    .map((b) => ({
+      id: b.id,
+      label: b.label,
+      start: Math.max(startMin, b.startMinuteIst),
+      end: Math.min(endMin, b.endMinuteIst),
+    }))
     .sort((a, b) => a.start - b.start);
 
   const out: SlotTemplate[] = [];
@@ -54,14 +66,18 @@ function buildTemplate(dateIst: string, settings: PlatformSettings): SlotTemplat
   let idx = 1;
 
   while (cursor < endMin) {
-    const active = breaks.find(b => !used[b.id] && b.start <= cursor && b.end > cursor);
+    const active = breaks.find((b) => !used[b.id] && b.start <= cursor && b.end > cursor);
     if (active) {
       used[active.id] = true;
       out.push({
         startUtc: istDateMinToUtcIso(dateIst, active.start),
         endUtc: istDateMinToUtcIso(dateIst, active.end),
-        durationMin: dur, bufferMin: 0, capacity: 0,
-        slotType: 'BREAK', label: active.label, status: 'BLOCKED',
+        durationMin: dur,
+        bufferMin: 0,
+        capacity: 0,
+        slotType: 'BREAK',
+        label: active.label,
+        status: 'BLOCKED',
         bookingDeadlineUtc: istDateMinToUtcIso(dateIst, active.start),
       });
       cursor = active.end;
@@ -69,15 +85,21 @@ function buildTemplate(dateIst: string, settings: PlatformSettings): SlotTemplat
     }
     const slotEnd = cursor + dur;
     if (slotEnd > endMin) break;
-    const overlapping = breaks.find(b => !used[b.id] && b.start < slotEnd && b.end > cursor);
-    if (overlapping) { cursor = overlapping.start; continue; }
+    const overlapping = breaks.find((b) => !used[b.id] && b.start < slotEnd && b.end > cursor);
+    if (overlapping) {
+      cursor = overlapping.start;
+      continue;
+    }
 
     out.push({
       startUtc: istDateMinToUtcIso(dateIst, cursor),
       endUtc: istDateMinToUtcIso(dateIst, slotEnd),
-      durationMin: dur, bufferMin: buf,
+      durationMin: dur,
+      bufferMin: buf,
       capacity: settings.defaultCapacityPerSlot,
-      slotType: 'INTERVIEW', label: `Slot ${idx}`, status: 'OPEN',
+      slotType: 'INTERVIEW',
+      label: `Slot ${idx}`,
+      status: 'OPEN',
       bookingDeadlineUtc: istDateMinToUtcIso(dateIst, cursor - settings.bookingDeadlineHours * 60),
     });
     idx++;
@@ -89,8 +111,11 @@ function buildTemplate(dateIst: string, settings: PlatformSettings): SlotTemplat
 type SlotRow = typeof schema.interviewSlots.$inferSelect;
 
 function isDuplicateSlotStart(err: unknown): boolean {
-  const text = err instanceof Error ? `${err.message} ${String((err as { cause?: unknown }).cause ?? '')}` : String(err);
-  return /UNIQUE constraint failed: interview_slots\.date_ist, interview_slots\.start_utc|idx_slots_one_live_interview_per_start/.test(text);
+  const text =
+    err instanceof Error ? `${err.message} ${String((err as { cause?: unknown }).cause ?? '')}` : String(err);
+  return /UNIQUE constraint failed: interview_slots\.date_ist, interview_slots\.start_utc|idx_slots_one_live_interview_per_start/.test(
+    text,
+  );
 }
 
 function toSlotDTO(s: SlotRow) {
@@ -120,11 +145,15 @@ export function slotsRoutes() {
     const ddb = getDb(c.env.DB);
     const dateIst = c.req.query('dateIst') || '';
 
-    const rows = await ddb.select().from(schema.interviewSlots)
-      .where(and(
-        ne(schema.interviewSlots.status, 'CANCELLED'),
-        dateIst ? eq(schema.interviewSlots.dateIst, dateIst) : undefined,
-      ))
+    const rows = await ddb
+      .select()
+      .from(schema.interviewSlots)
+      .where(
+        and(
+          ne(schema.interviewSlots.status, 'CANCELLED'),
+          dateIst ? eq(schema.interviewSlots.dateIst, dateIst) : undefined,
+        ),
+      )
       .orderBy(asc(schema.interviewSlots.startUtc))
       .all();
     return ok(c, rows.map(toSlotDTO));
@@ -137,40 +166,63 @@ export function slotsRoutes() {
     const body = await c.req.json();
     const dateIst = String(body.dateIst ?? '');
 
-    if (!isSaturdayIst(dateIst)) throw new AppError('VALIDATION_ERROR', 'Only Saturday dates are permitted for interview slots.');
+    if (!isSaturdayIst(dateIst))
+      throw new AppError('VALIDATION_ERROR', 'Only Saturday dates are permitted for interview slots.');
 
-    const existing = await ddb.select().from(schema.interviewSlots)
+    const existing = await ddb
+      .select()
+      .from(schema.interviewSlots)
       .where(and(eq(schema.interviewSlots.dateIst, dateIst), ne(schema.interviewSlots.status, 'CANCELLED')))
       .all();
 
-    if (existing.some(s => Number(s.bookedCount ?? 0) > 0)) {
-      throw new AppError('CONFLICT', 'This Saturday already has booked interviews. Edit slots or block breaks individually.');
+    if (existing.some((s) => Number(s.bookedCount ?? 0) > 0)) {
+      throw new AppError(
+        'CONFLICT',
+        'This Saturday already has booked interviews. Edit slots or block breaks individually.',
+      );
     }
     if (existing.length > 0 && body.replaceOpenUnbooked !== true) {
-      throw new AppError('CONFLICT', 'Slots already exist for this Saturday. Choose replace to regenerate from template.');
+      throw new AppError(
+        'CONFLICT',
+        'Slots already exist for this Saturday. Choose replace to regenerate from template.',
+      );
     }
 
     // Any slot another row points at (bookings, waitlist preferences, switch-request targets)
     // must be cancelled rather than deleted, or the delete fails the foreign key.
-    const slotsOfDay = ddb.select({ id: schema.interviewSlots.id }).from(schema.interviewSlots)
+    const slotsOfDay = ddb
+      .select({ id: schema.interviewSlots.id })
+      .from(schema.interviewSlots)
       .where(eq(schema.interviewSlots.dateIst, dateIst));
     const [bookingRefs, waitlistRefs, switchRefs] = await Promise.all([
-      ddb.selectDistinct({ slotId: schema.bookings.slotId }).from(schema.bookings)
-        .where(inArray(schema.bookings.slotId, slotsOfDay)).all(),
-      ddb.selectDistinct({ slotId: schema.waitlists.preferredSlotId }).from(schema.waitlists)
-        .where(inArray(schema.waitlists.preferredSlotId, slotsOfDay)).all(),
-      ddb.selectDistinct({ slotId: schema.slotSwitchRequests.targetSlotId }).from(schema.slotSwitchRequests)
-        .where(inArray(schema.slotSwitchRequests.targetSlotId, slotsOfDay)).all(),
+      ddb
+        .selectDistinct({ slotId: schema.bookings.slotId })
+        .from(schema.bookings)
+        .where(inArray(schema.bookings.slotId, slotsOfDay))
+        .all(),
+      ddb
+        .selectDistinct({ slotId: schema.waitlists.preferredSlotId })
+        .from(schema.waitlists)
+        .where(inArray(schema.waitlists.preferredSlotId, slotsOfDay))
+        .all(),
+      ddb
+        .selectDistinct({ slotId: schema.slotSwitchRequests.targetSlotId })
+        .from(schema.slotSwitchRequests)
+        .where(inArray(schema.slotSwitchRequests.targetSlotId, slotsOfDay))
+        .all(),
     ]);
-    const referenced = new Set([...bookingRefs, ...waitlistRefs, ...switchRefs].map(r => r.slotId));
+    const referenced = new Set([...bookingRefs, ...waitlistRefs, ...switchRefs].map((r) => r.slotId));
 
     // Deletes/cancels/inserts all go through one D1 batch (single implicit transaction).
     const stmts: BatchItem<'sqlite'>[] = [];
     for (const s of existing) {
       if (referenced.has(s.id)) {
-        stmts.push(ddb.update(schema.interviewSlots)
-          .set({ status: 'CANCELLED', updatedAt: new Date().toISOString() })
-          .where(eq(schema.interviewSlots.id, s.id)));
+        stmts.push(
+          ddb
+            .update(schema.interviewSlots)
+            .set({ status: 'CANCELLED', updatedAt: new Date().toISOString() })
+            .where(eq(schema.interviewSlots.id, s.id)),
+        );
       } else {
         stmts.push(ddb.delete(schema.interviewSlots).where(eq(schema.interviewSlots.id, s.id)));
       }
@@ -181,22 +233,24 @@ export function slotsRoutes() {
     const now = new Date().toISOString();
 
     for (const slot of template) {
-      stmts.push(ddb.insert(schema.interviewSlots).values({
-        id: generateId('slt'),
-        dateIst,
-        startUtc: slot.startUtc,
-        endUtc: slot.endUtc,
-        durationMin: slot.durationMin,
-        bufferMin: slot.bufferMin,
-        capacity: slot.capacity,
-        bookedCount: 0,
-        slotType: slot.slotType as SlotRow['slotType'],
-        label: slot.label,
-        status: slot.status as SlotRow['status'],
-        bookingDeadlineUtc: slot.bookingDeadlineUtc,
-        createdAt: now,
-        updatedAt: now,
-      }));
+      stmts.push(
+        ddb.insert(schema.interviewSlots).values({
+          id: generateId('slt'),
+          dateIst,
+          startUtc: slot.startUtc,
+          endUtc: slot.endUtc,
+          durationMin: slot.durationMin,
+          bufferMin: slot.bufferMin,
+          capacity: slot.capacity,
+          bookedCount: 0,
+          slotType: slot.slotType as SlotRow['slotType'],
+          label: slot.label,
+          status: slot.status as SlotRow['status'],
+          bookingDeadlineUtc: slot.bookingDeadlineUtc,
+          createdAt: now,
+          updatedAt: now,
+        }),
+      );
     }
 
     try {
@@ -204,14 +258,26 @@ export function slotsRoutes() {
     } catch (err) {
       // idx_slots_one_live_interview_per_start (migration 0004): a concurrent generate won.
       if (isDuplicateSlotStart(err)) {
-        throw new AppError('CONFLICT', 'Slots for this Saturday were just changed by another request. Refresh and try again.');
+        throw new AppError(
+          'CONFLICT',
+          'Slots for this Saturday were just changed by another request. Refresh and try again.',
+        );
       }
       throw err;
     }
 
-    await appendAudit(ddb, actor, 'slots.generateSaturday', 'interview_slots', dateIst, `Generated ${template.length} slots for ${dateIst}`);
+    await appendAudit(
+      ddb,
+      actor,
+      'slots.generateSaturday',
+      'interview_slots',
+      dateIst,
+      `Generated ${template.length} slots for ${dateIst}`,
+    );
 
-    const created = await ddb.select().from(schema.interviewSlots)
+    const created = await ddb
+      .select()
+      .from(schema.interviewSlots)
       .where(and(eq(schema.interviewSlots.dateIst, dateIst), ne(schema.interviewSlots.status, 'CANCELLED')))
       .orderBy(asc(schema.interviewSlots.startUtc))
       .all();
@@ -235,12 +301,15 @@ export function slotsRoutes() {
     if (body.status !== undefined && !['OPEN', 'BLOCKED', 'CANCELLED'].includes(body.status)) {
       throw new AppError('VALIDATION_ERROR', 'Choose a valid slot status.');
     }
-    if (isBreak && body.status === 'OPEN') throw new AppError('VALIDATION_ERROR', 'Panel breaks cannot be opened for booking.');
-    if (body.status === 'CANCELLED' && booked > 0) throw new AppError('CONFLICT', 'Cancel or move the bookings in this slot first.');
+    if (isBreak && body.status === 'OPEN')
+      throw new AppError('VALIDATION_ERROR', 'Panel breaks cannot be opened for booking.');
+    if (body.status === 'CANCELLED' && booked > 0)
+      throw new AppError('CONFLICT', 'Cancel or move the bookings in this slot first.');
 
     if (body.capacity !== undefined && !isBreak) {
       capacity = Math.round(Number(body.capacity));
-      if (capacity < 1 || capacity > 100) throw new AppError('VALIDATION_ERROR', 'Capacity per slot must be at least 1.');
+      if (capacity < 1 || capacity > 100)
+        throw new AppError('VALIDATION_ERROR', 'Capacity per slot must be at least 1.');
       if (capacity < booked) throw new AppError('CONFLICT', 'Capacity cannot be lower than current booked count.');
     }
 
@@ -250,7 +319,8 @@ export function slotsRoutes() {
     const now = new Date().toISOString();
     const label = body.label !== undefined ? sanitize(body.label, 100) : slot.label;
     try {
-      await ddb.update(schema.interviewSlots)
+      await ddb
+        .update(schema.interviewSlots)
         .set({ capacity, status: status as SlotRow['status'], label, updatedAt: now })
         .where(eq(schema.interviewSlots.id, slotId))
         .run();

@@ -22,18 +22,14 @@ describe('Phase 2 — Users & RBAC Portal UI Flow', () => {
     fireEvent.click(screen.getByRole('button', { name: /verify & sign in/i }));
 
     await waitFor(() => {
-      expect(
-        screen.getByRole('heading', { name: /admin & operations portal/i }),
-      ).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /admin & operations portal/i })).toBeInTheDocument();
     });
 
     // Navigate to Users & RBAC
     const usersLinks = screen.getAllByRole('link', { name: /users & rbac/i });
     fireEvent.click(usersLinks[0]!);
 
-    expect(
-      await screen.findByRole('heading', { name: /users & rbac management/i }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /users & rbac management/i })).toBeInTheDocument();
 
     // Wait for seeded users to render
     expect(await screen.findAllByText(/priya nair/i)).not.toHaveLength(0);

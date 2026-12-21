@@ -34,42 +34,55 @@ const assignedToUser = alias(schema.users, 'au');
 function toCrDTO(row: { cr: ChangeRequestRow; requestedByName: string | null; assignedToName: string | null }) {
   const r = row.cr;
   return {
-    id: r.id, title: r.title, description: r.description ?? '',
-    category: r.category ?? '', priority: r.priority, status: r.status,
+    id: r.id,
+    title: r.title,
+    description: r.description ?? '',
+    category: r.category ?? '',
+    priority: r.priority,
+    status: r.status,
     requestedByName: row.requestedByName ?? '',
     assignedTo: r.assignedTo || null,
     assignedToName: row.assignedToName || null,
-    devNotes: r.devNotes ?? '', qaNotes: r.qaNotes ?? '',
-    createdAt: r.createdAt, updatedAt: r.updatedAt,
+    devNotes: r.devNotes ?? '',
+    qaNotes: r.qaNotes ?? '',
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
   };
 }
 
 function toDemoDTO(d: DemoRow, presenterName: string | null, attendeeNames: string[]) {
   const ids: string[] = JSON.parse(d.attendeeIds || '[]');
   return {
-    id: d.id, title: d.title,
-    presenterId: d.presenterId, presenterName: presenterName ?? '',
-    startUtc: d.startUtc, endUtc: d.endUtc,
+    id: d.id,
+    title: d.title,
+    presenterId: d.presenterId,
+    presenterName: presenterName ?? '',
+    startUtc: d.startUtc,
+    endUtc: d.endUtc,
     meetingLink: d.meetingLink ?? '',
-    attendeeIds: ids, attendeeNames,
-    status: d.status, summaryNotes: d.summaryNotes ?? '',
+    attendeeIds: ids,
+    attendeeNames,
+    status: d.status,
+    summaryNotes: d.summaryNotes ?? '',
     calendarSyncStatus: d.calendarSyncStatus ?? 'NOT_STARTED',
   };
 }
 
 function changeRequestQuery(db: DrizzleDb) {
-  return db.select({
-    cr: schema.changeRequests,
-    requestedByName: requestedByUser.fullName,
-    assignedToName: assignedToUser.fullName,
-  })
+  return db
+    .select({
+      cr: schema.changeRequests,
+      requestedByName: requestedByUser.fullName,
+      assignedToName: assignedToUser.fullName,
+    })
     .from(schema.changeRequests)
     .leftJoin(requestedByUser, eq(schema.changeRequests.requestedBy, requestedByUser.id))
     .leftJoin(assignedToUser, eq(schema.changeRequests.assignedTo, assignedToUser.id));
 }
 
 function demoQuery(db: DrizzleDb) {
-  return db.select({ d: schema.technicalDemos, presenterName: schema.users.fullName })
+  return db
+    .select({ d: schema.technicalDemos, presenterName: schema.users.fullName })
     .from(schema.technicalDemos)
     .leftJoin(schema.users, eq(schema.technicalDemos.presenterId, schema.users.id));
 }
@@ -77,14 +90,20 @@ function demoQuery(db: DrizzleDb) {
 async function attendeeNames(db: DrizzleDb, ids: string[]): Promise<string[]> {
   const names: string[] = [];
   for (const id of ids) {
-    const u = await db.select({ fullName: schema.users.fullName }).from(schema.users).where(eq(schema.users.id, id)).get();
+    const u = await db
+      .select({ fullName: schema.users.fullName })
+      .from(schema.users)
+      .where(eq(schema.users.id, id))
+      .get();
     names.push(u ? u.fullName : 'Unknown');
   }
   return names;
 }
 
 async function findActiveStaff(db: DrizzleDb, userId: string) {
-  return db.select().from(schema.users)
+  return db
+    .select()
+    .from(schema.users)
     .where(and(eq(schema.users.id, userId), eq(schema.users.status, 'ACTIVE'), ne(schema.users.role, 'CANDIDATE')))
     .get();
 }
@@ -111,19 +130,26 @@ export function opsRoutes() {
 
     const title = sanitize(body.title, 100);
     const description = sanitize(body.description, 4000);
-    if (title.length < 3 || description.length < 5) throw new AppError('VALIDATION_ERROR', 'Add a title and a short description.');
+    if (title.length < 3 || description.length < 5)
+      throw new AppError('VALIDATION_ERROR', 'Add a title and a short description.');
     if (!PRIORITIES.includes(body.priority)) throw new AppError('VALIDATION_ERROR', 'Choose a priority from P0 to P3.');
 
     const id = generateId('crq');
     const now = new Date().toISOString();
-    await ddb.insert(schema.changeRequests).values({
-      id, title, description,
-      category: sanitize(body.category, 100) || 'General',
-      priority: body.priority,
-      status: 'PROPOSED',
-      requestedBy: actor.id,
-      createdAt: now, updatedAt: now,
-    }).run();
+    await ddb
+      .insert(schema.changeRequests)
+      .values({
+        id,
+        title,
+        description,
+        category: sanitize(body.category, 100) || 'General',
+        priority: body.priority,
+        status: 'PROPOSED',
+        requestedBy: actor.id,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
 
     await appendAudit(ddb, actor, 'changeRequests.create', 'change_requests', id, `${body.priority} ${title}`);
 
@@ -145,11 +171,13 @@ export function opsRoutes() {
 
     if (body.status !== undefined && body.status !== cr.status) {
       const allowed = CR_TRANSITIONS[cr.status] || [];
-      if (!allowed.includes(body.status)) throw new AppError('CONFLICT', `Cannot go from ${cr.status} to ${body.status}.`);
+      if (!allowed.includes(body.status))
+        throw new AppError('CONFLICT', `Cannot go from ${cr.status} to ${body.status}.`);
       updates.status = body.status;
     }
     if (body.priority !== undefined) {
-      if (!PRIORITIES.includes(body.priority)) throw new AppError('VALIDATION_ERROR', 'Choose a priority from P0 to P3.');
+      if (!PRIORITIES.includes(body.priority))
+        throw new AppError('VALIDATION_ERROR', 'Choose a priority from P0 to P3.');
       updates.priority = body.priority;
     }
     if (body.assignedTo !== undefined) {
@@ -203,10 +231,12 @@ export function opsRoutes() {
     if (title.length < 3) throw new AppError('VALIDATION_ERROR', 'Add a title for the demo.');
     const start = new Date(body.startUtc).getTime();
     const end = new Date(body.endUtc).getTime();
-    if (isNaN(start) || isNaN(end) || end <= start) throw new AppError('VALIDATION_ERROR', 'The end time must be after the start time.');
+    if (isNaN(start) || isNaN(end) || end <= start)
+      throw new AppError('VALIDATION_ERROR', 'The end time must be after the start time.');
     if (start <= Date.now()) throw new AppError('VALIDATION_ERROR', 'Schedule the demo in the future.');
     const link = sanitize(body.meetingLink, 500);
-    if (link && !isSafeUrl(link)) throw new AppError('VALIDATION_ERROR', 'The meeting link must start with http:// or https://.');
+    if (link && !isSafeUrl(link))
+      throw new AppError('VALIDATION_ERROR', 'The meeting link must start with http:// or https://.');
 
     const presenter = await findActiveStaff(ddb, String(body.presenterId ?? ''));
     if (!presenter) throw new AppError('VALIDATION_ERROR', 'Choose an active presenter.');
@@ -222,13 +252,23 @@ export function opsRoutes() {
 
     const id = generateId('dmo');
     const now = new Date().toISOString();
-    await ddb.insert(schema.technicalDemos).values({
-      id, title, presenterId: presenter.id,
-      startUtc: new Date(start).toISOString(), endUtc: new Date(end).toISOString(),
-      meetingLink: link, attendeeIds: JSON.stringify(attendeeIds),
-      status: 'SCHEDULED', summaryNotes: '', calendarSyncStatus: 'PENDING',
-      createdAt: now, updatedAt: now,
-    }).run();
+    await ddb
+      .insert(schema.technicalDemos)
+      .values({
+        id,
+        title,
+        presenterId: presenter.id,
+        startUtc: new Date(start).toISOString(),
+        endUtc: new Date(end).toISOString(),
+        meetingLink: link,
+        attendeeIds: JSON.stringify(attendeeIds),
+        status: 'SCHEDULED',
+        summaryNotes: '',
+        calendarSyncStatus: 'PENDING',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
 
     await enqueueNotifications(ddb, [
       { channel: 'CALENDAR', template: 'demo.upsert', entityId: id, revision: 1, email: presenter.email },
@@ -252,7 +292,8 @@ export function opsRoutes() {
     const updates: Partial<typeof schema.technicalDemos.$inferInsert> = {};
 
     if (body.status !== undefined) {
-      if (!['COMPLETED', 'CANCELLED'].includes(body.status)) throw new AppError('VALIDATION_ERROR', 'Demos can be completed or cancelled.');
+      if (!['COMPLETED', 'CANCELLED'].includes(body.status))
+        throw new AppError('VALIDATION_ERROR', 'Demos can be completed or cancelled.');
       if (demo.status !== 'SCHEDULED') throw new AppError('CONFLICT', 'This demo is already closed.');
       updates.status = body.status;
     }
@@ -264,8 +305,11 @@ export function opsRoutes() {
     }
 
     if (body.status === 'CANCELLED') {
-      const presenter = await ddb.select({ email: schema.users.email }).from(schema.users)
-        .where(eq(schema.users.id, demo.presenterId)).get();
+      const presenter = await ddb
+        .select({ email: schema.users.email })
+        .from(schema.users)
+        .where(eq(schema.users.id, demo.presenterId))
+        .get();
       if (presenter) {
         await enqueueNotifications(ddb, [
           { channel: 'CALENDAR', template: 'demo.delete', entityId: demoId, email: presenter.email },
@@ -273,7 +317,14 @@ export function opsRoutes() {
       }
     }
 
-    await appendAudit(ddb, actor, 'demos.update', 'technical_demos', demoId, `Updated ${demo.title} (${body.status || demo.status})`);
+    await appendAudit(
+      ddb,
+      actor,
+      'demos.update',
+      'technical_demos',
+      demoId,
+      `Updated ${demo.title} (${body.status || demo.status})`,
+    );
 
     const updated = await demoQuery(ddb).where(eq(schema.technicalDemos.id, demoId)).get();
     const ids: string[] = JSON.parse(updated!.d.attendeeIds || '[]');

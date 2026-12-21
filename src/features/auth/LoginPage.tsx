@@ -79,9 +79,7 @@ export function LoginPage() {
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-brand-600 text-white shadow-card">
             <CalendarClock className="h-6 w-6" aria-hidden="true" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">
-            Mentorship Interview Platform
-          </h1>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">Mentorship Interview Platform</h1>
           <p className="mt-1 text-sm text-ink-muted">
             Saturday interviews · 9 AM–8 PM IST · Your timezone: {detectedTz}
           </p>
@@ -129,8 +127,8 @@ export function LoginPage() {
 
               {isLocalDevAdapter && devPreviewCode && (
                 <Alert tone="warning" title="Local Dev OTP Preview">
-                  Use code <strong className="font-mono tracking-widest">{devPreviewCode}</strong>{' '}
-                  (never shown in production GAS mode).
+                  Use code <strong className="font-mono tracking-widest">{devPreviewCode}</strong> (never shown in
+                  production GAS mode).
                 </Alert>
               )}
 

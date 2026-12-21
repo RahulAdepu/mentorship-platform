@@ -47,7 +47,7 @@ function wrapSqlJs(sqliteDb: SqlJsDatabase): D1Database {
         // Real D1 rejects on SQL errors; do not swallow them here.
         const s = sqliteDb.prepare(sql);
         try {
-          const params = bindings.map(b => b === undefined ? null : b);
+          const params = bindings.map((b) => (b === undefined ? null : b));
           s.bind(params as SqlValue[]);
           if (!s.step()) return null;
           const row = s.getAsObject() as Record<string, unknown>;
@@ -61,7 +61,7 @@ function wrapSqlJs(sqliteDb: SqlJsDatabase): D1Database {
         const rows: T[] = [];
         const s = sqliteDb.prepare(sql);
         try {
-          const params = bindings.map(b => b === undefined ? null : b);
+          const params = bindings.map((b) => (b === undefined ? null : b));
           s.bind(params as SqlValue[]);
           while (s.step()) {
             rows.push(s.getAsObject() as T);
@@ -72,13 +72,13 @@ function wrapSqlJs(sqliteDb: SqlJsDatabase): D1Database {
         return { results: rows, success: true, meta: EMPTY_D1_META };
       },
       async run<T = Record<string, unknown>>(): Promise<D1Result<T>> {
-        const params = bindings.map(b => b === undefined ? null : b);
+        const params = bindings.map((b) => (b === undefined ? null : b));
         sqliteDb.run(sql, params as SqlValue[]);
         const changes = sqliteDb.getRowsModified();
         return { results: [], success: true, meta: { ...EMPTY_D1_META, changes, changed_db: changes > 0 } };
       },
       async raw<T = unknown[]>(): Promise<T[]> {
-        const params = bindings.map(b => b === undefined ? null : b);
+        const params = bindings.map((b) => (b === undefined ? null : b));
         const results = sqliteDb.exec(sql, params as SqlValue[]);
         if (!results.length) return [];
         return results[0]!.values as T[];
@@ -120,7 +120,9 @@ export async function createTestDb(): Promise<{ db: D1Database; close: () => voi
   const SQL = await initSqlJs();
   const sqliteDb = new SQL.Database();
   const migrationsDir = fileURLToPath(new URL('../../migrations/', import.meta.url));
-  for (const file of readdirSync(migrationsDir).filter(f => f.endsWith('.sql')).sort()) {
+  for (const file of readdirSync(migrationsDir)
+    .filter((f) => f.endsWith('.sql'))
+    .sort()) {
     sqliteDb.run(readFileSync(migrationsDir + file, 'utf-8'));
   }
   const db = wrapSqlJs(sqliteDb);
@@ -183,39 +185,70 @@ export const TEST_IDS = { FOUNDER_ID, INTERVIEWER_ID, CANDIDATE_ID };
 export async function seedTestData(db: D1Database) {
   const now = new Date().toISOString();
 
-  await db.prepare(
-    `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 1, 'ACTIVE', 'Asia/Kolkata', ?, ?)`
-  ).bind(FOUNDER_ID, 'founder@test.com', 'Test Founder', 'FOUNDER', now, now).run();
+  await db
+    .prepare(
+      `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 1, 'ACTIVE', 'Asia/Kolkata', ?, ?)`,
+    )
+    .bind(FOUNDER_ID, 'founder@test.com', 'Test Founder', 'FOUNDER', now, now)
+    .run();
 
-  await db.prepare(
-    `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 1, 'ACTIVE', 'Asia/Kolkata', ?, ?)`
-  ).bind(INTERVIEWER_ID, 'interviewer@test.com', 'Test Interviewer', 'INTERVIEWER', now, now).run();
+  await db
+    .prepare(
+      `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 1, 'ACTIVE', 'Asia/Kolkata', ?, ?)`,
+    )
+    .bind(INTERVIEWER_ID, 'interviewer@test.com', 'Test Interviewer', 'INTERVIEWER', now, now)
+    .run();
 
-  await db.prepare(
-    `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 1, 'ACTIVE', 'Asia/Kolkata', ?, ?)`
-  ).bind(CANDIDATE_ID, 'candidate@test.com', 'Test Candidate', 'CANDIDATE', now, now).run();
+  await db
+    .prepare(
+      `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 1, 'ACTIVE', 'Asia/Kolkata', ?, ?)`,
+    )
+    .bind(CANDIDATE_ID, 'candidate@test.com', 'Test Candidate', 'CANDIDATE', now, now)
+    .run();
 
   const nextSaturday = getNextSaturday();
   const slotStart = new Date(nextSaturday + 'T04:30:00Z');
   const slotEnd = new Date(nextSaturday + 'T05:30:00Z');
   const deadline = new Date(slotStart.getTime() - 24 * 3600000);
 
-  await db.prepare(
-    `INSERT INTO interview_slots (id, date_ist, start_utc, end_utc, duration_min, buffer_min, capacity, booked_count, slot_type, label, status, booking_deadline_utc, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 60, 15, 2, 0, 'INTERVIEW', 'Slot 1', 'OPEN', ?, ?, ?)`
-  ).bind('slt_test000001', nextSaturday, slotStart.toISOString(), slotEnd.toISOString(), deadline.toISOString(), now, now).run();
+  await db
+    .prepare(
+      `INSERT INTO interview_slots (id, date_ist, start_utc, end_utc, duration_min, buffer_min, capacity, booked_count, slot_type, label, status, booking_deadline_utc, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 60, 15, 2, 0, 'INTERVIEW', 'Slot 1', 'OPEN', ?, ?, ?)`,
+    )
+    .bind(
+      'slt_test000001',
+      nextSaturday,
+      slotStart.toISOString(),
+      slotEnd.toISOString(),
+      deadline.toISOString(),
+      now,
+      now,
+    )
+    .run();
 
   const slot2Start = new Date(nextSaturday + 'T06:00:00Z');
   const slot2End = new Date(nextSaturday + 'T07:00:00Z');
   const deadline2 = new Date(slot2Start.getTime() - 24 * 3600000);
 
-  await db.prepare(
-    `INSERT INTO interview_slots (id, date_ist, start_utc, end_utc, duration_min, buffer_min, capacity, booked_count, slot_type, label, status, booking_deadline_utc, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 60, 15, 2, 0, 'INTERVIEW', 'Slot 2', 'OPEN', ?, ?, ?)`
-  ).bind('slt_test000002', nextSaturday, slot2Start.toISOString(), slot2End.toISOString(), deadline2.toISOString(), now, now).run();
+  await db
+    .prepare(
+      `INSERT INTO interview_slots (id, date_ist, start_utc, end_utc, duration_min, buffer_min, capacity, booked_count, slot_type, label, status, booking_deadline_utc, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 60, 15, 2, 0, 'INTERVIEW', 'Slot 2', 'OPEN', ?, ?, ?)`,
+    )
+    .bind(
+      'slt_test000002',
+      nextSaturday,
+      slot2Start.toISOString(),
+      slot2End.toISOString(),
+      deadline2.toISOString(),
+      now,
+      now,
+    )
+    .run();
 }
 
 export function getNextSaturday(): string {
@@ -230,17 +263,14 @@ export async function insertSession(db: D1Database, userId: string, secret: stri
   const rawToken = crypto.randomUUID();
   const tokenHash = await hashToken(rawToken, secret);
   const expiresAt = new Date(Date.now() + 72 * 3600_000).toISOString();
-  await db.prepare(
-    'INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)'
-  ).bind(tokenHash, userId, expiresAt).run();
+  await db
+    .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+    .bind(tokenHash, userId, expiresAt)
+    .run();
   return rawToken;
 }
 
-export function authedRequest(
-  path: string,
-  token: string,
-  opts: RequestInit = {},
-): Request {
+export function authedRequest(path: string, token: string, opts: RequestInit = {}): Request {
   const headers = new Headers(opts.headers);
   headers.set('Cookie', `session=${token}`);
   if (!headers.has('Origin')) headers.set('Origin', 'http://localhost');

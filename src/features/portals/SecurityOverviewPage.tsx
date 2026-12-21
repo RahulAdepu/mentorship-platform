@@ -55,8 +55,8 @@ export function SecurityOverviewPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-ink">Security &amp; RBAC Overview</h1>
         <p className="mt-1 text-sm text-ink-muted">
-          Client-side permissions mirror the server policy for UX only. Authoritative enforcement
-          runs server-side on every endpoint.
+          Client-side permissions mirror the server policy for UX only. Authoritative enforcement runs server-side on
+          every endpoint.
         </p>
       </div>
 
@@ -69,12 +69,7 @@ export function SecurityOverviewPage() {
           {error && <Alert tone="error">{error}</Alert>}
           {success && <Alert tone="success">{success}</Alert>}
           <div className="grid gap-4 sm:grid-cols-2">
-            <Input
-              label="Full name"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              required
-            />
+            <Input label="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
             <Input
               label="Preferred timezone (IANA)"
               value={timezone}

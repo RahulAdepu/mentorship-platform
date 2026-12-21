@@ -14,7 +14,7 @@ describe('GET /health', () => {
   it('returns 200 with ok:true', async () => {
     const res = await app.request('/health');
     expect(res.status).toBe(200);
-    const body = await res.json() as { ok: boolean; data: { status: string } };
+    const body = (await res.json()) as { ok: boolean; data: { status: string } };
     expect(body.ok).toBe(true);
     expect(body.data.status).toBe('ok');
   });

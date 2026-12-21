@@ -15,21 +15,46 @@ type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo
 type ExportKind = 'bookings' | 'evaluations' | 'interviewers';
 const EXPORT_KINDS: ExportKind[] = ['bookings', 'evaluations', 'interviewers'];
 
-interface Range { fromDateIst: string; toDateIst: string }
+interface Range {
+  fromDateIst: string;
+  toDateIst: string;
+}
 
 interface InterviewerActivity {
-  interviewerId: string; name: string; assigned: number; completed: number; evaluated: number; averageScore: number | null;
+  interviewerId: string;
+  name: string;
+  assigned: number;
+  completed: number;
+  evaluated: number;
+  averageScore: number | null;
 }
 
 interface BookingRow {
-  id: string; status: string; attendance: string; interviewer_id: string | null; interviewer_name: string | null;
-  candidate_name: string; candidate_email: string; date_ist: string; label: string; start_utc: string;
-  topic_note: string; cancel_reason: string;
+  id: string;
+  status: string;
+  attendance: string;
+  interviewer_id: string | null;
+  interviewer_name: string | null;
+  candidate_name: string;
+  candidate_email: string;
+  date_ist: string;
+  label: string;
+  start_utc: string;
+  topic_note: string;
+  cancel_reason: string;
 }
 
 interface EvaluationRow {
-  id: string; booking_id: string; interviewer_id: string; interviewer_name: string; candidate_name: string;
-  date_ist: string; overall_score: number; outcome: string; criteria_scores: string; candidate_feedback: string;
+  id: string;
+  booking_id: string;
+  interviewer_id: string;
+  interviewer_name: string;
+  candidate_name: string;
+  date_ist: string;
+  overall_score: number;
+  outcome: string;
+  criteria_scores: string;
+  candidate_feedback: string;
   is_published: number;
 }
 
@@ -92,7 +117,10 @@ async function buildReport(db: DrizzleDb, range: Range) {
     fromDateIst: range.fromDateIst,
     toDateIst: range.toDateIst,
     totalBookings: bookings.length,
-    bookingsByStatus: { CONFIRMED: 0, CANCELLED: 0, RESCHEDULED: 0, COMPLETED: 0, NO_SHOW: 0 } as Record<string, number>,
+    bookingsByStatus: { CONFIRMED: 0, CANCELLED: 0, RESCHEDULED: 0, COMPLETED: 0, NO_SHOW: 0 } as Record<
+      string,
+      number
+    >,
     attendance: { PENDING: 0, PRESENT: 0, LATE: 0, NO_SHOW: 0, EXCUSED: 0 } as Record<string, number>,
     outcomes: { STRONG_YES: 0, YES: 0, MAYBE: 0, NO: 0, NEEDS_FOLLOWUP: 0 } as Record<string, number>,
     // A blocked slot only ever offered the seats that were taken before it was blocked.
@@ -130,7 +158,9 @@ async function buildReport(db: DrizzleDb, range: Range) {
 function scoresSummary(json: string): string {
   try {
     const scores = JSON.parse(json) as Array<{ label?: string; score?: number; maxScore?: number }>;
-    return Array.isArray(scores) ? scores.map((s) => `${s.label ?? ''}: ${s.score ?? ''}/${s.maxScore ?? ''}`).join('; ') : '';
+    return Array.isArray(scores)
+      ? scores.map((s) => `${s.label ?? ''}: ${s.score ?? ''}/${s.maxScore ?? ''}`).join('; ')
+      : '';
   } catch {
     return '';
   }
@@ -142,7 +172,7 @@ export function reportsRoutes() {
   app.post('/', async (c) => {
     const actor = c.get('actor')!;
     authorize(actor.role, 'reports.export');
-    const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const range = readRange(body ?? {});
     const { report } = await buildReport(getDb(c.env.DB), range);
     return ok(c, report);
@@ -153,7 +183,7 @@ export function reportsRoutes() {
   app.post('/export', async (c) => {
     const actor = c.get('actor')!;
     authorize(actor.role, 'reports.export');
-    const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const range = readRange(body ?? {});
     const kind = body?.kind as ExportKind;
     if (!EXPORT_KINDS.includes(kind)) throw new AppError('VALIDATION_ERROR', 'Unknown export type.');
@@ -164,22 +194,54 @@ export function reportsRoutes() {
     let rows: Array<Array<string | number>>;
     if (kind === 'bookings') {
       headers = [
-        'Booking ID', 'Date (IST)', 'Slot', 'Start (UTC)', 'Candidate', 'Candidate email',
-        'Interviewer', 'Status', 'Attendance', 'Topic', 'Cancel reason',
+        'Booking ID',
+        'Date (IST)',
+        'Slot',
+        'Start (UTC)',
+        'Candidate',
+        'Candidate email',
+        'Interviewer',
+        'Status',
+        'Attendance',
+        'Topic',
+        'Cancel reason',
       ];
       rows = bookings.map((b) => [
-        b.id, b.date_ist, b.label, b.start_utc, b.candidate_name, b.candidate_email,
-        b.interviewer_name ?? '', b.status, b.attendance, b.topic_note, b.cancel_reason,
+        b.id,
+        b.date_ist,
+        b.label,
+        b.start_utc,
+        b.candidate_name,
+        b.candidate_email,
+        b.interviewer_name ?? '',
+        b.status,
+        b.attendance,
+        b.topic_note,
+        b.cancel_reason,
       ]);
     } else if (kind === 'evaluations') {
       // Private notes are left out on purpose: exported files travel further than the app does.
       headers = [
-        'Evaluation ID', 'Date (IST)', 'Candidate', 'Interviewer', 'Overall (of 5)', 'Outcome',
-        'Scores', 'Candidate feedback', 'Published',
+        'Evaluation ID',
+        'Date (IST)',
+        'Candidate',
+        'Interviewer',
+        'Overall (of 5)',
+        'Outcome',
+        'Scores',
+        'Candidate feedback',
+        'Published',
       ];
       rows = evaluations.map((e) => [
-        e.id, e.date_ist, e.candidate_name, e.interviewer_name, Number(e.overall_score), e.outcome,
-        scoresSummary(e.criteria_scores), e.candidate_feedback, e.is_published ? 'Yes' : 'No',
+        e.id,
+        e.date_ist,
+        e.candidate_name,
+        e.interviewer_name,
+        Number(e.overall_score),
+        e.outcome,
+        scoresSummary(e.criteria_scores),
+        e.candidate_feedback,
+        e.is_published ? 'Yes' : 'No',
       ]);
     } else {
       headers = ['Interviewer', 'Assigned', 'Completed', 'Scorecards', 'Average score (of 5)'];
@@ -187,9 +249,15 @@ export function reportsRoutes() {
     }
 
     // Who exported what, for which range, and how much — no row contents.
-    await appendAudit(db, actor, 'reports.export', 'reports', kind,
+    await appendAudit(
+      db,
+      actor,
+      'reports.export',
+      'reports',
+      kind,
       `Exported ${rows.length} rows (${range.fromDateIst} to ${range.toDateIst})`,
-      { kind, fromDateIst: range.fromDateIst, toDateIst: range.toDateIst, rowCount: rows.length });
+      { kind, fromDateIst: range.fromDateIst, toDateIst: range.toDateIst, rowCount: rows.length },
+    );
 
     return ok(c, { filename: `${kind}_${range.fromDateIst}_${range.toDateIst}.csv`, headers, rows });
   });

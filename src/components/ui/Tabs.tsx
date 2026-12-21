@@ -14,10 +14,7 @@ const TabsList = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <TabsPrimitive.List
     ref={ref}
-    className={cn(
-      'inline-flex h-10 items-center gap-1 overflow-x-auto border-b border-border',
-      className,
-    )}
+    className={cn('inline-flex h-10 items-center gap-1 overflow-x-auto border-b border-border', className)}
     {...props}
   />
 ));
@@ -81,9 +78,7 @@ export function Tabs<T extends string>({
         {items.map((item) => (
           <TabsTrigger key={item.value} value={item.value}>
             {item.label}
-            {item.count != null && (
-              <span className="ml-1.5 tabular-nums text-ink-muted">{item.count}</span>
-            )}
+            {item.count != null && <span className="ml-1.5 tabular-nums text-ink-muted">{item.count}</span>}
           </TabsTrigger>
         ))}
       </TabsList>

@@ -7,17 +7,20 @@
 ## Decision Log
 
 ### Auth: Google OIDC with email allowlist (not Cloudflare Access)
+
 **Why:** Cloudflare Access requires a paid plan ($0 for up to 50 users on the free tier, but
 it adds an opaque auth layer and complicates local dev). Google OIDC is free, the team already
 uses Google accounts, and we already have an `email → role` mapping in the users table.
 Sessions use secure, HttpOnly, SameSite=Lax cookies — no more localStorage tokens.
 
 ### Frontend: Keep React 18 + Vite + Tailwind on Cloudflare Pages
+
 **Why:** The frontend is clean, well-tested, and 37 kB gzip. No reason to change it.
 Cloudflare Pages gives free hosting with automatic deploys from GitHub, same as Pages does now.
 Only change: replace `HashRouter` with `BrowserRouter` (Pages supports SPA rewrites via `_redirects`).
 
 ### API: Hono on Cloudflare Workers
+
 **Why:** Lightweight (14 kB), TypeScript-native, Workers-first, middleware-friendly.
 Zod for request validation. Shared TypeScript types between frontend and API.
 
@@ -26,6 +29,7 @@ Zod for request validation. Shared TypeScript types between frontend and API.
 ## Phase Plan
 
 ### Phase 1 — Project Setup & D1 Schema (Day 1)
+
 1. Initialize Cloudflare project: `wrangler init`, `wrangler.toml` with dev/staging/prod D1 bindings.
 2. Create D1 databases: `mentorship-dev`, `mentorship-staging`, `mentorship-prod`.
 3. Write numbered SQL migrations (`migrations/0001_init.sql`) with all 15 tables + indexes + constraints.
@@ -252,6 +256,7 @@ CREATE TABLE slot_interviewers (
 ```
 
 **Key improvements over Sheets:**
+
 - Foreign keys enforced (`PRAGMA foreign_keys = ON`)
 - `UNIQUE(slot_id, candidate_id, status)` prevents double-booking at DB level
 - `UNIQUE(idempotency_key)` for atomic idempotent booking
@@ -261,21 +266,23 @@ CREATE TABLE slot_interviewers (
 - `CHECK` constraints validate enums at the database level
 
 ### Phase 3 — Hono API (Day 2–4)
+
 Port each GAS service to a Hono route module with Zod validation:
 
-| GAS Service | Hono Route File | Endpoints |
-|---|---|---|
-| Code.gs (auth) | `api/src/routes/auth.ts` | POST `/auth/request-otp`, `/auth/verify-otp`, `/auth/logout`, GET `/auth/session` |
-| Code.gs (users) | `api/src/routes/users.ts` | GET `/users`, POST `/users/invite`, PATCH `/users/:id/role`, `/users/:id/status`, POST `/users/transfer-ownership`, PATCH `/profile` |
-| BookingService.gs | `api/src/routes/slots.ts`, `api/src/routes/bookings.ts` | CRUD for slots, bookings, waitlist, switch requests |
-| AdminService.gs | `api/src/routes/admin.ts` | Manual booking, assign interviewer, manage waitlist/switches |
-| EvaluationService.gs | `api/src/routes/evaluations.ts` | CRUD evaluations, mark attendance, publish |
-| OpsService.gs | `api/src/routes/ops.ts` | Change requests, demos |
-| NotificationService.gs | `api/src/routes/notifications.ts` | View queue, retry, process |
-| ReportService.gs | `api/src/routes/reports.ts` | Reports, CSV exports |
-| — | `api/src/routes/health.ts` | GET `/health` with D1 connectivity check |
+| GAS Service            | Hono Route File                                         | Endpoints                                                                                                                            |
+| ---------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Code.gs (auth)         | `api/src/routes/auth.ts`                                | POST `/auth/request-otp`, `/auth/verify-otp`, `/auth/logout`, GET `/auth/session`                                                    |
+| Code.gs (users)        | `api/src/routes/users.ts`                               | GET `/users`, POST `/users/invite`, PATCH `/users/:id/role`, `/users/:id/status`, POST `/users/transfer-ownership`, PATCH `/profile` |
+| BookingService.gs      | `api/src/routes/slots.ts`, `api/src/routes/bookings.ts` | CRUD for slots, bookings, waitlist, switch requests                                                                                  |
+| AdminService.gs        | `api/src/routes/admin.ts`                               | Manual booking, assign interviewer, manage waitlist/switches                                                                         |
+| EvaluationService.gs   | `api/src/routes/evaluations.ts`                         | CRUD evaluations, mark attendance, publish                                                                                           |
+| OpsService.gs          | `api/src/routes/ops.ts`                                 | Change requests, demos                                                                                                               |
+| NotificationService.gs | `api/src/routes/notifications.ts`                       | View queue, retry, process                                                                                                           |
+| ReportService.gs       | `api/src/routes/reports.ts`                             | Reports, CSV exports                                                                                                                 |
+| —                      | `api/src/routes/health.ts`                              | GET `/health` with D1 connectivity check                                                                                             |
 
 Middleware stack:
+
 1. **Request ID** — UUID on every request, returned in `X-Request-Id` header
 2. **CORS** — strict origin allowlist (Pages domain only)
 3. **Rate limiter** — per-IP sliding window (Workers KV or in-memory with D1 fallback)
@@ -285,6 +292,7 @@ Middleware stack:
 7. **Structured logging** — JSON to `console.log()` with request ID, actor, action, duration
 
 ### Phase 4 — Auth Migration (Day 2)
+
 - Replace OTP-only with **Google OIDC** sign-in:
   - Google OAuth consent screen → get client ID/secret
   - `GET /auth/google` → redirect to Google consent
@@ -294,6 +302,7 @@ Middleware stack:
 - Session cookie: `__Host-session` prefix, `Secure`, `HttpOnly`, `SameSite=Lax`, 24h/7d TTL
 
 ### Phase 5 — Frontend Adapter (Day 3)
+
 - Create `api/src/services/adapters/d1Adapter.ts` implementing `ApiAdapter` interface
 - Replace `text/plain POST to GAS` with standard `application/json` to Workers API
 - Switch `HashRouter` → `BrowserRouter` (Pages supports `_redirects` for SPA)
@@ -301,6 +310,7 @@ Middleware stack:
 - Update `apiClient.ts` to pick adapter based on `VITE_API_MODE`
 
 ### Phase 6 — Data Migration Script (Day 4)
+
 - Node script reads existing Google Sheet (read-only via service account)
 - Cleans, normalizes, deduplicates data
 - Maps Sheets row format → D1 INSERT statements
@@ -309,6 +319,7 @@ Middleware stack:
 - Idempotent: safe to re-run
 
 ### Phase 7 — Email & Calendar (Day 5)
+
 - Email via **Cloudflare Email Workers** (free) or **Resend** free tier (100 emails/day, then $20/mo)
   - Recommendation: **Resend** — better deliverability, easy API, generous free tier for 20–30 users
   - Alternative: forward to Gmail via Workers `fetch()` to Gmail API with service account
@@ -316,6 +327,7 @@ Middleware stack:
 - Notification queue: D1 table + Cron Trigger (every 5 min, same as current)
 
 ### Phase 8 — Testing (Day 5–6)
+
 - Port all 88 existing tests to new API structure
 - Add `@cloudflare/vitest-pool-workers` for D1 integration tests
 - Double-booking prevention: test concurrent `db.batch()` with UNIQUE constraint
@@ -323,6 +335,7 @@ Middleware stack:
 - Playwright smoke test: sign in → book slot → check dashboard → cancel
 
 ### Phase 9 — CI/CD (Day 6)
+
 ```yaml
 # .github/workflows/ci.yml
 on: [push, pull_request]
@@ -349,13 +362,14 @@ jobs:
   deploy-production:
     needs: deploy-staging
     if: github.ref == 'refs/heads/main'
-    environment: production  # manual approval gate
+    environment: production # manual approval gate
     steps:
       - run: wrangler d1 migrations apply mentorship-prod
       - run: wrangler deploy --env production
 ```
 
 ### Phase 10 — Production Hardening (Day 7)
+
 - Security headers in `_headers` file (CSP, HSTS, X-Frame-Options)
 - CSRF: double-submit cookie pattern or SameSite=Strict
 - D1 Time Travel documentation (point-in-time restore)
@@ -367,15 +381,15 @@ jobs:
 
 ## Free Tier Feasibility (30 users)
 
-| Resource | Free Tier Limit | Estimated Daily Usage | Headroom |
-|---|---|---|---|
-| Workers requests | 100K/day | ~500 (30 users × ~17 actions) | 200× |
-| Workers CPU time | 10ms/request | ~2–5ms average | 2–5× |
-| D1 reads | 5M rows/day | ~5000 (500 req × 10 rows avg) | 1000× |
-| D1 writes | 100K rows/day | ~200 | 500× |
-| D1 storage | 5 GB | < 10 MB (years of data) | 500× |
-| Pages requests | Unlimited | ~200 | ∞ |
-| Pages bandwidth | Unlimited | ~50 MB | ∞ |
+| Resource         | Free Tier Limit | Estimated Daily Usage         | Headroom |
+| ---------------- | --------------- | ----------------------------- | -------- |
+| Workers requests | 100K/day        | ~500 (30 users × ~17 actions) | 200×     |
+| Workers CPU time | 10ms/request    | ~2–5ms average                | 2–5×     |
+| D1 reads         | 5M rows/day     | ~5000 (500 req × 10 rows avg) | 1000×    |
+| D1 writes        | 100K rows/day   | ~200                          | 500×     |
+| D1 storage       | 5 GB            | < 10 MB (years of data)       | 500×     |
+| Pages requests   | Unlimited       | ~200                          | ∞        |
+| Pages bandwidth  | Unlimited       | ~50 MB                        | ∞        |
 
 **Conclusion:** Comfortably within free tier. The trigger for Workers Paid ($5/mo) would be
 exceeding 100K requests/day (~3000 active daily users) or needing Durable Objects for
@@ -386,6 +400,7 @@ real-time features.
 ## Cutover Strategy
 
 Detailed in `docs/CUTOVER.md`. Summary:
+
 1. Run migration script against staging D1 → verify counts match
 2. Freeze GAS writes (set `bookingsOpen: false` + announce to team)
 3. Run final migration script against production D1

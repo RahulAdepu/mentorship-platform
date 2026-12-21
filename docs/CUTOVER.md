@@ -2,14 +2,14 @@
 
 ## Timeline
 
-| Phase | When | Duration |
-|-------|------|----------|
-| Announce freeze | T-48h | — |
-| Final data sync | T-2h | ~30 min |
-| Deploy & switch | T-0 | ~15 min |
-| Smoke tests | T+0 | ~30 min |
-| Monitoring | T+0 to T+48h | passive |
-| Confirm stable | T+48h | — |
+| Phase           | When         | Duration |
+| --------------- | ------------ | -------- |
+| Announce freeze | T-48h        | —        |
+| Final data sync | T-2h         | ~30 min  |
+| Deploy & switch | T-0          | ~15 min  |
+| Smoke tests     | T+0          | ~30 min  |
+| Monitoring      | T+0 to T+48h | passive  |
+| Confirm stable  | T+48h        | —        |
 
 ## Pre-Cutover
 

@@ -29,9 +29,7 @@ export function AdminDashboardPage() {
   const error = settingsErr ?? bookingsErr;
   const loaded = settings !== undefined;
 
-  const upcoming = bookings
-    .filter(isUpcoming)
-    .sort((a, b) => a.slotStartUtc.localeCompare(b.slotStartUtc));
+  const upcoming = bookings.filter(isUpcoming).sort((a, b) => a.slotStartUtc.localeCompare(b.slotStartUtc));
   const openSlots = slots.filter(
     (s) => s.slotType === 'INTERVIEW' && s.status === 'OPEN' && Date.parse(s.startUtc) > Date.now(),
   );
@@ -47,8 +45,16 @@ export function AdminDashboardPage() {
   const failed = notifications.filter((n) => n.status === 'DEAD_LETTER').length;
 
   const tasks = [
-    { n: unassigned, text: `${plural(unassigned, 'upcoming interview')} without an interviewer`, to: '/admin/bookings' },
-    { n: switchCount, text: `${plural(switchCount, 'slot switch request')} to review`, to: '/admin/bookings?tab=switches' },
+    {
+      n: unassigned,
+      text: `${plural(unassigned, 'upcoming interview')} without an interviewer`,
+      to: '/admin/bookings',
+    },
+    {
+      n: switchCount,
+      text: `${plural(switchCount, 'slot switch request')} to review`,
+      to: '/admin/bookings?tab=switches',
+    },
     { n: waiting, text: `${plural(waiting, 'candidate')} on the waiting list`, to: '/admin/bookings?tab=waitlist' },
     { n: unscored, text: `${plural(unscored, 'past interview')} without a scorecard`, to: '/interviewer/evaluations' },
     { n: unpublished, text: `${plural(unpublished, 'scorecard')} not yet published`, to: '/interviewer/evaluations' },
@@ -109,7 +115,10 @@ export function AdminDashboardPage() {
             ) : (
               <ul className="divide-y divide-border">
                 {upcoming.slice(0, 6).map((b) => (
-                  <li key={b.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5 text-sm">
+                  <li
+                    key={b.id}
+                    className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5 text-sm"
+                  >
                     <span className="font-medium text-ink">{b.candidateName}</span>
                     <span className="text-ink-muted">
                       {formatIst(b.slotStartUtc)} · {b.interviewerName ?? 'No interviewer yet'}

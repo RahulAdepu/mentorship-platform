@@ -25,18 +25,12 @@ export function csrfProtection(): MiddlewareHandler<HonoEnv> {
     const allowed = c.env.CORS_ORIGIN?.trim();
     if (!allowed || allowed === '*') {
       if (LAX_ENVS.has(c.env.APP_ENV)) return next();
-      return c.json(
-        { ok: false, error: { code: 'CSRF_REJECTED', message: 'Origin not allowed' } },
-        403,
-      );
+      return c.json({ ok: false, error: { code: 'CSRF_REJECTED', message: 'Origin not allowed' } }, 403);
     }
 
     const origins = allowed.split(',').map((s: string) => s.trim());
     if (!origins.includes(origin)) {
-      return c.json(
-        { ok: false, error: { code: 'CSRF_REJECTED', message: 'Origin not allowed' } },
-        403,
-      );
+      return c.json({ ok: false, error: { code: 'CSRF_REJECTED', message: 'Origin not allowed' } }, 403);
     }
 
     await next();

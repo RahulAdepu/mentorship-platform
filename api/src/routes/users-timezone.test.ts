@@ -2,7 +2,10 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { createTestApp, createTestDb, seedTestData, insertSession, authedRequest, TEST_IDS } from '../test-helpers';
 import { formatTimeInZone, formatDualTime } from '../../../src/lib/timezone';
 
-vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ id: 'mock' }), { status: 200 })));
+vi.stubGlobal(
+  'fetch',
+  vi.fn(async () => new Response(JSON.stringify({ id: 'mock' }), { status: 200 })),
+);
 
 const SECRET = 'test-session-secret-at-least-32-chars';
 
@@ -25,43 +28,63 @@ describe('Timezone validation', () => {
     (await db.db.prepare('SELECT timezone FROM users WHERE id = ?').bind(id).first<{ timezone: string }>())!.timezone;
 
   it('PATCH /api/users/profile rejects an unknown IANA zone', async () => {
-    const res = await app.request(authedRequest('/api/users/profile', candidateToken, {
-      method: 'PATCH', body: JSON.stringify({ fullName: 'Test Candidate', timezone: 'Not/AZone' }),
-    }));
+    const res = await app.request(
+      authedRequest('/api/users/profile', candidateToken, {
+        method: 'PATCH',
+        body: JSON.stringify({ fullName: 'Test Candidate', timezone: 'Not/AZone' }),
+      }),
+    );
     expect(res.status).toBe(400);
     expect(await tzOf(TEST_IDS.CANDIDATE_ID)).toBe('Asia/Kolkata');
   });
 
   it('PATCH /api/users/profile accepts a valid IANA zone', async () => {
-    const res = await app.request(authedRequest('/api/users/profile', candidateToken, {
-      method: 'PATCH', body: JSON.stringify({ fullName: 'Test Candidate', timezone: 'America/New_York' }),
-    }));
+    const res = await app.request(
+      authedRequest('/api/users/profile', candidateToken, {
+        method: 'PATCH',
+        body: JSON.stringify({ fullName: 'Test Candidate', timezone: 'America/New_York' }),
+      }),
+    );
     expect(res.status).toBe(200);
     expect(await tzOf(TEST_IDS.CANDIDATE_ID)).toBe('America/New_York');
   });
 
   it('PATCH /api/users/profile without a timezone repairs an already-invalid stored zone', async () => {
     await db.db.prepare("UPDATE users SET timezone = 'Not/AZone' WHERE id = ?").bind(TEST_IDS.CANDIDATE_ID).run();
-    const res = await app.request(authedRequest('/api/users/profile', candidateToken, {
-      method: 'PATCH', body: JSON.stringify({ fullName: 'Test Candidate' }),
-    }));
+    const res = await app.request(
+      authedRequest('/api/users/profile', candidateToken, {
+        method: 'PATCH',
+        body: JSON.stringify({ fullName: 'Test Candidate' }),
+      }),
+    );
     expect(res.status).toBe(200);
     expect(await tzOf(TEST_IDS.CANDIDATE_ID)).toBe('Asia/Kolkata');
   });
 
   it('POST /api/users/invite rejects an unknown IANA zone', async () => {
-    const res = await app.request(authedRequest('/api/users/invite', founderToken, {
-      method: 'POST', body: JSON.stringify({ email: 'tz-bad@test.com', fullName: 'Bad Zone', role: 'CANDIDATE', timezone: 'Not/AZone' }),
-    }));
+    const res = await app.request(
+      authedRequest('/api/users/invite', founderToken, {
+        method: 'POST',
+        body: JSON.stringify({
+          email: 'tz-bad@test.com',
+          fullName: 'Bad Zone',
+          role: 'CANDIDATE',
+          timezone: 'Not/AZone',
+        }),
+      }),
+    );
     expect(res.status).toBe(400);
   });
 
   it('POST /api/users/invite defaults to Asia/Kolkata', async () => {
-    const res = await app.request(authedRequest('/api/users/invite', founderToken, {
-      method: 'POST', body: JSON.stringify({ email: 'tz-ok@test.com', fullName: 'Ok Zone', role: 'CANDIDATE' }),
-    }));
+    const res = await app.request(
+      authedRequest('/api/users/invite', founderToken, {
+        method: 'POST',
+        body: JSON.stringify({ email: 'tz-ok@test.com', fullName: 'Ok Zone', role: 'CANDIDATE' }),
+      }),
+    );
     expect(res.status).toBe(201);
-    const body = await res.json() as { data: { timezone: string } };
+    const body = (await res.json()) as { data: { timezone: string } };
     expect(body.data.timezone).toBe('Asia/Kolkata');
   });
 });

@@ -8,13 +8,7 @@ import { getHomeRouteForRole } from '@/lib/rbac';
 import type { Role } from '@/types/domain';
 import { useAuth } from '@/features/auth/AuthContext';
 
-export function ProtectedRoute({
-  allowedRoles,
-  children,
-}: {
-  allowedRoles?: readonly Role[];
-  children: ReactNode;
-}) {
+export function ProtectedRoute({ allowedRoles, children }: { allowedRoles?: readonly Role[]; children: ReactNode }) {
   const { user, isLoading, isAuthenticated } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();

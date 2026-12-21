@@ -56,13 +56,14 @@ function toEvaluationDTO(row: EvaluationJoinRow) {
 }
 
 function evaluationQuery(db: DrizzleDb) {
-  return db.select({
-    e: schema.evaluations,
-    slotDateIst: slots.dateIst,
-    slotLabel: slots.label,
-    candidateName: candidateUser.fullName,
-    interviewerName: interviewerUser.fullName,
-  })
+  return db
+    .select({
+      e: schema.evaluations,
+      slotDateIst: slots.dateIst,
+      slotLabel: slots.label,
+      candidateName: candidateUser.fullName,
+      interviewerName: interviewerUser.fullName,
+    })
     .from(schema.evaluations)
     .innerJoin(schema.bookings, eq(schema.evaluations.bookingId, schema.bookings.id))
     .leftJoin(slots, eq(schema.bookings.slotId, slots.id))
@@ -71,17 +72,18 @@ function evaluationQuery(db: DrizzleDb) {
 }
 
 function assignedQuery(db: DrizzleDb) {
-  return db.select({
-    b: schema.bookings,
-    dateIst: slots.dateIst,
-    startUtc: slots.startUtc,
-    endUtc: slots.endUtc,
-    durationMin: slots.durationMin,
-    label: slots.label,
-    candidateName: candidateUser.fullName,
-    candidateEmail: candidateUser.email,
-    interviewerName: interviewerUser.fullName,
-  })
+  return db
+    .select({
+      b: schema.bookings,
+      dateIst: slots.dateIst,
+      startUtc: slots.startUtc,
+      endUtc: slots.endUtc,
+      durationMin: slots.durationMin,
+      label: slots.label,
+      candidateName: candidateUser.fullName,
+      candidateEmail: candidateUser.email,
+      interviewerName: interviewerUser.fullName,
+    })
     .from(schema.bookings)
     .leftJoin(slots, eq(schema.bookings.slotId, slots.id))
     .leftJoin(candidateUser, eq(schema.bookings.candidateId, candidateUser.id))
@@ -90,29 +92,46 @@ function assignedQuery(db: DrizzleDb) {
 
 type AssignedRow = {
   b: BookingRow;
-  dateIst: string | null; startUtc: string | null; endUtc: string | null;
-  durationMin: number | null; label: string | null;
-  candidateName: string | null; candidateEmail: string | null; interviewerName: string | null;
+  dateIst: string | null;
+  startUtc: string | null;
+  endUtc: string | null;
+  durationMin: number | null;
+  label: string | null;
+  candidateName: string | null;
+  candidateEmail: string | null;
+  interviewerName: string | null;
 };
 
 function toAssignedDTO(r: AssignedRow, attendanceFallback: boolean) {
   const b = r.b;
   return {
-    id: b.id, slotId: b.slotId,
-    slotDateIst: r.dateIst ?? '', slotStartUtc: r.startUtc ?? '',
-    slotEndUtc: r.endUtc ?? '', slotDurationMin: Number(r.durationMin),
+    id: b.id,
+    slotId: b.slotId,
+    slotDateIst: r.dateIst ?? '',
+    slotStartUtc: r.startUtc ?? '',
+    slotEndUtc: r.endUtc ?? '',
+    slotDurationMin: Number(r.durationMin),
     slotLabel: r.label ?? '',
-    candidateId: b.candidateId, candidateName: r.candidateName ?? '',
+    candidateId: b.candidateId,
+    candidateName: r.candidateName ?? '',
     candidateEmail: r.candidateEmail ?? '',
-    interviewerId: b.interviewerId || null, interviewerName: r.interviewerName ?? null,
-    status: b.status, attendance: attendanceFallback ? (b.attendance ?? 'PENDING') : b.attendance,
-    topicNote: b.topicNote ?? '', calendarSyncStatus: b.calendarSyncStatus ?? 'NOT_STARTED',
-    createdAt: b.createdAt, updatedAt: b.updatedAt,
+    interviewerId: b.interviewerId || null,
+    interviewerName: r.interviewerName ?? null,
+    status: b.status,
+    attendance: attendanceFallback ? (b.attendance ?? 'PENDING') : b.attendance,
+    topicNote: b.topicNote ?? '',
+    calendarSyncStatus: b.calendarSyncStatus ?? 'NOT_STARTED',
+    createdAt: b.createdAt,
+    updatedAt: b.updatedAt,
   };
 }
 
 async function requireConductable(db: DrizzleDb, actor: ActorInfo, bookingId: string) {
-  const booking = await db.select().from(schema.bookings).where(eq(schema.bookings.id, String(bookingId ?? ''))).get();
+  const booking = await db
+    .select()
+    .from(schema.bookings)
+    .where(eq(schema.bookings.id, String(bookingId ?? '')))
+    .get();
   if (!booking) throw new AppError('NOT_FOUND', 'Booking not found.');
   const slot = await db.select().from(slots).where(eq(slots.id, booking.slotId)).get();
   if (!slot) throw new AppError('NOT_FOUND', 'Slot not found.');
@@ -139,14 +158,19 @@ export function evaluationsRoutes() {
     const admin = isAdmin(actor.role);
 
     const rows = await assignedQuery(ddb)
-      .where(and(
-        notInArray(schema.bookings.status, ['CANCELLED', 'RESCHEDULED']),
-        admin ? undefined : eq(schema.bookings.interviewerId, actor.id),
-      ))
+      .where(
+        and(
+          notInArray(schema.bookings.status, ['CANCELLED', 'RESCHEDULED']),
+          admin ? undefined : eq(schema.bookings.interviewerId, actor.id),
+        ),
+      )
       .orderBy(asc(slots.startUtc))
       .all();
 
-    return ok(c, rows.map(r => toAssignedDTO(r, true)));
+    return ok(
+      c,
+      rows.map((r) => toAssignedDTO(r, true)),
+    );
   });
 
   app.post('/attendance', async (c) => {
@@ -155,19 +179,26 @@ export function evaluationsRoutes() {
     const ddb = getDb(c.env.DB);
     const body = await c.req.json();
 
-    if (!ATTENDANCE_VALUES.includes(body.attendance)) throw new AppError('VALIDATION_ERROR', 'Choose an attendance value.');
+    if (!ATTENDANCE_VALUES.includes(body.attendance))
+      throw new AppError('VALIDATION_ERROR', 'Choose an attendance value.');
 
     const { booking } = await requireConductable(ddb, actor, body.bookingId);
     const attended = body.attendance === 'PRESENT' || body.attendance === 'LATE';
 
     if (!attended) {
-      const scored = await ddb.select({ id: schema.evaluations.id }).from(schema.evaluations)
-        .where(eq(schema.evaluations.bookingId, booking.id)).limit(1).get();
-      if (scored) throw new AppError('CONFLICT', 'This interview already has a scorecard, so it cannot be marked as missed.');
+      const scored = await ddb
+        .select({ id: schema.evaluations.id })
+        .from(schema.evaluations)
+        .where(eq(schema.evaluations.bookingId, booking.id))
+        .limit(1)
+        .get();
+      if (scored)
+        throw new AppError('CONFLICT', 'This interview already has a scorecard, so it cannot be marked as missed.');
     }
 
     const now = new Date().toISOString();
-    await ddb.update(schema.bookings)
+    await ddb
+      .update(schema.bookings)
       .set({ attendance: body.attendance, status: attended ? 'COMPLETED' : 'NO_SHOW', updatedAt: now })
       .where(eq(schema.bookings.id, booking.id))
       .run();
@@ -200,7 +231,8 @@ export function evaluationsRoutes() {
     if (!OUTCOMES.includes(body.outcome)) throw new AppError('VALIDATION_ERROR', 'Choose an outcome.');
 
     const { booking } = await requireConductable(ddb, actor, body.bookingId);
-    if (booking.status === 'NO_SHOW') throw new AppError('CONFLICT', 'The candidate did not attend, so there is nothing to score.');
+    if (booking.status === 'NO_SHOW')
+      throw new AppError('CONFLICT', 'The candidate did not attend, so there is nothing to score.');
 
     const settings = await loadSettings(ddb);
     const rubric = settings.defaultRubric;
@@ -208,7 +240,7 @@ export function evaluationsRoutes() {
     const byId: Record<string, number> = {};
     for (const s of submitted) if (s) byId[s.criterionId] = s.score;
 
-    const scores = rubric.map(criterion => {
+    const scores = rubric.map((criterion) => {
       const score = byId[criterion.id];
       if (typeof score !== 'number' || score !== Math.floor(score) || score < 1 || score > criterion.maxScore) {
         throw new AppError('VALIDATION_ERROR', `Score "${criterion.label}" from 1 to ${criterion.maxScore}.`);
@@ -220,11 +252,14 @@ export function evaluationsRoutes() {
     const maxTotal = scores.reduce((sum, s) => sum + s.maxScore, 0);
     const overallScore = Math.round((totalScore / maxTotal) * 50) / 10;
 
-    const existing = await ddb.select().from(schema.evaluations)
+    const existing = await ddb
+      .select()
+      .from(schema.evaluations)
       .where(and(eq(schema.evaluations.bookingId, booking.id), eq(schema.evaluations.interviewerId, actor.id)))
       .get();
 
-    if (existing && existing.isPublished) throw new AppError('CONFLICT', 'This scorecard is published. Unpublish it before editing.');
+    if (existing && existing.isPublished)
+      throw new AppError('CONFLICT', 'This scorecard is published. Unpublish it before editing.');
 
     const now = new Date().toISOString();
     const fields = {
@@ -236,24 +271,29 @@ export function evaluationsRoutes() {
     };
 
     if (existing) {
-      await ddb.update(schema.evaluations)
+      await ddb
+        .update(schema.evaluations)
         .set({ ...fields, updatedAt: now })
         .where(eq(schema.evaluations.id, existing.id))
         .run();
     } else {
-      await ddb.insert(schema.evaluations).values({
-        id: generateId('evl'),
-        bookingId: booking.id,
-        interviewerId: actor.id,
-        ...fields,
-        isPublished: false,
-        createdAt: now,
-        updatedAt: now,
-      }).run();
+      await ddb
+        .insert(schema.evaluations)
+        .values({
+          id: generateId('evl'),
+          bookingId: booking.id,
+          interviewerId: actor.id,
+          ...fields,
+          isPublished: false,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
     }
 
     if (booking.status !== 'COMPLETED') {
-      await ddb.update(schema.bookings)
+      await ddb
+        .update(schema.bookings)
         .set({
           status: 'COMPLETED',
           attendance: sql`CASE WHEN ${schema.bookings.attendance} = 'PENDING' THEN 'PRESENT' ELSE ${schema.bookings.attendance} END`,
@@ -263,7 +303,14 @@ export function evaluationsRoutes() {
         .run();
     }
 
-    await appendAudit(ddb, actor, 'evaluations.save', 'evaluations', existing?.id ?? 'new', `Saved scorecard for ${booking.id}`);
+    await appendAudit(
+      ddb,
+      actor,
+      'evaluations.save',
+      'evaluations',
+      existing?.id ?? 'new',
+      `Saved scorecard for ${booking.id}`,
+    );
 
     const saved = await evaluationQuery(ddb)
       .where(and(eq(schema.evaluations.bookingId, booking.id), eq(schema.evaluations.interviewerId, actor.id)))
@@ -292,7 +339,8 @@ export function evaluationsRoutes() {
     }
 
     const now = new Date().toISOString();
-    await ddb.update(schema.evaluations)
+    await ddb
+      .update(schema.evaluations)
       .set({
         isPublished: publish,
         publishedAt: publish ? now : null,
@@ -303,7 +351,9 @@ export function evaluationsRoutes() {
       .run();
 
     if (publish) {
-      const candidate = await ddb.select({ email: schema.users.email }).from(schema.bookings)
+      const candidate = await ddb
+        .select({ email: schema.users.email })
+        .from(schema.bookings)
         .innerJoin(schema.users, eq(schema.bookings.candidateId, schema.users.id))
         .where(eq(schema.bookings.id, evaluation.bookingId))
         .get();
@@ -314,8 +364,14 @@ export function evaluationsRoutes() {
       }
     }
 
-    await appendAudit(ddb, actor, publish ? 'evaluations.publish' : 'evaluations.unpublish', 'evaluations', evalId,
-      publish ? 'Published results to the candidate' : 'Withdrew published results');
+    await appendAudit(
+      ddb,
+      actor,
+      publish ? 'evaluations.publish' : 'evaluations.unpublish',
+      'evaluations',
+      evalId,
+      publish ? 'Published results to the candidate' : 'Withdrew published results',
+    );
 
     const full = await evaluationQuery(ddb).where(eq(schema.evaluations.id, evalId)).get();
     return ok(c, toEvaluationDTO(full!));

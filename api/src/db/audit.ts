@@ -22,15 +22,18 @@ export async function appendAudit(
   summary: string,
   diff: Record<string, unknown> = {},
 ): Promise<void> {
-  await db.insert(schema.auditLogs).values({
-    id: generateId('aud'),
-    timestampUtc: new Date().toISOString(),
-    actorId: actor?.id ?? 'system',
-    actorRole: actor?.role ?? 'SYSTEM',
-    action,
-    entityType,
-    entityId,
-    summary: summary.slice(0, 300),
-    diffSanitized: JSON.stringify(redact(diff)),
-  }).run();
+  await db
+    .insert(schema.auditLogs)
+    .values({
+      id: generateId('aud'),
+      timestampUtc: new Date().toISOString(),
+      actorId: actor?.id ?? 'system',
+      actorRole: actor?.role ?? 'SYSTEM',
+      action,
+      entityType,
+      entityId,
+      summary: summary.slice(0, 300),
+      diffSanitized: JSON.stringify(redact(diff)),
+    })
+    .run();
 }

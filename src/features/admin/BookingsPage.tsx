@@ -76,11 +76,7 @@ export function BookingsPage() {
     setDialog(next);
   }
 
-  async function change(
-    key: string,
-    fn: () => Promise<unknown>,
-    successMsg: string,
-  ) {
+  async function change(key: string, fn: () => Promise<unknown>, successMsg: string) {
     setActionError(null);
     setNotice(null);
     setBusy(key);
@@ -397,7 +393,9 @@ export function BookingsPage() {
                 required
                 value={slotId}
                 onChange={(e) => setSlotId(e.target.value)}
-                hint={openSlots.length === 0 ? 'No open seats. Add a Saturday or raise capacity in Schedule.' : undefined}
+                hint={
+                  openSlots.length === 0 ? 'No open seats. Add a Saturday or raise capacity in Schedule.' : undefined
+                }
                 options={[
                   { value: '', label: 'Choose a slot' },
                   ...openSlots.map((s) => ({
@@ -425,7 +423,11 @@ export function BookingsPage() {
               variant={dialog?.kind === 'book' ? 'primary' : 'danger'}
               isLoading={busy === 'dialog'}
             >
-              {dialog?.kind === 'book' ? 'Book interview' : dialog?.kind === 'cancel' ? 'Cancel interview' : 'Reject request'}
+              {dialog?.kind === 'book'
+                ? 'Book interview'
+                : dialog?.kind === 'cancel'
+                  ? 'Cancel interview'
+                  : 'Reject request'}
             </Button>
           </div>
         </form>

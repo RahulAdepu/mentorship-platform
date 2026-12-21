@@ -1,13 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import {
-  CalendarCog,
-  Coffee,
-  Lock,
-  Plus,
-  RefreshCw,
-  Trash2,
-  Unlock,
-} from 'lucide-react';
+import { CalendarCog, Coffee, Lock, Plus, RefreshCw, Trash2, Unlock } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -55,8 +47,18 @@ export function ScheduleManagerPage() {
   const [newBreakStart, setNewBreakStart] = useState('15:30');
   const [newBreakEnd, setNewBreakEnd] = useState('15:45');
 
-  const { data: serverSettings, isLoading: settingsLoading, error: settingsError, refetch: refetchSettings } = useSettings(token);
-  const { data: slots = [], isLoading: slotsLoading, error: slotsError, refetch: refetchSlots } = useSlots(token, selectedDate);
+  const {
+    data: serverSettings,
+    isLoading: settingsLoading,
+    error: settingsError,
+    refetch: refetchSettings,
+  } = useSettings(token);
+  const {
+    data: slots = [],
+    isLoading: slotsLoading,
+    error: slotsError,
+    refetch: refetchSlots,
+  } = useSlots(token, selectedDate);
 
   // Use draft if the user has edited locally; otherwise use server data
   const settings = settingsDraft ?? serverSettings ?? null;
@@ -138,9 +140,7 @@ export function ScheduleManagerPage() {
     };
     setError(null);
     editSettings({
-      defaultBreaks: [...settings.defaultBreaks, nextBreak].sort(
-        (a, b) => a.startMinuteIst - b.startMinuteIst,
-      ),
+      defaultBreaks: [...settings.defaultBreaks, nextBreak].sort((a, b) => a.startMinuteIst - b.startMinuteIst),
     });
     setNewBreakLabel('');
   }
@@ -288,9 +288,7 @@ export function ScheduleManagerPage() {
                   min={0}
                   max={22}
                   value={settings.windowStartHourIst}
-                  onChange={(e) =>
-                    editSettings({ windowStartHourIst: Number(e.target.value) })
-                  }
+                  onChange={(e) => editSettings({ windowStartHourIst: Number(e.target.value) })}
                 />
                 <Input
                   label="End hour (IST, 1–24)"
@@ -298,9 +296,7 @@ export function ScheduleManagerPage() {
                   min={1}
                   max={24}
                   value={settings.windowEndHourIst}
-                  onChange={(e) =>
-                    editSettings({ windowEndHourIst: Number(e.target.value) })
-                  }
+                  onChange={(e) => editSettings({ windowEndHourIst: Number(e.target.value) })}
                 />
                 <Select
                   label="Slot duration"
@@ -321,9 +317,7 @@ export function ScheduleManagerPage() {
                   min={0}
                   max={60}
                   value={settings.bufferMinutes}
-                  onChange={(e) =>
-                    editSettings({ bufferMinutes: Number(e.target.value) })
-                  }
+                  onChange={(e) => editSettings({ bufferMinutes: Number(e.target.value) })}
                 />
                 <Input
                   label="Default capacity / slot"
@@ -331,9 +325,7 @@ export function ScheduleManagerPage() {
                   min={1}
                   max={50}
                   value={settings.defaultCapacityPerSlot}
-                  onChange={(e) =>
-                    editSettings({ defaultCapacityPerSlot: Number(e.target.value) })
-                  }
+                  onChange={(e) => editSettings({ defaultCapacityPerSlot: Number(e.target.value) })}
                 />
                 <Input
                   label="Booking deadline (hrs before)"
@@ -341,9 +333,7 @@ export function ScheduleManagerPage() {
                   min={0}
                   max={168}
                   value={settings.bookingDeadlineHours}
-                  onChange={(e) =>
-                    editSettings({ bookingDeadlineHours: Number(e.target.value) })
-                  }
+                  onChange={(e) => editSettings({ bookingDeadlineHours: Number(e.target.value) })}
                 />
                 <Input
                   label="Cancel cutoff (hrs before)"
@@ -351,9 +341,7 @@ export function ScheduleManagerPage() {
                   min={0}
                   max={168}
                   value={settings.cancelCutoffHours}
-                  onChange={(e) =>
-                    editSettings({ cancelCutoffHours: Number(e.target.value) })
-                  }
+                  onChange={(e) => editSettings({ cancelCutoffHours: Number(e.target.value) })}
                 />
                 <Input
                   label="Max active bookings / candidate"
@@ -387,8 +375,7 @@ export function ScheduleManagerPage() {
                         <div>
                           <span className="font-medium text-ink">{brk.label}</span>
                           <span className="ml-2 text-xs text-ink-muted">
-                            {formatMinutesAsClock(brk.startMinuteIst)} –{' '}
-                            {formatMinutesAsClock(brk.endMinuteIst)} IST
+                            {formatMinutesAsClock(brk.startMinuteIst)} – {formatMinutesAsClock(brk.endMinuteIst)} IST
                           </span>
                         </div>
                         <div className="flex items-center gap-2">
@@ -539,11 +526,7 @@ export function ScheduleManagerPage() {
                               +
                             </button>
                           </div>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => void handleToggleBlock(slot)}
-                          >
+                          <Button variant="secondary" size="sm" onClick={() => void handleToggleBlock(slot)}>
                             {slot.status === 'BLOCKED' ? 'Unblock' : 'Block break'}
                           </Button>
                         </div>

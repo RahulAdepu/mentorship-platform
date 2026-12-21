@@ -30,7 +30,13 @@ export async function sendEmail(
     // Only the status and Resend's error name: the message body can echo
     // email addresses, and this error is logged and stored in last_error.
     let name = 'unknown_error';
-    try { name = String(((await resp.json()) as { name?: unknown }).name ?? name).replace(/[^\w.-]/g, '').slice(0, 60); } catch { /* non-JSON body */ }
+    try {
+      name = String(((await resp.json()) as { name?: unknown }).name ?? name)
+        .replace(/[^\w.-]/g, '')
+        .slice(0, 60);
+    } catch {
+      /* non-JSON body */
+    }
     throw new Error(`Resend API ${resp.status}: ${name}`);
   }
 }

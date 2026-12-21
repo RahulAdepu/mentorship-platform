@@ -16,10 +16,12 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn(
-      'flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-surface-elevated px-6 py-10 text-center',
-      className,
-    )}>
+    <div
+      className={cn(
+        'flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-surface-elevated px-6 py-10 text-center',
+        className,
+      )}
+    >
       <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-surface-muted text-ink-muted">
         {icon ?? <Inbox className="h-6 w-6" aria-hidden="true" />}
       </div>

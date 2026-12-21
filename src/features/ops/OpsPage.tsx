@@ -15,7 +15,14 @@ import { Textarea } from '@/components/ui/Textarea';
 import { useAuth } from '@/features/auth/AuthContext';
 import { activeStaff, formatIst, humanize, statusTone } from '@/features/shared/format';
 import { PageHeader } from '@/features/shared/PageHeader';
-import { useChangeRequests, useCreateChangeRequest, useUpdateChangeRequest, useDemos, useCreateDemo, useUpdateDemo } from '@/hooks/useOps';
+import {
+  useChangeRequests,
+  useCreateChangeRequest,
+  useUpdateChangeRequest,
+  useDemos,
+  useCreateDemo,
+  useUpdateDemo,
+} from '@/hooks/useOps';
 import { useNotifications, useRetryNotification, useProcessNotifications } from '@/hooks/useNotifications';
 import { useAuditLog, useUsers } from '@/hooks/useUsers';
 import { CHANGE_REQUEST_TRANSITIONS } from '@/lib/evaluations';
@@ -69,7 +76,13 @@ export function OpsPage() {
   const [error, setError] = useState<string | null>(null);
 
   const isLoading = changesLoading || demosLoading || notifsLoading || auditLoading;
-  const anyMutating = createChange.isPending || updateChange.isPending || createDemo.isPending || updateDemo.isPending || retryNotification.isPending || processNotifications.isPending;
+  const anyMutating =
+    createChange.isPending ||
+    updateChange.isPending ||
+    createDemo.isPending ||
+    updateDemo.isPending ||
+    retryNotification.isPending ||
+    processNotifications.isPending;
 
   const staff = activeStaff(users);
   const names = new Map(users.map((u) => [u.id, u.fullName]));
@@ -101,22 +114,48 @@ export function OpsPage() {
     switch (dialog.kind) {
       case 'newChange':
         return void runMutation(
-          () => createChange.mutateAsync({ title: field('title'), description: field('description'), category: field('category'), priority }),
+          () =>
+            createChange.mutateAsync({
+              title: field('title'),
+              description: field('description'),
+              category: field('category'),
+              priority,
+            }),
           'Change request created.',
         );
       case 'editChange':
         return void runMutation(
-          () => updateChange.mutateAsync({ changeRequestId: dialog.change.id, priority, assignedTo: field('assignedTo') || null, devNotes: field('devNotes'), qaNotes: field('qaNotes') }),
+          () =>
+            updateChange.mutateAsync({
+              changeRequestId: dialog.change.id,
+              priority,
+              assignedTo: field('assignedTo') || null,
+              devNotes: field('devNotes'),
+              qaNotes: field('qaNotes'),
+            }),
           'Change request updated.',
         );
       case 'newDemo':
         return void runMutation(
-          () => createDemo.mutateAsync({ title: field('title'), presenterId: field('presenterId'), startUtc: istDateMinutesToUtcIso(field('date'), parseHHMMToMinutes(field('start')) ?? 0), endUtc: istDateMinutesToUtcIso(field('date'), parseHHMMToMinutes(field('end')) ?? 0), meetingLink: field('meetingLink'), attendeeIds: attendees }),
+          () =>
+            createDemo.mutateAsync({
+              title: field('title'),
+              presenterId: field('presenterId'),
+              startUtc: istDateMinutesToUtcIso(field('date'), parseHHMMToMinutes(field('start')) ?? 0),
+              endUtc: istDateMinutesToUtcIso(field('date'), parseHHMMToMinutes(field('end')) ?? 0),
+              meetingLink: field('meetingLink'),
+              attendeeIds: attendees,
+            }),
           'Demo scheduled.',
         );
       case 'completeDemo':
         return void runMutation(
-          () => updateDemo.mutateAsync({ demoId: dialog.demo.id, status: 'COMPLETED', summaryNotes: field('summaryNotes') }),
+          () =>
+            updateDemo.mutateAsync({
+              demoId: dialog.demo.id,
+              status: 'COMPLETED',
+              summaryNotes: field('summaryNotes'),
+            }),
           'Demo marked complete.',
         );
     }
@@ -164,7 +203,10 @@ export function OpsPage() {
                 New change request
               </Button>
               {changes.length === 0 && (
-                <EmptyState title="No change requests" description="Track fixes and improvements to the platform here." />
+                <EmptyState
+                  title="No change requests"
+                  description="Track fixes and improvements to the platform here."
+                />
               )}
               {changes.map((c) => (
                 <Card key={c.id} className="space-y-3 p-4 text-sm">
@@ -178,7 +220,8 @@ export function OpsPage() {
                     </div>
                     <p className="whitespace-pre-wrap break-words text-ink">{c.description}</p>
                     <p className="text-ink-muted">
-                      {c.category} · raised by {c.requestedByName} · {c.assignedToName ? `with ${c.assignedToName}` : 'unassigned'}
+                      {c.category} · raised by {c.requestedByName} ·{' '}
+                      {c.assignedToName ? `with ${c.assignedToName}` : 'unassigned'}
                     </p>
                     {c.devNotes && <p className="whitespace-pre-wrap break-words text-ink-muted">Dev: {c.devNotes}</p>}
                     {c.qaNotes && <p className="whitespace-pre-wrap break-words text-ink-muted">QA: {c.qaNotes}</p>}
@@ -296,7 +339,9 @@ export function OpsPage() {
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-ink">{humanize(n.template.replace('.', ' '))}</span>
-                      <Badge tone={statusTone(n.status)}>{n.status === 'DEAD_LETTER' ? 'Gave up' : humanize(n.status)}</Badge>
+                      <Badge tone={statusTone(n.status)}>
+                        {n.status === 'DEAD_LETTER' ? 'Gave up' : humanize(n.status)}
+                      </Badge>
                     </div>
                     <p className="break-all text-ink-muted">
                       {humanize(n.channel)} to {n.recipientEmail}
@@ -312,11 +357,7 @@ export function OpsPage() {
                       variant="secondary"
                       isLoading={retryNotification.isPending}
                       onClick={() =>
-                        void runMutation(
-                          () => retryNotification.mutateAsync(n.id),
-                          'Queued for another try.',
-                          false,
-                        )
+                        void runMutation(() => retryNotification.mutateAsync(n.id), 'Queued for another try.', false)
                       }
                     >
                       Retry
@@ -333,10 +374,18 @@ export function OpsPage() {
                 <caption className="sr-only">Most recent changes, newest first</caption>
                 <thead className="border-b border-border text-xs text-ink-muted">
                   <tr>
-                    <th scope="col" className="px-4 py-3 font-medium">When</th>
-                    <th scope="col" className="px-4 py-3 font-medium">Who</th>
-                    <th scope="col" className="px-4 py-3 font-medium">Action</th>
-                    <th scope="col" className="px-4 py-3 font-medium">Details</th>
+                    <th scope="col" className="px-4 py-3 font-medium">
+                      When
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-medium">
+                      Who
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-medium">
+                      Action
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-medium">
+                      Details
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -382,11 +431,10 @@ export function OpsPage() {
                 <Select
                   label="Assigned to"
                   name="assignedTo"
-                  defaultValue={staff.some((u) => u.id === dialog.change.assignedTo) ? (dialog.change.assignedTo ?? '') : ''}
-                  options={[
-                    { value: '', label: 'Nobody' },
-                    ...staff.map((u) => ({ value: u.id, label: u.fullName })),
-                  ]}
+                  defaultValue={
+                    staff.some((u) => u.id === dialog.change.assignedTo) ? (dialog.change.assignedTo ?? '') : ''
+                  }
+                  options={[{ value: '', label: 'Nobody' }, ...staff.map((u) => ({ value: u.id, label: u.fullName }))]}
                 />
                 <Textarea label="Developer notes" name="devNotes" defaultValue={dialog.change.devNotes} />
                 <Textarea label="QA notes" name="qaNotes" defaultValue={dialog.change.qaNotes} />
@@ -420,7 +468,9 @@ export function OpsPage() {
                         className="h-4 w-4"
                         checked={attendees.includes(u.id)}
                         onChange={(e) =>
-                          setAttendees((prev) => (e.target.checked ? [...prev, u.id] : prev.filter((id) => id !== u.id)))
+                          setAttendees((prev) =>
+                            e.target.checked ? [...prev, u.id] : prev.filter((id) => id !== u.id),
+                          )
                         }
                       />
                       {u.fullName}
@@ -437,8 +487,17 @@ export function OpsPage() {
               <Button variant="secondary" onClick={() => setDialog(null)}>
                 Cancel
               </Button>
-              <Button type="submit" isLoading={createChange.isPending || updateChange.isPending || createDemo.isPending || updateDemo.isPending}>
-                {dialog.kind === 'newDemo' ? 'Schedule demo' : dialog.kind === 'completeDemo' ? 'Mark complete' : 'Save'}
+              <Button
+                type="submit"
+                isLoading={
+                  createChange.isPending || updateChange.isPending || createDemo.isPending || updateDemo.isPending
+                }
+              >
+                {dialog.kind === 'newDemo'
+                  ? 'Schedule demo'
+                  : dialog.kind === 'completeDemo'
+                    ? 'Mark complete'
+                    : 'Save'}
               </Button>
             </div>
           </form>

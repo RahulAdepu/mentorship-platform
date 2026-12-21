@@ -10,7 +10,10 @@ export const onError: HonoErrorHandler = (err, c) => {
   // Unparseable request bodies are the client's fault: c.req.json() throws a
   // raw SyntaxError, and Hono's body helpers/validators throw HTTPException(400).
   if (err instanceof SyntaxError || (err instanceof HTTPException && err.status === 400)) {
-    return c.json({ ok: false, requestId, error: { code: 'VALIDATION_ERROR' as const, message: 'Request body is malformed.' } }, 400);
+    return c.json(
+      { ok: false, requestId, error: { code: 'VALIDATION_ERROR' as const, message: 'Request body is malformed.' } },
+      400,
+    );
   }
   if (err instanceof HTTPException) {
     return err.getResponse();
@@ -21,10 +24,20 @@ export const onError: HonoErrorHandler = (err, c) => {
   }
   const dbMessage = `${err.message} ${String((err as { cause?: unknown }).cause ?? '')}`;
   if (/SLOT_FULL/.test(dbMessage)) {
-    return c.json({ ok: false, requestId, error: { code: 'SLOT_FULL' as const, message: 'This slot is unavailable for booking.' } }, 409);
+    return c.json(
+      { ok: false, requestId, error: { code: 'SLOT_FULL' as const, message: 'This slot is unavailable for booking.' } },
+      409,
+    );
   }
   if (/DUPLICATE_BOOKING|UNIQUE constraint failed: bookings\.slot_id/.test(dbMessage)) {
-    return c.json({ ok: false, requestId, error: { code: 'DUPLICATE_BOOKING' as const, message: 'You already have an active booking.' } }, 409);
+    return c.json(
+      {
+        ok: false,
+        requestId,
+        error: { code: 'DUPLICATE_BOOKING' as const, message: 'You already have an active booking.' },
+      },
+      409,
+    );
   }
   console.error(`[${requestId}] Unhandled error:`, err);
   return c.json(

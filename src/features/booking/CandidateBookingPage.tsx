@@ -25,7 +25,12 @@ export function CandidateBookingPage() {
 
   const [selectedDate, setSelectedDate] = useState<string>(saturdays[1] ?? saturdays[0] ?? '');
   const { data: settings } = useSettings(token);
-  const { data: slots = [], isLoading: slotsLoading, error: slotsError, refetch: refetchSlots } = useSlots(token, selectedDate);
+  const {
+    data: slots = [],
+    isLoading: slotsLoading,
+    error: slotsError,
+    refetch: refetchSlots,
+  } = useSlots(token, selectedDate);
   const { data: myBookings = [], refetch: refetchBookings } = useMyBookings(token);
 
   const loading = slotsLoading;
@@ -125,9 +130,7 @@ export function CandidateBookingPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-ink">Book Saturday Interview</h1>
-          <p className="mt-1 text-sm text-ink-muted">
-            Times displayed in IST and your local timezone ({userTz}).
-          </p>
+          <p className="mt-1 text-sm text-ink-muted">Times displayed in IST and your local timezone ({userTz}).</p>
         </div>
         <Button
           variant="secondary"
@@ -144,8 +147,8 @@ export function CandidateBookingPage() {
 
       {settings && !settings.bookingsOpen && (
         <Alert tone="warning" title="Bookings temporarily closed">
-          Administrators have paused self-service booking right now. Please check back when the
-          next Saturday window opens.
+          Administrators have paused self-service booking right now. Please check back when the next Saturday window
+          opens.
         </Alert>
       )}
 
@@ -156,11 +159,7 @@ export function CandidateBookingPage() {
             {rescheduleBooking.slotDateIst} · {rescheduleBooking.slotLabel}
           </strong>
           .{' '}
-          <button
-            type="button"
-            className="underline font-semibold"
-            onClick={() => setRescheduleBooking(null)}
-          >
+          <button type="button" className="underline font-semibold" onClick={() => setRescheduleBooking(null)}>
             Cancel rescheduling
           </button>
         </Alert>
@@ -181,10 +180,12 @@ export function CandidateBookingPage() {
                   {activeBooking.slotLabel} · {activeBooking.slotDurationMin} min
                 </p>
                 <p className="text-ink">IST: {dual.ist}</p>
-                {!dual.sameAsIst && <p className="text-ink-muted">Local ({userTz}): {dual.local}</p>}
-                {activeBooking.topicNote && (
-                  <p className="text-xs text-ink-muted">Topic: {activeBooking.topicNote}</p>
+                {!dual.sameAsIst && (
+                  <p className="text-ink-muted">
+                    Local ({userTz}): {dual.local}
+                  </p>
                 )}
+                {activeBooking.topicNote && <p className="text-xs text-ink-muted">Topic: {activeBooking.topicNote}</p>}
                 <div className="flex flex-wrap gap-2 pt-2">
                   <Button
                     variant="secondary"
@@ -290,17 +291,11 @@ export function CandidateBookingPage() {
                             : 'neutral'
                       }
                     >
-                      {deadlinePassed
-                        ? 'CLOSED'
-                        : slot.status === 'OPEN'
-                          ? `${slot.availableSeats} left`
-                          : slot.status}
+                      {deadlinePassed ? 'CLOSED' : slot.status === 'OPEN' ? `${slot.availableSeats} left` : slot.status}
                     </Badge>
                   </div>
                   <p className="mt-1 text-sm font-medium text-ink">{dual.ist}</p>
-                  {!dual.sameAsIst && (
-                    <p className="text-xs text-ink-muted">Local: {dual.local}</p>
-                  )}
+                  {!dual.sameAsIst && <p className="text-xs text-ink-muted">Local: {dual.local}</p>}
                   <p className="mt-1 text-xs text-ink-muted">{slot.durationMin} minutes</p>
                 </div>
                 <Button

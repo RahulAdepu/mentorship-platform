@@ -55,7 +55,11 @@ export function CandidateHistoryPage() {
   const leaveWaitlistMutation = useLeaveWaitlist(token);
   const createSwitchMutation = useCreateSwitchRequest(token);
   const cancelSwitchMutation = useCancelSwitchRequest(token);
-  const submitting = joinWaitlistMutation.isPending || leaveWaitlistMutation.isPending || createSwitchMutation.isPending || cancelSwitchMutation.isPending;
+  const submitting =
+    joinWaitlistMutation.isPending ||
+    leaveWaitlistMutation.isPending ||
+    createSwitchMutation.isPending ||
+    cancelSwitchMutation.isPending;
 
   const activeBooking = bookings.find(isUpcoming) ?? null;
   const availableSlots = allSlots.filter((s) => s.slotType === 'INTERVIEW');
@@ -130,9 +134,7 @@ export function CandidateHistoryPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">
-            History, Results &amp; Requests
-          </h1>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">History, Results &amp; Requests</h1>
           <p className="mt-1 text-sm text-ink-muted">
             View past interviews, published scorecards, slot-switch requests, and waiting lists.
           </p>
@@ -194,10 +196,7 @@ export function CandidateHistoryPage() {
             ) : (
               <div className="space-y-4">
                 {results.map((r) => (
-                  <div
-                    key={r.id}
-                    className="rounded-xl border border-border bg-surface p-4 space-y-3"
-                  >
+                  <div key={r.id} className="rounded-xl border border-border bg-surface p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="font-semibold text-ink">
@@ -253,9 +252,7 @@ export function CandidateHistoryPage() {
                         <p className="text-xs text-ink-muted">{dual.ist}</p>
                         {b.topicNote && <p className="mt-0.5 text-xs text-ink-muted">Topic: {b.topicNote}</p>}
                         {b.cancelReason && (
-                          <p className="mt-0.5 text-xs text-red-600 dark:text-red-400">
-                            Reason: {b.cancelReason}
-                          </p>
+                          <p className="mt-0.5 text-xs text-red-600 dark:text-red-400">Reason: {b.cancelReason}</p>
                         )}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -270,9 +267,7 @@ export function CandidateHistoryPage() {
                         >
                           {b.status}
                         </Badge>
-                        {b.attendance !== 'PENDING' && (
-                          <Badge tone="neutral">{b.attendance}</Badge>
-                        )}
+                        {b.attendance !== 'PENDING' && <Badge tone="neutral">{b.attendance}</Badge>}
                       </div>
                     </li>
                   );
@@ -289,9 +284,7 @@ export function CandidateHistoryPage() {
               description="Submit a preferred Saturday slot if you need to swap your confirmed booking."
             />
             {!activeBooking ? (
-              <Alert tone="info">
-                You need an active confirmed booking before submitting a slot-switch request.
-              </Alert>
+              <Alert tone="info">You need an active confirmed booking before submitting a slot-switch request.</Alert>
             ) : (
               <form onSubmit={handleCreateSwitch} className="space-y-4">
                 <p className="text-sm text-ink">
@@ -356,11 +349,7 @@ export function CandidateHistoryPage() {
                         {req.status}
                       </Badge>
                       {(req.status === 'PENDING' || req.status === 'COUNTERPARTY_ACCEPTED') && (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => void handleCancelSwitch(req.id)}
-                        >
+                        <Button variant="secondary" size="sm" onClick={() => void handleCancelSwitch(req.id)}>
                           Cancel
                         </Button>
                       )}
@@ -405,9 +394,7 @@ export function CandidateHistoryPage() {
                       <p className="font-medium text-ink">
                         Saturday, {w.targetDateIst} · Queue #{w.position}
                       </p>
-                      <p className="text-xs text-ink-muted">
-                        Joined {new Date(w.createdAt).toLocaleDateString()}
-                      </p>
+                      <p className="text-xs text-ink-muted">Joined {new Date(w.createdAt).toLocaleDateString()}</p>
                     </div>
                     <div className="flex items-center gap-2">
                       <Badge
@@ -422,11 +409,7 @@ export function CandidateHistoryPage() {
                         {w.status}
                       </Badge>
                       {(w.status === 'WAITING' || w.status === 'OFFERED') && (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => void handleLeaveWaitlist(w.id)}
-                        >
+                        <Button variant="secondary" size="sm" onClick={() => void handleLeaveWaitlist(w.id)}>
                           Leave
                         </Button>
                       )}

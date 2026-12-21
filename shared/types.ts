@@ -13,7 +13,8 @@ export type EvaluationOutcome = 'STRONG_YES' | 'YES' | 'MAYBE' | 'NO' | 'NEEDS_F
 export type WaitlistStatus = 'WAITING' | 'OFFERED' | 'CONVERTED' | 'EXPIRED' | 'CANCELLED';
 export type SwitchRequestStatus = 'PENDING' | 'COUNTERPARTY_ACCEPTED' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 export type ChangeRequestPriority = 'P0' | 'P1' | 'P2' | 'P3';
-export type ChangeRequestStatus = 'PROPOSED' | 'TRIAGED' | 'IN_PROGRESS' | 'IN_REVIEW' | 'APPROVED' | 'DEPLOYED' | 'REJECTED';
+export type ChangeRequestStatus =
+  'PROPOSED' | 'TRIAGED' | 'IN_PROGRESS' | 'IN_REVIEW' | 'APPROVED' | 'DEPLOYED' | 'REJECTED';
 export type DemoStatus = 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
 export type NotificationChannel = 'EMAIL' | 'CALENDAR';
 export type NotificationStatus = 'PENDING' | 'SENT' | 'FAILED' | 'DEAD_LETTER';
@@ -22,15 +23,27 @@ export type RegistrationMode = 'INVITE_ONLY' | 'OPEN_SELF_SIGNUP';
 export type ExportKind = 'bookings' | 'evaluations' | 'interviewers';
 
 export type Permission =
-  | 'ownership.manage' | 'users.manage' | 'settings.manage'
-  | 'slots.manage' | 'slots.view'
-  | 'bookings.manage_all' | 'bookings.view_assigned' | 'bookings.book_self'
-  | 'evaluations.submit' | 'evaluations.view_private' | 'evaluations.publish'
+  | 'ownership.manage'
+  | 'users.manage'
+  | 'settings.manage'
+  | 'slots.manage'
+  | 'slots.view'
+  | 'bookings.manage_all'
+  | 'bookings.view_assigned'
+  | 'bookings.book_self'
+  | 'evaluations.submit'
+  | 'evaluations.view_private'
+  | 'evaluations.publish'
   | 'results.view_own'
-  | 'waitlist.manage_all' | 'waitlist.join_self'
-  | 'switch_requests.approve' | 'switch_requests.create'
-  | 'ops.cr_manage' | 'ops.demos_manage'
-  | 'reports.export' | 'audit.view' | 'notifications.manage';
+  | 'waitlist.manage_all'
+  | 'waitlist.join_self'
+  | 'switch_requests.approve'
+  | 'switch_requests.create'
+  | 'ops.cr_manage'
+  | 'ops.demos_manage'
+  | 'reports.export'
+  | 'audit.view'
+  | 'notifications.manage';
 
 export interface CriterionScore {
   criterionId: string;
@@ -62,12 +75,22 @@ export interface PlatformSettings {
 }
 
 export type ApiErrorCode =
-  | 'UNAUTHORIZED' | 'FORBIDDEN' | 'NOT_FOUND' | 'VALIDATION_ERROR'
-  | 'CONFLICT' | 'DUPLICATE_BOOKING' | 'SLOT_FULL' | 'CUTOFF_PASSED'
-  | 'RATE_LIMITED' | 'BUSY_RETRY' | 'INTEGRATION_FAILED' | 'INTERNAL_ERROR';
+  | 'UNAUTHORIZED'
+  | 'FORBIDDEN'
+  | 'NOT_FOUND'
+  | 'VALIDATION_ERROR'
+  | 'CONFLICT'
+  | 'DUPLICATE_BOOKING'
+  | 'SLOT_FULL'
+  | 'CUTOFF_PASSED'
+  | 'RATE_LIMITED'
+  | 'BUSY_RETRY'
+  | 'INTEGRATION_FAILED'
+  | 'INTERNAL_ERROR';
 
-export interface ApiError { code: ApiErrorCode; message: string; }
+export interface ApiError {
+  code: ApiErrorCode;
+  message: string;
+}
 
-export type ApiResult<T> =
-  | { ok: true; requestId: string; data: T }
-  | { ok: false; requestId: string; error: ApiError };
+export type ApiResult<T> = { ok: true; requestId: string; data: T } | { ok: false; requestId: string; error: ApiError };

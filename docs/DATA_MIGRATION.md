@@ -53,28 +53,28 @@ wrangler d1 execute mentorship-prod --file=scripts/migration.sql
 
 ## What gets migrated
 
-| Sheet Tab | D1 Table | Notes |
-|-----------|----------|-------|
-| users | users | Email normalized to lowercase |
-| interview_slots | interview_slots + slot_interviewers | JSON column split into junction table |
-| bookings | bookings | |
-| evaluations | evaluations | |
-| waitlists | waitlists | |
-| slot_switch_requests | slot_switch_requests | |
-| change_requests | change_requests | |
-| technical_demos | technical_demos | |
-| notifications | notifications | |
-| audit_logs | audit_logs | |
-| system_settings | system_settings | Uses INSERT OR REPLACE |
+| Sheet Tab            | D1 Table                            | Notes                                 |
+| -------------------- | ----------------------------------- | ------------------------------------- |
+| users                | users                               | Email normalized to lowercase         |
+| interview_slots      | interview_slots + slot_interviewers | JSON column split into junction table |
+| bookings             | bookings                            |                                       |
+| evaluations          | evaluations                         |                                       |
+| waitlists            | waitlists                           |                                       |
+| slot_switch_requests | slot_switch_requests                |                                       |
+| change_requests      | change_requests                     |                                       |
+| technical_demos      | technical_demos                     |                                       |
+| notifications        | notifications                       |                                       |
+| audit_logs           | audit_logs                          |                                       |
+| system_settings      | system_settings                     | Uses INSERT OR REPLACE                |
 
 ## What is skipped
 
-| Sheet Tab | Reason |
-|-----------|--------|
-| sessions | Users re-authenticate after migration |
-| auth_challenges | Ephemeral OTP data |
-| candidates | Extension table with no D1 equivalent or UI |
-| interviewers | Extension table with no D1 equivalent or UI |
+| Sheet Tab       | Reason                                      |
+| --------------- | ------------------------------------------- |
+| sessions        | Users re-authenticate after migration       |
+| auth_challenges | Ephemeral OTP data                          |
+| candidates      | Extension table with no D1 equivalent or UI |
+| interviewers    | Extension table with no D1 equivalent or UI |
 
 ## Safety
 

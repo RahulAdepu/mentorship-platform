@@ -35,10 +35,10 @@ Business actions only add rows to `notifications`. A trigger delivers them every
 
 ## Failure Scenarios
 
-| Dependency | Risk | Strategy |
-| :--- | :--- | :--- |
-| GAS Web App | Cold start (1–3s), lock contention | Clear loading states, retryable `BUSY_RETRY` response, idempotency keys on writes |
-| Google Sheets | Concurrent edits, formula injection | `LockService`, version column, prefix untrusted `=`, `+`, `-`, `@` on write/export |
-| Gmail | Daily quota exceeded, transient failure | Persistent `notifications` queue, retry backoff (max 5), `DEAD_LETTER` state |
-| Google Calendar | Sync error, missing permission | Decoupled from booking commit; status tracked per booking + `.ics` fallback |
-| Timezones/DST | US/EU DST changes vs fixed IST | Store UTC ISO-8601 + `dateIst`; format dynamically with `Intl.DateTimeFormat` |
+| Dependency      | Risk                                    | Strategy                                                                           |
+| :-------------- | :-------------------------------------- | :--------------------------------------------------------------------------------- |
+| GAS Web App     | Cold start (1–3s), lock contention      | Clear loading states, retryable `BUSY_RETRY` response, idempotency keys on writes  |
+| Google Sheets   | Concurrent edits, formula injection     | `LockService`, version column, prefix untrusted `=`, `+`, `-`, `@` on write/export |
+| Gmail           | Daily quota exceeded, transient failure | Persistent `notifications` queue, retry backoff (max 5), `DEAD_LETTER` state       |
+| Google Calendar | Sync error, missing permission          | Decoupled from booking commit; status tracked per booking + `.ics` fallback        |
+| Timezones/DST   | US/EU DST changes vs fixed IST          | Store UTC ISO-8601 + `dateIst`; format dynamically with `Intl.DateTimeFormat`      |

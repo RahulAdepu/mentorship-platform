@@ -135,26 +135,38 @@ describe.each(['local', 'gas'] as const)('API contract: %s backend', (mode) => {
     const [slot, later] = await interviews();
 
     expect(code(await api.createManualBooking(c1.token, { candidateId: c1.id, slotId: slot!.id }))).toBe('FORBIDDEN');
-    expect(code(await api.createManualBooking(founder, { candidateId: staff.id, slotId: slot!.id }))).toBe('VALIDATION_ERROR');
+    expect(code(await api.createManualBooking(founder, { candidateId: staff.id, slotId: slot!.id }))).toBe(
+      'VALIDATION_ERROR',
+    );
     const b1 = ok(await api.createManualBooking(founder, { candidateId: c1.id, slotId: slot!.id, topicNote: '3-4' }));
     expect(b1).toMatchObject({ candidateEmail: c1.email, interviewerId: null, topicNote: '3-4' });
-    expect(code(await api.createManualBooking(founder, { candidateId: c1.id, slotId: later!.id }))).toBe('DUPLICATE_BOOKING');
+    expect(code(await api.createManualBooking(founder, { candidateId: c1.id, slotId: later!.id }))).toBe(
+      'DUPLICATE_BOOKING',
+    );
     const b2 = ok(await api.createManualBooking(founder, { candidateId: c2.id, slotId: slot!.id }));
 
     const assigned = ok(await api.assignInterviewer(founder, { bookingId: b1.id, interviewerId: staff.id }));
     expect(assigned.interviewerName).toBe('ines Person');
     expect(code(await api.assignInterviewer(founder, { bookingId: b2.id, interviewerId: staff.id }))).toBe('CONFLICT');
-    expect(code(await api.assignInterviewer(founder, { bookingId: b2.id, interviewerId: c1.id }))).toBe('VALIDATION_ERROR');
+    expect(code(await api.assignInterviewer(founder, { bookingId: b2.id, interviewerId: c1.id }))).toBe(
+      'VALIDATION_ERROR',
+    );
 
     expect(ok(await api.listAssignedBookings(staff.token)).map((b) => b.id)).toEqual([b1.id]);
     const own = ok(await api.listMyBookings(c1.token))[0]!;
     expect(own).not.toHaveProperty('interviewerId');
     expect(own).not.toHaveProperty('candidateEmail');
-    expect(ok(await api.assignInterviewer(founder, { bookingId: b1.id, interviewerId: null })).interviewerId).toBeNull();
+    expect(
+      ok(await api.assignInterviewer(founder, { bookingId: b1.id, interviewerId: null })).interviewerId,
+    ).toBeNull();
   });
 
   it('runs the waitlist from joining to conversion, with live positions and offer expiry', async () => {
-    const people = [await person('asha', 'CANDIDATE'), await person('bilal', 'CANDIDATE'), await person('chen', 'CANDIDATE')];
+    const people = [
+      await person('asha', 'CANDIDATE'),
+      await person('bilal', 'CANDIDATE'),
+      await person('chen', 'CANDIDATE'),
+    ];
     const entries = [];
     for (const p of people) entries.push(ok(await api.joinWaitlist(p.token, { targetDateIst: saturday })));
     expect(entries.map((e) => e.position)).toEqual([1, 2, 3]);
@@ -166,7 +178,9 @@ describe.each(['local', 'gas'] as const)('API contract: %s backend', (mode) => {
     const offer = ok(await api.updateWaitlistStatus(founder, { waitlistId: entries[1]!.id, status: 'OFFERED' }));
     expect(Date.parse(offer.offerExpiresAt!) - Date.now()).toBe(DAY);
     expect(offer.candidateName).toBe('bilal Person');
-    expect(code(await api.updateWaitlistStatus(founder, { waitlistId: entries[1]!.id, status: 'CONVERTED' }))).toBe('CONFLICT');
+    expect(code(await api.updateWaitlistStatus(founder, { waitlistId: entries[1]!.id, status: 'CONVERTED' }))).toBe(
+      'CONFLICT',
+    );
 
     // Booking that date converts the entry on its own.
     await book(people[1]!.token, (await interviews())[0]!.id);
@@ -189,9 +203,20 @@ describe.each(['local', 'gas'] as const)('API contract: %s backend', (mode) => {
 
     const first = ok(await api.createSwitchRequest(cand.token, ask));
     expect(code(await api.createSwitchRequest(cand.token, ask))).toBe('CONFLICT');
-    expect(code(await api.reviewSwitchRequest(founder, { switchRequestId: first.id, decision: 'REJECT' }))).toBe('VALIDATION_ERROR');
-    ok(await api.reviewSwitchRequest(founder, { switchRequestId: first.id, decision: 'REJECT', reviewNote: 'Panel is full' }));
-    expect(ok(await api.listMySwitchRequests(cand.token))[0]).toMatchObject({ status: 'REJECTED', reviewNote: 'Panel is full' });
+    expect(code(await api.reviewSwitchRequest(founder, { switchRequestId: first.id, decision: 'REJECT' }))).toBe(
+      'VALIDATION_ERROR',
+    );
+    ok(
+      await api.reviewSwitchRequest(founder, {
+        switchRequestId: first.id,
+        decision: 'REJECT',
+        reviewNote: 'Panel is full',
+      }),
+    );
+    expect(ok(await api.listMySwitchRequests(cand.token))[0]).toMatchObject({
+      status: 'REJECTED',
+      reviewNote: 'Panel is full',
+    });
 
     const second = ok(await api.createSwitchRequest(cand.token, ask));
     ok(await api.cancelSwitchRequest(cand.token, second.id));
@@ -201,17 +226,23 @@ describe.each(['local', 'gas'] as const)('API contract: %s backend', (mode) => {
     const active = ok(await api.listMyBookings(cand.token)).filter((b) => b.status === 'CONFIRMED');
     expect(active).toHaveLength(1);
     expect(active[0]).toMatchObject({ slotId: to!.id, rescheduledFromId: booking.id, topicNote: 'React' });
-    expect(code(await api.reviewSwitchRequest(founder, { switchRequestId: third.id, decision: 'APPROVE' }))).toBe('CONFLICT');
+    expect(code(await api.reviewSwitchRequest(founder, { switchRequestId: third.id, decision: 'APPROVE' }))).toBe(
+      'CONFLICT',
+    );
   });
 
   it('leaves a switch request open when its target has filled up', async () => {
     const [c1, c2] = [await person('asha', 'CANDIDATE'), await person('bilal', 'CANDIDATE')];
     const [from, to] = await interviews();
     const booking = await book(c1.token, from!.id);
-    const req = ok(await api.createSwitchRequest(c1.token, { requesterBookingId: booking.id, targetSlotId: to!.id, reason: 'Exam' }));
+    const req = ok(
+      await api.createSwitchRequest(c1.token, { requesterBookingId: booking.id, targetSlotId: to!.id, reason: 'Exam' }),
+    );
     ok(await api.updateSlot(founder, { slotId: to!.id, capacity: 1 }));
     await book(c2.token, to!.id);
-    expect(code(await api.reviewSwitchRequest(founder, { switchRequestId: req.id, decision: 'APPROVE' }))).toBe('SLOT_FULL');
+    expect(code(await api.reviewSwitchRequest(founder, { switchRequestId: req.id, decision: 'APPROVE' }))).toBe(
+      'SLOT_FULL',
+    );
     expect(ok(await api.listMySwitchRequests(c1.token))[0]!.status).toBe('PENDING');
     expect(ok(await api.listMyBookings(c1.token))[0]!.status).toBe('CONFIRMED');
   });
@@ -233,7 +264,9 @@ describe.each(['local', 'gas'] as const)('API contract: %s backend', (mode) => {
       candidateFeedback: 'Clear thinking.\nPractise graphs.',
     };
     expect(code(await api.saveEvaluation(staff.token, card))).toBe('CONFLICT'); // not started
-    expect(code(await api.markAttendance(staff.token, { bookingId: booking.id, attendance: 'PRESENT' }))).toBe('CONFLICT');
+    expect(code(await api.markAttendance(staff.token, { bookingId: booking.id, attendance: 'PRESENT' }))).toBe(
+      'CONFLICT',
+    );
 
     vi.setSystemTime(Date.parse(slot.endUtc) + 60_000);
     founder = await login('founder@example.com');
@@ -241,18 +274,29 @@ describe.each(['local', 'gas'] as const)('API contract: %s backend', (mode) => {
 
     expect(code(await api.saveEvaluation(outsider.token, card))).toBe('FORBIDDEN');
     expect(code(await api.saveEvaluation(cand.token, card))).toBe('FORBIDDEN');
-    expect(code(await api.saveEvaluation(staff.token, { ...card, scores: card.scores.slice(1) }))).toBe('VALIDATION_ERROR');
-    expect(code(await api.saveEvaluation(staff.token, { ...card, scores: card.scores.map((s) => ({ ...s, score: 6 })) }))).toBe('VALIDATION_ERROR');
+    expect(code(await api.saveEvaluation(staff.token, { ...card, scores: card.scores.slice(1) }))).toBe(
+      'VALIDATION_ERROR',
+    );
+    expect(
+      code(await api.saveEvaluation(staff.token, { ...card, scores: card.scores.map((s) => ({ ...s, score: 6 })) })),
+    ).toBe('VALIDATION_ERROR');
 
     expect(ok(await api.markAttendance(staff.token, { bookingId: booking.id, attendance: 'LATE' }))).toMatchObject({
       attendance: 'LATE',
       status: 'COMPLETED',
     });
     const saved = ok(await api.saveEvaluation(staff.token, card));
-    expect(saved).toMatchObject({ overallScore: 4, privateNotes: 'SECRET-NOTE', candidateName: 'asha Person', isPublished: false });
+    expect(saved).toMatchObject({
+      overallScore: 4,
+      privateNotes: 'SECRET-NOTE',
+      candidateName: 'asha Person',
+      isPublished: false,
+    });
     expect(saved.candidateFeedback).toBe(card.candidateFeedback);
     expect(ok(await api.saveEvaluation(staff.token, { ...card, outcome: 'MAYBE' })).id).toBe(saved.id);
-    expect(code(await api.markAttendance(staff.token, { bookingId: booking.id, attendance: 'NO_SHOW' }))).toBe('CONFLICT');
+    expect(code(await api.markAttendance(staff.token, { bookingId: booking.id, attendance: 'NO_SHOW' }))).toBe(
+      'CONFLICT',
+    );
     expect(ok(await api.listAssignedBookings(staff.token))[0]!.attendance).toBe('LATE');
 
     expect(ok(await api.listMyPublishedResults(cand.token))).toEqual([]);
@@ -266,7 +310,9 @@ describe.each(['local', 'gas'] as const)('API contract: %s backend', (mode) => {
     expect(ok(await api.listEvaluations(outsider.token))).toEqual([]);
     expect(code(await api.listEvaluations(cand.token))).toBe('FORBIDDEN');
 
-    const exported = ok(await api.exportReport(founder, { kind: 'evaluations', fromDateIst: saturday, toDateIst: saturday }));
+    const exported = ok(
+      await api.exportReport(founder, { kind: 'evaluations', fromDateIst: saturday, toDateIst: saturday }),
+    );
     expect(exported.rows).toHaveLength(1);
     expect(JSON.stringify(exported)).not.toContain('SECRET-NOTE');
 
@@ -312,28 +358,51 @@ describe.each(['local', 'gas'] as const)('API contract: %s backend', (mode) => {
     const csv = ok(await api.exportReport(founder, { ...range, kind: 'bookings' }));
     expect(csv.rows.every((r) => r.length === csv.headers.length)).toBe(true);
     expect(csv.rows).toHaveLength(2);
-    expect(code(await api.getReport(founder, { fromDateIst: saturday, toDateIst: '2020-01-01' }))).toBe('VALIDATION_ERROR');
-    expect(code(await api.getReport(founder, { fromDateIst: '2027-02-31', toDateIst: '2027-03-01' }))).toBe('VALIDATION_ERROR');
+    expect(code(await api.getReport(founder, { fromDateIst: saturday, toDateIst: '2020-01-01' }))).toBe(
+      'VALIDATION_ERROR',
+    );
+    expect(code(await api.getReport(founder, { fromDateIst: '2027-02-31', toDateIst: '2027-03-01' }))).toBe(
+      'VALIDATION_ERROR',
+    );
     expect(code(await api.getReport(staff.token, range))).not.toBe('OK');
   });
 
   it('walks a change request through its lifecycle', async () => {
     const staff = await person('ines', 'INTERVIEWER');
     const cand = await person('asha', 'CANDIDATE');
-    const cr = ok(await api.createChangeRequest(founder, { title: '=HYPERLINK("x")', description: 'Line 1\nLine 2', category: '', priority: 'P1' }));
-    expect(cr).toMatchObject({ title: '=HYPERLINK("x")', status: 'PROPOSED', category: 'General', requestedByName: expect.any(String) });
+    const cr = ok(
+      await api.createChangeRequest(founder, {
+        title: '=HYPERLINK("x")',
+        description: 'Line 1\nLine 2',
+        category: '',
+        priority: 'P1',
+      }),
+    );
+    expect(cr).toMatchObject({
+      title: '=HYPERLINK("x")',
+      status: 'PROPOSED',
+      category: 'General',
+      requestedByName: expect.any(String),
+    });
     expect(ok(await api.listChangeRequests(founder))[0]!.title).toBe('=HYPERLINK("x")');
     const set = (patch: object) => api.updateChangeRequest(founder, { changeRequestId: cr.id, ...patch });
     expect(code(await set({ status: 'DEPLOYED' }))).toBe('CONFLICT');
     for (const status of ['TRIAGED', 'IN_PROGRESS', 'IN_REVIEW', 'APPROVED', 'DEPLOYED']) ok(await set({ status }));
     expect(code(await set({ status: 'PROPOSED' }))).toBe('CONFLICT');
     expect(code(await set({ assignedTo: cand.id }))).toBe('VALIDATION_ERROR');
-    expect(ok(await set({ assignedTo: staff.id, qaNotes: 'Checked' }))).toMatchObject({ assignedToName: 'ines Person', qaNotes: 'Checked' });
+    expect(ok(await set({ assignedTo: staff.id, qaNotes: 'Checked' }))).toMatchObject({
+      assignedToName: 'ines Person',
+      qaNotes: 'Checked',
+    });
     expect(ok(await set({ assignedTo: null })).assignedTo).toBeNull();
   });
 
   it('schedules demos and shows interviewers only their own', async () => {
-    const [p, a, x] = [await person('ines', 'INTERVIEWER'), await person('omar', 'INTERVIEWER'), await person('zoe', 'INTERVIEWER')];
+    const [p, a, x] = [
+      await person('ines', 'INTERVIEWER'),
+      await person('omar', 'INTERVIEWER'),
+      await person('zoe', 'INTERVIEWER'),
+    ];
     const demo = {
       title: 'Release walkthrough',
       presenterId: p.id,
@@ -343,7 +412,9 @@ describe.each(['local', 'gas'] as const)('API contract: %s backend', (mode) => {
       attendeeIds: [a.id, a.id, p.id],
     };
     expect(code(await api.createDemo(p.token, demo))).toBe('FORBIDDEN');
-    expect(code(await api.createDemo(founder, { ...demo, meetingLink: 'javascript:alert(1)' }))).toBe('VALIDATION_ERROR');
+    expect(code(await api.createDemo(founder, { ...demo, meetingLink: 'javascript:alert(1)' }))).toBe(
+      'VALIDATION_ERROR',
+    );
     expect(code(await api.createDemo(founder, { ...demo, endUtc: demo.startUtc }))).toBe('VALIDATION_ERROR');
     const made = ok(await api.createDemo(founder, demo));
     expect(made).toMatchObject({ presenterName: 'ines Person', attendeeIds: [a.id], status: 'SCHEDULED' });
@@ -363,10 +434,19 @@ describe.each(['local', 'gas'] as const)('API contract: %s backend', (mode) => {
     const t = cand.token;
     const range = { fromDateIst: saturday, toDateIst: saturday };
     const denied = await Promise.all([
-      api.listUsers(t), api.listAllBookings(t), api.listAllWaitlists(t), api.listAllSwitchRequests(t),
-      api.listAssignedBookings(t), api.listEvaluations(t), api.listChangeRequests(t), api.listDemos(t),
-      api.listNotifications(t), api.processNotifications(t), api.getReport(t, range),
-      api.exportReport(t, { ...range, kind: 'bookings' }), api.listIdentityAudit(t),
+      api.listUsers(t),
+      api.listAllBookings(t),
+      api.listAllWaitlists(t),
+      api.listAllSwitchRequests(t),
+      api.listAssignedBookings(t),
+      api.listEvaluations(t),
+      api.listChangeRequests(t),
+      api.listDemos(t),
+      api.listNotifications(t),
+      api.processNotifications(t),
+      api.getReport(t, range),
+      api.exportReport(t, { ...range, kind: 'bookings' }),
+      api.listIdentityAudit(t),
       api.publishEvaluation(t, { evaluationId: 'x', publish: true }),
     ]);
     expect(denied.map(code)).toEqual(denied.map(() => 'FORBIDDEN'));
@@ -378,6 +458,10 @@ describe.each(['local', 'gas'] as const)('API contract: %s backend', (mode) => {
     ok(await api.updateSettings(founder, { registrationMode: 'OPEN_SELF_SIGNUP' }));
     vi.setSystemTime(Date.now() + 10_000);
     const token = await login('new.person@example.com');
-    expect(ok(await api.getSession(token))).toMatchObject({ role: 'CANDIDATE', status: 'ACTIVE', email: 'new.person@example.com' });
+    expect(ok(await api.getSession(token))).toMatchObject({
+      role: 'CANDIDATE',
+      status: 'ACTIVE',
+      email: 'new.person@example.com',
+    });
   });
 });

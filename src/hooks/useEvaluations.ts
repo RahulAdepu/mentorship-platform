@@ -1,11 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/services/apiClient';
 import { unwrap } from './helpers';
-import type {
-  MarkAttendancePayload,
-  SaveEvaluationPayload,
-  PublishEvaluationPayload,
-} from '@/services/contract';
+import type { MarkAttendancePayload, SaveEvaluationPayload, PublishEvaluationPayload } from '@/services/contract';
 
 export function useAssignedBookings(token: string | null) {
   return useQuery({

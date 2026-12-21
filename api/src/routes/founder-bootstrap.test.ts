@@ -2,10 +2,13 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createTestApp, createTestDb } from '../test-helpers';
 
 // createTestApp sets FOUNDER_EMAIL = 'founder@test.com'.
-vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-  if (url.includes('resend.com')) return new Response(JSON.stringify({ id: 'mock' }), { status: 200 });
-  return new Response('Not found', { status: 404 });
-}));
+vi.stubGlobal(
+  'fetch',
+  vi.fn(async (url: string) => {
+    if (url.includes('resend.com')) return new Response(JSON.stringify({ id: 'mock' }), { status: 200 });
+    return new Response('Not found', { status: 404 });
+  }),
+);
 
 function requestOtp(app: ReturnType<typeof createTestApp>, email: string) {
   return app.request('/auth/request-otp', {
@@ -16,7 +19,12 @@ function requestOtp(app: ReturnType<typeof createTestApp>, email: string) {
 }
 
 async function count(db: D1Database, sql: string, ...args: unknown[]) {
-  return (await db.prepare(sql).bind(...args).first<number>('n')) ?? 0;
+  return (
+    (await db
+      .prepare(sql)
+      .bind(...args)
+      .first<number>('n')) ?? 0
+  );
 }
 
 describe('Founder bootstrap on an empty, invite-only database', () => {
@@ -33,11 +41,19 @@ describe('Founder bootstrap on an empty, invite-only database', () => {
     const res = await requestOtp(app, '  Founder@Test.COM ');
     expect(res.status).toBe(200);
 
-    const user = await db.db.prepare('SELECT id, email, role, status FROM users WHERE email = ?')
-      .bind('founder@test.com').first<{ id: string; email: string; role: string; status: string }>();
+    const user = await db.db
+      .prepare('SELECT id, email, role, status FROM users WHERE email = ?')
+      .bind('founder@test.com')
+      .first<{ id: string; email: string; role: string; status: string }>();
     expect(user).toMatchObject({ email: 'founder@test.com', role: 'FOUNDER', status: 'ACTIVE' });
 
-    expect(await count(db.db, "SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'user.founder_bootstrap' AND entity_id = ?", user!.id)).toBe(1);
+    expect(
+      await count(
+        db.db,
+        "SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'user.founder_bootstrap' AND entity_id = ?",
+        user!.id,
+      ),
+    ).toBe(1);
     // An OTP challenge was issued, so the founder can actually sign in.
     expect(await count(db.db, 'SELECT COUNT(*) AS n FROM auth_challenges WHERE email = ?', 'founder@test.com')).toBe(1);
   });
@@ -53,10 +69,13 @@ describe('Founder bootstrap on an empty, invite-only database', () => {
 
   it('does not promote an existing user who has the founder email', async () => {
     const now = new Date().toISOString();
-    await db.db.prepare(
-      `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, created_at, updated_at)
-       VALUES ('usr_existing01', 'founder@test.com', 'Existing', 'CANDIDATE', 1, 'SUSPENDED', 'Asia/Kolkata', ?, ?)`
-    ).bind(now, now).run();
+    await db.db
+      .prepare(
+        `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, created_at, updated_at)
+       VALUES ('usr_existing01', 'founder@test.com', 'Existing', 'CANDIDATE', 1, 'SUSPENDED', 'Asia/Kolkata', ?, ?)`,
+      )
+      .bind(now, now)
+      .run();
 
     await requestOtp(app, 'founder@test.com');
 
@@ -66,10 +85,15 @@ describe('Founder bootstrap on an empty, invite-only database', () => {
   });
 
   it('returns a clean response when Resend rejects the send, and logs no address', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(new Response(
-      JSON.stringify({ name: 'validation_error', message: 'You can only send testing emails to your own email address (founder@test.com).' }),
-      { status: 403 },
-    ));
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          name: 'validation_error',
+          message: 'You can only send testing emails to your own email address (founder@test.com).',
+        }),
+        { status: 403 },
+      ),
+    );
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const res = await requestOtp(app, 'founder@test.com');
@@ -89,6 +113,8 @@ describe('Founder bootstrap on an empty, invite-only database', () => {
     expect(res.status).toBe(200); // generic response, no account enumeration
 
     expect(await count(db.db, 'SELECT COUNT(*) AS n FROM users')).toBe(0);
-    expect(await count(db.db, 'SELECT COUNT(*) AS n FROM auth_challenges WHERE email = ?', 'stranger@test.com')).toBe(0);
+    expect(await count(db.db, 'SELECT COUNT(*) AS n FROM auth_challenges WHERE email = ?', 'stranger@test.com')).toBe(
+      0,
+    );
   });
 });

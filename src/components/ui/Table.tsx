@@ -11,9 +11,7 @@ const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableE
 Table.displayName = 'Table';
 
 const TableHeader = React.forwardRef<HTMLTableSectionElement, React.HTMLAttributes<HTMLTableSectionElement>>(
-  ({ className, ...props }, ref) => (
-    <thead ref={ref} className={cn('[&_tr]:border-b', className)} {...props} />
-  ),
+  ({ className, ...props }, ref) => <thead ref={ref} className={cn('[&_tr]:border-b', className)} {...props} />,
 );
 TableHeader.displayName = 'TableHeader';
 
@@ -26,21 +24,39 @@ TableBody.displayName = 'TableBody';
 
 const TableFooter = React.forwardRef<HTMLTableSectionElement, React.HTMLAttributes<HTMLTableSectionElement>>(
   ({ className, ...props }, ref) => (
-    <tfoot ref={ref} className={cn('border-t bg-surface-muted/50 font-medium [&>tr]:last:border-b-0', className)} {...props} />
+    <tfoot
+      ref={ref}
+      className={cn('border-t bg-surface-muted/50 font-medium [&>tr]:last:border-b-0', className)}
+      {...props}
+    />
   ),
 );
 TableFooter.displayName = 'TableFooter';
 
 const TableRow = React.forwardRef<HTMLTableRowElement, React.HTMLAttributes<HTMLTableRowElement>>(
   ({ className, ...props }, ref) => (
-    <tr ref={ref} className={cn('border-b border-border transition-colors hover:bg-surface-muted/50 data-[state=selected]:bg-surface-muted', className)} {...props} />
+    <tr
+      ref={ref}
+      className={cn(
+        'border-b border-border transition-colors hover:bg-surface-muted/50 data-[state=selected]:bg-surface-muted',
+        className,
+      )}
+      {...props}
+    />
   ),
 );
 TableRow.displayName = 'TableRow';
 
 const TableHead = React.forwardRef<HTMLTableCellElement, React.ThHTMLAttributes<HTMLTableCellElement>>(
   ({ className, ...props }, ref) => (
-    <th ref={ref} className={cn('h-10 px-3 text-left align-middle text-xs font-medium text-ink-muted [&:has([role=checkbox])]:pr-0', className)} {...props} />
+    <th
+      ref={ref}
+      className={cn(
+        'h-10 px-3 text-left align-middle text-xs font-medium text-ink-muted [&:has([role=checkbox])]:pr-0',
+        className,
+      )}
+      {...props}
+    />
   ),
 );
 TableHead.displayName = 'TableHead';

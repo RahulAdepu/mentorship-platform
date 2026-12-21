@@ -115,8 +115,12 @@ describe('Apps Script backend: storage, delivery and limits', () => {
   it('creates and removes demo events', () => {
     const me = ok('auth.getSession');
     const demo = ok('demos.create', {
-      title: 'Walkthrough', presenterId: me.id, attendeeIds: [], meetingLink: '',
-      startUtc: '2027-01-20T10:00:00Z', endUtc: '2027-01-20T11:00:00Z',
+      title: 'Walkthrough',
+      presenterId: me.id,
+      attendeeIds: [],
+      meetingLink: '',
+      startUtc: '2027-01-20T10:00:00Z',
+      endUtc: '2027-01-20T11:00:00Z',
     });
     deliver();
     expect(gas.events[0]).toMatchObject({ title: 'Demo: Walkthrough', deleted: false });
@@ -184,7 +188,10 @@ describe('Apps Script backend: storage, delivery and limits', () => {
 
   it('gives the same answer for unknown and known emails, and sends strangers nothing', () => {
     const before = gas.outbox.length;
-    expect(ok('auth.requestOtp', { email: 'stranger@example.com' }, null)).toEqual({ sent: true, expiresInSeconds: 600 });
+    expect(ok('auth.requestOtp', { email: 'stranger@example.com' }, null)).toEqual({
+      sent: true,
+      expiresInSeconds: 600,
+    });
     expect(gas.outbox).toHaveLength(before);
   });
 

@@ -92,7 +92,9 @@ describe('Portals', () => {
     const dialog = screen.getByRole('dialog');
     const choose = (label: string, match: RegExp) => {
       const select = within(dialog).getByLabelText(label);
-      const option = within(select).getAllByRole('option').find((o) => match.test(o.textContent!))!;
+      const option = within(select)
+        .getAllByRole('option')
+        .find((o) => match.test(o.textContent!))!;
       fireEvent.change(select, { target: { value: option.getAttribute('value') } });
     };
     choose('Candidate', /Ananya Verma/);

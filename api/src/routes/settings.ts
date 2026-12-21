@@ -62,7 +62,10 @@ function breaks(value: unknown): PlatformSettings['defaultBreaks'] {
 /** One validator per known key; anything else in the patch is rejected. */
 const VALIDATORS: { [K in SettingKey]: (v: unknown) => PlatformSettings[K] } = {
   bookingsOpen: (v) => (typeof v === 'boolean' ? v : fail('bookingsOpen must be true or false.')),
-  registrationMode: (v) => (v === 'INVITE_ONLY' || v === 'OPEN_SELF_SIGNUP' ? v : fail('registrationMode must be INVITE_ONLY or OPEN_SELF_SIGNUP.')),
+  registrationMode: (v) =>
+    v === 'INVITE_ONLY' || v === 'OPEN_SELF_SIGNUP'
+      ? v
+      : fail('registrationMode must be INVITE_ONLY or OPEN_SELF_SIGNUP.'),
   defaultDurationMin: (v) => (v === 45 || v === 60 ? v : fail('Slot duration must be 45 or 60 minutes.')),
   bufferMinutes: (v) => int(v, 'Buffer time', 0, 60),
   windowStartHourIst: (v) => int(v, 'Start hour', 0, 23),
@@ -88,7 +91,7 @@ export function settingsRoutes() {
     authorize(actor.role, 'settings.manage');
     const db = getDb(c.env.DB);
 
-    const body = await c.req.json().catch(() => null) as unknown;
+    const body = (await c.req.json().catch(() => null)) as unknown;
     if (!body || typeof body !== 'object' || Array.isArray(body)) fail('Send the settings to change as an object.');
     const entries = Object.entries(body as Record<string, unknown>);
     if (!entries.length) fail('No settings to change.');
@@ -107,17 +110,26 @@ export function settingsRoutes() {
     const now = new Date().toISOString();
     const keys = Object.keys(clean) as SettingKey[];
     // One batch = one transaction on D1: either the whole patch lands or none of it.
-    await c.env.DB.batch(keys.map((key) =>
-      c.env.DB.prepare(
-        `INSERT INTO system_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`
-      ).bind(key, JSON.stringify(clean[key]), actor.id, now),
-    ));
+    await c.env.DB.batch(
+      keys.map((key) =>
+        c.env.DB.prepare(
+          `INSERT INTO system_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+        ).bind(key, JSON.stringify(clean[key]), actor.id, now),
+      ),
+    );
 
     const before: Record<string, unknown> = {};
     for (const key of keys) before[key] = current[key];
-    await appendAudit(db, actor, 'settings.update', 'system_settings', 'global',
-      `Updated settings: ${keys.join(', ')}`, { before, after: clean });
+    await appendAudit(
+      db,
+      actor,
+      'settings.update',
+      'system_settings',
+      'global',
+      `Updated settings: ${keys.join(', ')}`,
+      { before, after: clean },
+    );
 
     return ok(c, await loadSettings(db));
   });

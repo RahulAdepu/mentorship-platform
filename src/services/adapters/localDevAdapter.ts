@@ -62,7 +62,10 @@ function fail(code: ApiErrorCode, message: string): never {
 }
 
 /** Multi-line text: trimmed and capped, line breaks kept. */
-const longText = (raw: unknown, max = 4000) => String(raw ?? '').trim().slice(0, max);
+const longText = (raw: unknown, max = 4000) =>
+  String(raw ?? '')
+    .trim()
+    .slice(0, max);
 const newId = (prefix: string) => `${prefix}_${createRequestId().slice(0, 8)}`;
 const newest = <T extends { createdAt: string }>(a: T, b: T) => b.createdAt.localeCompare(a.createdAt);
 const average = (values: number[]) =>
@@ -77,11 +80,7 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
   private changeRequests = new Map<string, ChangeRequestRecord>();
   private demos = new Map<string, TechnicalDemoRecord>();
 
-  private async guarded<T>(
-    token: string,
-    permission: Permission,
-    fn: (actor: UserDTO) => T,
-  ): Promise<ApiResult<T>> {
+  private async guarded<T>(token: string, permission: Permission, fn: (actor: UserDTO) => T): Promise<ApiResult<T>> {
     const requestId = createRequestId();
     try {
       const actor = this.resolveActor(token);
@@ -160,9 +159,7 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
       if (booking.status !== 'CONFIRMED') fail('CONFLICT', 'Only confirmed bookings can be assigned.');
       const interviewerId = payload.interviewerId || null;
       if (interviewerId === booking.interviewerId) return this.toBookingDTO(booking, true);
-      const interviewer = interviewerId
-        ? this.activeStaff(interviewerId, 'Choose an active interviewer.')
-        : null;
+      const interviewer = interviewerId ? this.activeStaff(interviewerId, 'Choose an active interviewer.') : null;
       if (interviewer) {
         for (const other of this.bookings.values()) {
           if (other.id === booking.id || other.interviewerId !== interviewer.id) continue;
@@ -203,10 +200,7 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
     );
   }
 
-  updateWaitlistStatus(
-    token: string,
-    payload: UpdateWaitlistStatusPayload,
-  ): Promise<ApiResult<WaitlistDTO>> {
+  updateWaitlistStatus(token: string, payload: UpdateWaitlistStatusPayload): Promise<ApiResult<WaitlistDTO>> {
     return this.guarded(token, 'waitlist.manage_all', (actor) => {
       const rec = this.waitlists.get(payload.waitlistId);
       if (!rec) return fail('NOT_FOUND', 'Waitlist entry not found.');
@@ -233,8 +227,7 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
       const updated = {
         ...rec,
         status: payload.status,
-        offerExpiresAt:
-          payload.status === 'OFFERED' ? new Date(now + OFFER_TTL_MS).toISOString() : rec.offerExpiresAt,
+        offerExpiresAt: payload.status === 'OFFERED' ? new Date(now + OFFER_TTL_MS).toISOString() : rec.offerExpiresAt,
         updatedAt: new Date(now).toISOString(),
         version: rec.version + 1,
       };
@@ -256,10 +249,7 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
     );
   }
 
-  reviewSwitchRequest(
-    token: string,
-    payload: ReviewSwitchRequestPayload,
-  ): Promise<ApiResult<SlotSwitchRequestDTO>> {
+  reviewSwitchRequest(token: string, payload: ReviewSwitchRequestPayload): Promise<ApiResult<SlotSwitchRequestDTO>> {
     return this.guarded(token, 'switch_requests.approve', (actor) => {
       const rec = this.switchRequests.get(payload.switchRequestId);
       if (!rec) return fail('NOT_FOUND', 'Switch request not found.');
@@ -499,10 +489,7 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
     );
   }
 
-  createChangeRequest(
-    token: string,
-    payload: CreateChangeRequestPayload,
-  ): Promise<ApiResult<ChangeRequestDTO>> {
+  createChangeRequest(token: string, payload: CreateChangeRequestPayload): Promise<ApiResult<ChangeRequestDTO>> {
     return this.guarded(token, 'ops.cr_manage', (actor) => {
       const title = sanitizeName(payload.title);
       const description = longText(payload.description);
@@ -532,10 +519,7 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
     });
   }
 
-  updateChangeRequest(
-    token: string,
-    payload: UpdateChangeRequestPayload,
-  ): Promise<ApiResult<ChangeRequestDTO>> {
+  updateChangeRequest(token: string, payload: UpdateChangeRequestPayload): Promise<ApiResult<ChangeRequestDTO>> {
     return this.guarded(token, 'ops.cr_manage', (actor) => {
       const rec = this.changeRequests.get(payload.changeRequestId);
       if (!rec) return fail('NOT_FOUND', 'Change request not found.');
@@ -589,9 +573,7 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
   listDemos(token: string): Promise<ApiResult<TechnicalDemoDTO[]>> {
     return this.guarded(token, 'ops.demos_manage', (actor) =>
       Array.from(this.demos.values())
-        .filter(
-          (d) => isAdminRole(actor.role) || d.presenterId === actor.id || d.attendeeIds.includes(actor.id),
-        )
+        .filter((d) => isAdminRole(actor.role) || d.presenterId === actor.id || d.attendeeIds.includes(actor.id))
         .sort((a, b) => b.startUtc.localeCompare(a.startUtc))
         .map((d) => this.toDemoDTO(d)),
     );
@@ -790,34 +772,69 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
       let rows: Array<Array<string | number>>;
       if (payload.kind === 'bookings') {
         headers = [
-          'Booking ID', 'Date (IST)', 'Slot', 'Start (UTC)', 'Candidate', 'Candidate email',
-          'Interviewer', 'Status', 'Attendance', 'Topic', 'Cancel reason',
+          'Booking ID',
+          'Date (IST)',
+          'Slot',
+          'Start (UTC)',
+          'Candidate',
+          'Candidate email',
+          'Interviewer',
+          'Status',
+          'Attendance',
+          'Topic',
+          'Cancel reason',
         ];
         rows = bookings.map((b) => {
           const d = this.toBookingDTO(b, true);
           return [
-            d.id, d.slotDateIst, d.slotLabel, d.slotStartUtc, d.candidateName ?? '', d.candidateEmail ?? '',
-            d.interviewerName ?? '', d.status, d.attendance, d.topicNote, d.cancelReason,
+            d.id,
+            d.slotDateIst,
+            d.slotLabel,
+            d.slotStartUtc,
+            d.candidateName ?? '',
+            d.candidateEmail ?? '',
+            d.interviewerName ?? '',
+            d.status,
+            d.attendance,
+            d.topicNote,
+            d.cancelReason,
           ];
         });
       } else if (payload.kind === 'evaluations') {
         // Private notes are left out on purpose: exported files travel further than the app does.
         headers = [
-          'Evaluation ID', 'Date (IST)', 'Candidate', 'Interviewer', 'Overall (of 5)', 'Outcome',
-          'Scores', 'Candidate feedback', 'Published',
+          'Evaluation ID',
+          'Date (IST)',
+          'Candidate',
+          'Interviewer',
+          'Overall (of 5)',
+          'Outcome',
+          'Scores',
+          'Candidate feedback',
+          'Published',
         ];
         rows = evaluations.map((e) => {
           const d = this.toEvaluationDTO(e);
           return [
-            d.id, d.slotDateIst, d.candidateName, d.interviewerName, d.overallScore, d.outcome,
+            d.id,
+            d.slotDateIst,
+            d.candidateName,
+            d.interviewerName,
+            d.overallScore,
+            d.outcome,
             d.criteriaScores.map((c) => `${c.label}: ${c.score}/${c.maxScore}`).join('; '),
-            d.candidateFeedback, d.isPublished ? 'Yes' : 'No',
+            d.candidateFeedback,
+            d.isPublished ? 'Yes' : 'No',
           ];
         });
       } else if (payload.kind === 'interviewers') {
         headers = ['Interviewer', 'Assigned', 'Completed', 'Scorecards', 'Average score (of 5)'];
         rows = this.buildReport(payload).interviewers.map((i) => [
-          i.name, i.assigned, i.completed, i.evaluated, i.averageScore ?? '',
+          i.name,
+          i.assigned,
+          i.completed,
+          i.evaluated,
+          i.averageScore ?? '',
         ]);
       } else {
         return fail('VALIDATION_ERROR', 'Unknown export type.');

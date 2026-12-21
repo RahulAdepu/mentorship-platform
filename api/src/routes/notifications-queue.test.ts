@@ -11,9 +11,12 @@ const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
 vi.stubGlobal('fetch', fetchMock);
 
 async function enqueue(db: D1Database, id: string, channel: 'EMAIL' | 'CALENDAR', email: string) {
-  await db.prepare(
-    `INSERT INTO notifications (id, event_key, channel, recipient_email, template) VALUES (?, ?, ?, ?, 'booking.confirmed')`
-  ).bind(id, `evt-${id}`, channel, email).run();
+  await db
+    .prepare(
+      `INSERT INTO notifications (id, event_key, channel, recipient_email, template) VALUES (?, ?, ?, ?, 'booking.confirmed')`,
+    )
+    .bind(id, `evt-${id}`, channel, email)
+    .run();
 }
 
 describe('processNotificationQueue (used by the cron trigger)', () => {
@@ -34,13 +37,19 @@ describe('processNotificationQueue (used by the cron trigger)', () => {
     // The CALENDAR row is not picked up: only EMAIL is delivered by this queue.
     expect(result).toEqual({ sent: 1, failed: 1, processed: 2 });
 
-    const ok = await db.db.prepare('SELECT status, attempts, sent_at FROM notifications WHERE id = ?').bind('ntf_ok').first<{ status: string; attempts: number; sent_at: string | null }>();
+    const ok = await db.db
+      .prepare('SELECT status, attempts, sent_at FROM notifications WHERE id = ?')
+      .bind('ntf_ok')
+      .first<{ status: string; attempts: number; sent_at: string | null }>();
     expect(ok).toMatchObject({ status: 'SENT', attempts: 1 });
     const sentFrom = JSON.parse(String(fetchMock.mock.calls[0]![1]!.body)).from;
     expect(sentFrom).toBe('Mentorship Platform <onboarding@resend.dev>');
     expect(ok!.sent_at).toBeTruthy();
 
-    const bad = await db.db.prepare('SELECT status, attempts, next_retry_at FROM notifications WHERE id = ?').bind('ntf_bad').first<{ status: string; attempts: number; next_retry_at: string | null }>();
+    const bad = await db.db
+      .prepare('SELECT status, attempts, next_retry_at FROM notifications WHERE id = ?')
+      .bind('ntf_bad')
+      .first<{ status: string; attempts: number; next_retry_at: string | null }>();
     expect(bad).toMatchObject({ status: 'FAILED', attempts: 1 });
     expect(new Date(bad!.next_retry_at!).getTime()).toBeGreaterThan(Date.now());
 

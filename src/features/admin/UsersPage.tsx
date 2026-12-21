@@ -13,7 +13,14 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { hasPermission, ROLE_LABELS } from '@/lib/rbac';
 import { isValidEmail } from '@/lib/validators';
 import { CANONICAL_TIMEZONE } from '@/lib/timezone';
-import { useUsers, useAuditLog, useInviteUser, useUpdateUserRole, useUpdateUserStatus, useTransferOwnership } from '@/hooks/useUsers';
+import {
+  useUsers,
+  useAuditLog,
+  useInviteUser,
+  useUpdateUserRole,
+  useUpdateUserStatus,
+  useTransferOwnership,
+} from '@/hooks/useUsers';
 import type { Role, UserDTO, UserStatus } from '@/types/domain';
 
 const ROLE_OPTIONS: ReadonlyArray<{ value: Role; label: string }> = [
@@ -52,7 +59,10 @@ export function UsersPage() {
   const [confirmEmail, setConfirmEmail] = useState('');
   const [transferError, setTransferError] = useState<string | null>(null);
 
-  const filters = useMemo(() => ({ role: roleFilter, status: statusFilter, search }), [roleFilter, statusFilter, search]);
+  const filters = useMemo(
+    () => ({ role: roleFilter, status: statusFilter, search }),
+    [roleFilter, statusFilter, search],
+  );
   const { data: users = [], isLoading: loading, error: loadError, refetch } = useUsers(token, filters);
   const { data: auditAll = [] } = useAuditLog(token);
   const auditEvents = useMemo(() => auditAll.slice(0, 8), [auditAll]);
@@ -64,16 +74,19 @@ export function UsersPage() {
 
   const canTransferOwnership = actor ? hasPermission(actor.role, 'ownership.manage') : false;
 
-  const counts = useMemo(() => ({
-    total: users.length,
-    active: users.filter((u) => u.status === 'ACTIVE').length,
-    invited: users.filter((u) => u.status === 'INVITED').length,
-    suspended: users.filter((u) => u.status === 'SUSPENDED').length,
-    founders: users.filter((u) => u.role === 'FOUNDER' && u.status === 'ACTIVE').length,
-  }), [users]);
+  const counts = useMemo(
+    () => ({
+      total: users.length,
+      active: users.filter((u) => u.status === 'ACTIVE').length,
+      invited: users.filter((u) => u.status === 'INVITED').length,
+      suspended: users.filter((u) => u.status === 'SUSPENDED').length,
+      founders: users.filter((u) => u.role === 'FOUNDER' && u.status === 'ACTIVE').length,
+    }),
+    [users],
+  );
 
   const assignableInviteRoles = useMemo(
-    () => ROLE_OPTIONS.filter((opt) => actor?.role === 'FOUNDER' ? true : opt.value !== 'FOUNDER'),
+    () => ROLE_OPTIONS.filter((opt) => (actor?.role === 'FOUNDER' ? true : opt.value !== 'FOUNDER')),
     [actor?.role],
   );
 
@@ -86,8 +99,14 @@ export function UsersPage() {
   async function handleInviteSubmit(e: FormEvent) {
     e.preventDefault();
     setInviteError(null);
-    if (!isValidEmail(inviteEmail)) { setInviteError('Enter a valid email address.'); return; }
-    if (inviteName.trim().length < 2) { setInviteError('Full name must be at least 2 characters.'); return; }
+    if (!isValidEmail(inviteEmail)) {
+      setInviteError('Enter a valid email address.');
+      return;
+    }
+    if (inviteName.trim().length < 2) {
+      setInviteError('Full name must be at least 2 characters.');
+      return;
+    }
 
     inviteMutation.mutate(
       { email: inviteEmail, fullName: inviteName, role: inviteRole, timezone: CANONICAL_TIMEZONE },
@@ -113,8 +132,14 @@ export function UsersPage() {
     roleChangeMutation.mutate(
       { userId: target.id, role: nextRole },
       {
-        onSuccess: () => { setActionSuccess(`Updated ${target.email} to ${ROLE_LABELS[nextRole]}.`); setBusyUserId(null); },
-        onError: (err) => { setActionError(err.message); setBusyUserId(null); },
+        onSuccess: () => {
+          setActionSuccess(`Updated ${target.email} to ${ROLE_LABELS[nextRole]}.`);
+          setBusyUserId(null);
+        },
+        onError: (err) => {
+          setActionError(err.message);
+          setBusyUserId(null);
+        },
       },
     );
   }
@@ -128,12 +153,17 @@ export function UsersPage() {
       { userId: target.id, status: nextStatus },
       {
         onSuccess: () => {
-          setActionSuccess(nextStatus === 'SUSPENDED'
-            ? `Suspended ${target.email} and revoked active sessions.`
-            : `Reactivated ${target.email}.`);
+          setActionSuccess(
+            nextStatus === 'SUSPENDED'
+              ? `Suspended ${target.email} and revoked active sessions.`
+              : `Reactivated ${target.email}.`,
+          );
           setBusyUserId(null);
         },
-        onError: (err) => { setActionError(err.message); setBusyUserId(null); },
+        onError: (err) => {
+          setActionError(err.message);
+          setBusyUserId(null);
+        },
       },
     );
   }
@@ -177,7 +207,10 @@ export function UsersPage() {
           <Button
             variant="primary"
             size="sm"
-            onClick={() => { setInviteError(null); setInviteOpen(true); }}
+            onClick={() => {
+              setInviteError(null);
+              setInviteOpen(true);
+            }}
             leftIcon={<UserPlus className="h-4 w-4" aria-hidden="true" />}
           >
             Invite user
@@ -211,7 +244,12 @@ export function UsersPage() {
       {/* Filters */}
       <Card>
         <div className="grid gap-3 md:grid-cols-3">
-          <Input label="Search" placeholder="Name or email..." value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Input
+            label="Search"
+            placeholder="Name or email..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
           <Select
             label="Role"
             value={roleFilter}
@@ -269,8 +307,7 @@ export function UsersPage() {
                     <tr key={u.id} className="hover:bg-surface-muted/40">
                       <td className="px-4 py-3">
                         <p className="font-medium text-ink">
-                          {u.fullName}{' '}
-                          {u.id === actor?.id && <span className="text-xs text-ink-muted">(you)</span>}
+                          {u.fullName} {u.id === actor?.id && <span className="text-xs text-ink-muted">(you)</span>}
                         </p>
                         <p className="text-xs text-ink-muted">{u.email}</p>
                       </td>
@@ -283,11 +320,15 @@ export function UsersPage() {
                           className="min-h-[36px] rounded-md border border-border bg-surface-elevated px-2.5 text-xs font-medium text-ink disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           {roleOpts.map((opt) => (
-                            <option key={opt.value} value={opt.value} disabled={opt.disabled}>{opt.label}</option>
+                            <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+                              {opt.label}
+                            </option>
                           ))}
                         </select>
                       </td>
-                      <td className="px-4 py-3"><Badge tone={STATUS_BADGE_TONE[u.status]}>{u.status}</Badge></td>
+                      <td className="px-4 py-3">
+                        <Badge tone={STATUS_BADGE_TONE[u.status]}>{u.status}</Badge>
+                      </td>
                       <td className="px-4 py-3 text-xs text-ink-muted">{u.timezone}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-2">
@@ -295,7 +336,11 @@ export function UsersPage() {
                             <Button
                               variant="ghost"
                               size="sm"
-                              onClick={() => { setTransferTarget(u); setConfirmEmail(''); setTransferError(null); }}
+                              onClick={() => {
+                                setTransferTarget(u);
+                                setConfirmEmail('');
+                                setTransferError(null);
+                              }}
                               leftIcon={<Crown className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />}
                             >
                               Transfer
@@ -346,7 +391,9 @@ export function UsersPage() {
                       className="min-h-[44px] rounded-md border border-border bg-surface-elevated px-3 text-sm font-medium text-ink disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {roleOpts.map((opt) => (
-                        <option key={opt.value} value={opt.value} disabled={opt.disabled}>{opt.label}</option>
+                        <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+                          {opt.label}
+                        </option>
                       ))}
                     </select>
                     <span className="text-xs text-ink-muted">{u.timezone}</span>
@@ -366,7 +413,11 @@ export function UsersPage() {
                       <Button
                         variant="secondary"
                         size="sm"
-                        onClick={() => { setTransferTarget(u); setConfirmEmail(''); setTransferError(null); }}
+                        onClick={() => {
+                          setTransferTarget(u);
+                          setConfirmEmail('');
+                          setTransferError(null);
+                        }}
                       >
                         Transfer ownership
                       </Button>
@@ -394,7 +445,9 @@ export function UsersPage() {
               <li key={ev.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                 <div className="min-w-0">
                   <p className="font-medium text-ink">{ev.summary}</p>
-                  <p className="text-xs text-ink-muted">{ev.action} · by {ROLE_LABELS[ev.actorRole]}</p>
+                  <p className="text-xs text-ink-muted">
+                    {ev.action} · by {ROLE_LABELS[ev.actorRole]}
+                  </p>
                 </div>
                 <span className="text-xs text-ink-muted">{new Date(ev.timestampUtc).toLocaleTimeString()}</span>
               </li>
@@ -404,21 +457,47 @@ export function UsersPage() {
       </Card>
 
       {/* Invite User Modal */}
-      <Modal open={inviteOpen} title="Invite User" description="Invited users sign in using Email OTP once their account is added." onClose={() => setInviteOpen(false)}>
+      <Modal
+        open={inviteOpen}
+        title="Invite User"
+        description="Invited users sign in using Email OTP once their account is added."
+        onClose={() => setInviteOpen(false)}
+      >
         <form onSubmit={handleInviteSubmit} className="space-y-4" noValidate>
           {inviteError && <Alert tone="error">{inviteError}</Alert>}
-          <Input label="Full name" placeholder="e.g. Neha Sharma" value={inviteName} onChange={(e) => setInviteName(e.target.value)} required />
-          <Input label="Email address" type="email" placeholder="neha@example.com" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} required />
+          <Input
+            label="Full name"
+            placeholder="e.g. Neha Sharma"
+            value={inviteName}
+            onChange={(e) => setInviteName(e.target.value)}
+            required
+          />
+          <Input
+            label="Email address"
+            type="email"
+            placeholder="neha@example.com"
+            value={inviteEmail}
+            onChange={(e) => setInviteEmail(e.target.value)}
+            required
+          />
           <Select
             label="Role"
             value={inviteRole}
             onChange={(e) => setInviteRole(e.target.value as Role)}
             options={assignableInviteRoles}
-            hint={actor?.role === 'CO_FOUNDER' ? 'Only the primary Founder can invite another Founder.' : 'Choose the least-privileged role needed.'}
+            hint={
+              actor?.role === 'CO_FOUNDER'
+                ? 'Only the primary Founder can invite another Founder.'
+                : 'Choose the least-privileged role needed.'
+            }
           />
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setInviteOpen(false)}>Cancel</Button>
-            <Button type="submit" isLoading={inviteMutation.isPending}>Send invite</Button>
+            <Button variant="secondary" onClick={() => setInviteOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" isLoading={inviteMutation.isPending}>
+              Send invite
+            </Button>
           </div>
         </form>
       </Modal>
@@ -433,13 +512,25 @@ export function UsersPage() {
         {transferTarget && (
           <form onSubmit={handleTransferSubmit} className="space-y-4" noValidate>
             <Alert tone="warning" title="Sensitive ownership operation">
-              Type <strong>{transferTarget.email}</strong> to confirm transferring primary ownership to {transferTarget.fullName}.
+              Type <strong>{transferTarget.email}</strong> to confirm transferring primary ownership to{' '}
+              {transferTarget.fullName}.
             </Alert>
             {transferError && <Alert tone="error">{transferError}</Alert>}
-            <Input label="Confirm recipient email" type="email" value={confirmEmail} onChange={(e) => setConfirmEmail(e.target.value)} placeholder={transferTarget.email} required />
+            <Input
+              label="Confirm recipient email"
+              type="email"
+              value={confirmEmail}
+              onChange={(e) => setConfirmEmail(e.target.value)}
+              placeholder={transferTarget.email}
+              required
+            />
             <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setTransferTarget(null)}>Cancel</Button>
-              <Button type="submit" variant="danger" isLoading={transferMutation.isPending}>Confirm transfer</Button>
+              <Button variant="secondary" onClick={() => setTransferTarget(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="danger" isLoading={transferMutation.isPending}>
+                Confirm transfer
+              </Button>
             </div>
           </form>
         )}

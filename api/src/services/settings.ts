@@ -27,7 +27,11 @@ const DEFAULTS: PlatformSettings = {
 };
 
 function tryParse(val: string): unknown {
-  try { return JSON.parse(val); } catch { return val; }
+  try {
+    return JSON.parse(val);
+  } catch {
+    return val;
+  }
 }
 
 export async function loadSettings(db: DrizzleDb): Promise<PlatformSettings> {

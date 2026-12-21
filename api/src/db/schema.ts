@@ -1,4 +1,13 @@
-import { sqliteTable, text, integer, real, primaryKey, uniqueIndex, index, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
+import {
+  sqliteTable,
+  text,
+  integer,
+  real,
+  primaryKey,
+  uniqueIndex,
+  index,
+  type AnySQLiteColumn,
+} from 'drizzle-orm/sqlite-core';
 
 const now = () => new Date().toISOString();
 
@@ -8,120 +17,165 @@ export const users = sqliteTable('users', {
   fullName: text('full_name').notNull(),
   role: text('role', { enum: ['FOUNDER', 'CO_FOUNDER', 'INTERVIEWER', 'CANDIDATE'] }).notNull(),
   emailVerified: integer('email_verified', { mode: 'boolean' }).notNull().default(false),
-  status: text('status', { enum: ['ACTIVE', 'SUSPENDED', 'INVITED'] }).notNull().default('INVITED'),
+  status: text('status', { enum: ['ACTIVE', 'SUSPENDED', 'INVITED'] })
+    .notNull()
+    .default('INVITED'),
   timezone: text('timezone').notNull().default('Asia/Kolkata'),
   lastLoginAt: text('last_login_at'),
   createdAt: text('created_at').notNull().$defaultFn(now),
   updatedAt: text('updated_at').notNull().$defaultFn(now),
 });
 
-export const sessions = sqliteTable('sessions', {
-  tokenHash: text('token_hash').primaryKey(),
-  userId: text('user_id').notNull().references(() => users.id),
-  expiresAt: text('expires_at').notNull(),
-  revokedAt: text('revoked_at'),
-  createdAt: text('created_at').notNull().$defaultFn(now),
-}, (t) => [
-  index('idx_sessions_user').on(t.userId),
-]);
+export const sessions = sqliteTable(
+  'sessions',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    expiresAt: text('expires_at').notNull(),
+    revokedAt: text('revoked_at'),
+    createdAt: text('created_at').notNull().$defaultFn(now),
+  },
+  (t) => [index('idx_sessions_user').on(t.userId)],
+);
 
-export const authChallenges = sqliteTable('auth_challenges', {
-  id: text('id').primaryKey(),
-  email: text('email').notNull(),
-  codeHash: text('code_hash').notNull(),
-  expiresAt: text('expires_at').notNull(),
-  attempts: integer('attempts').notNull().default(0),
-  consumedAt: text('consumed_at'),
-  createdAt: text('created_at').notNull().$defaultFn(now),
-}, (t) => [
-  index('idx_auth_challenges_email').on(t.email, t.consumedAt),
-]);
+export const authChallenges = sqliteTable(
+  'auth_challenges',
+  {
+    id: text('id').primaryKey(),
+    email: text('email').notNull(),
+    codeHash: text('code_hash').notNull(),
+    expiresAt: text('expires_at').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    consumedAt: text('consumed_at'),
+    createdAt: text('created_at').notNull().$defaultFn(now),
+  },
+  (t) => [index('idx_auth_challenges_email').on(t.email, t.consumedAt)],
+);
 
-export const interviewSlots = sqliteTable('interview_slots', {
-  id: text('id').primaryKey(),
-  dateIst: text('date_ist').notNull(),
-  startUtc: text('start_utc').notNull(),
-  endUtc: text('end_utc').notNull(),
-  durationMin: integer('duration_min').notNull(),
-  bufferMin: integer('buffer_min').notNull().default(15),
-  capacity: integer('capacity').notNull().default(2),
-  bookedCount: integer('booked_count').notNull().default(0),
-  slotType: text('slot_type', { enum: ['INTERVIEW', 'BREAK'] }).notNull(),
-  label: text('label').notNull(),
-  status: text('status', { enum: ['OPEN', 'FULL', 'BLOCKED', 'CANCELLED'] }).notNull().default('OPEN'),
-  bookingDeadlineUtc: text('booking_deadline_utc').notNull(),
-  createdAt: text('created_at').notNull().$defaultFn(now),
-  updatedAt: text('updated_at').notNull().$defaultFn(now),
-}, (t) => [
-  index('idx_slots_date').on(t.dateIst),
-  index('idx_slots_status').on(t.status, t.dateIst),
-]);
+export const interviewSlots = sqliteTable(
+  'interview_slots',
+  {
+    id: text('id').primaryKey(),
+    dateIst: text('date_ist').notNull(),
+    startUtc: text('start_utc').notNull(),
+    endUtc: text('end_utc').notNull(),
+    durationMin: integer('duration_min').notNull(),
+    bufferMin: integer('buffer_min').notNull().default(15),
+    capacity: integer('capacity').notNull().default(2),
+    bookedCount: integer('booked_count').notNull().default(0),
+    slotType: text('slot_type', { enum: ['INTERVIEW', 'BREAK'] }).notNull(),
+    label: text('label').notNull(),
+    status: text('status', { enum: ['OPEN', 'FULL', 'BLOCKED', 'CANCELLED'] })
+      .notNull()
+      .default('OPEN'),
+    bookingDeadlineUtc: text('booking_deadline_utc').notNull(),
+    createdAt: text('created_at').notNull().$defaultFn(now),
+    updatedAt: text('updated_at').notNull().$defaultFn(now),
+  },
+  (t) => [index('idx_slots_date').on(t.dateIst), index('idx_slots_status').on(t.status, t.dateIst)],
+);
 
-export const slotInterviewers = sqliteTable('slot_interviewers', {
-  slotId: text('slot_id').notNull().references(() => interviewSlots.id, { onDelete: 'cascade' }),
-  interviewerId: text('interviewer_id').notNull().references(() => users.id),
-}, (t) => [
-  primaryKey({ columns: [t.slotId, t.interviewerId] }),
-]);
+export const slotInterviewers = sqliteTable(
+  'slot_interviewers',
+  {
+    slotId: text('slot_id')
+      .notNull()
+      .references(() => interviewSlots.id, { onDelete: 'cascade' }),
+    interviewerId: text('interviewer_id')
+      .notNull()
+      .references(() => users.id),
+  },
+  (t) => [primaryKey({ columns: [t.slotId, t.interviewerId] })],
+);
 
-export const bookings = sqliteTable('bookings', {
-  id: text('id').primaryKey(),
-  slotId: text('slot_id').notNull().references(() => interviewSlots.id),
-  candidateId: text('candidate_id').notNull().references(() => users.id),
-  interviewerId: text('interviewer_id').references(() => users.id),
-  status: text('status', { enum: ['CONFIRMED', 'CANCELLED', 'RESCHEDULED', 'COMPLETED', 'NO_SHOW'] }).notNull().default('CONFIRMED'),
-  attendance: text('attendance', { enum: ['PENDING', 'PRESENT', 'LATE', 'NO_SHOW', 'EXCUSED'] }).notNull().default('PENDING'),
-  topicNote: text('topic_note').notNull().default(''),
-  cancelReason: text('cancel_reason').notNull().default(''),
-  calendarEventId: text('calendar_event_id'),
-  calendarSyncStatus: text('calendar_sync_status').notNull().default('NOT_STARTED'),
-  rescheduledFromId: text('rescheduled_from_id').references((): AnySQLiteColumn => bookings.id),
-  idempotencyKey: text('idempotency_key').notNull(),
-  createdAt: text('created_at').notNull().$defaultFn(now),
-  updatedAt: text('updated_at').notNull().$defaultFn(now),
-}, (t) => [
-  uniqueIndex('idx_bookings_slot_candidate_status').on(t.slotId, t.candidateId, t.status),
-  index('idx_bookings_candidate').on(t.candidateId, t.status),
-  index('idx_bookings_slot').on(t.slotId, t.status),
-  uniqueIndex('idx_bookings_idempotency').on(t.idempotencyKey),
-]);
+export const bookings = sqliteTable(
+  'bookings',
+  {
+    id: text('id').primaryKey(),
+    slotId: text('slot_id')
+      .notNull()
+      .references(() => interviewSlots.id),
+    candidateId: text('candidate_id')
+      .notNull()
+      .references(() => users.id),
+    interviewerId: text('interviewer_id').references(() => users.id),
+    status: text('status', { enum: ['CONFIRMED', 'CANCELLED', 'RESCHEDULED', 'COMPLETED', 'NO_SHOW'] })
+      .notNull()
+      .default('CONFIRMED'),
+    attendance: text('attendance', { enum: ['PENDING', 'PRESENT', 'LATE', 'NO_SHOW', 'EXCUSED'] })
+      .notNull()
+      .default('PENDING'),
+    topicNote: text('topic_note').notNull().default(''),
+    cancelReason: text('cancel_reason').notNull().default(''),
+    calendarEventId: text('calendar_event_id'),
+    calendarSyncStatus: text('calendar_sync_status').notNull().default('NOT_STARTED'),
+    rescheduledFromId: text('rescheduled_from_id').references((): AnySQLiteColumn => bookings.id),
+    idempotencyKey: text('idempotency_key').notNull(),
+    createdAt: text('created_at').notNull().$defaultFn(now),
+    updatedAt: text('updated_at').notNull().$defaultFn(now),
+  },
+  (t) => [
+    uniqueIndex('idx_bookings_slot_candidate_status').on(t.slotId, t.candidateId, t.status),
+    index('idx_bookings_candidate').on(t.candidateId, t.status),
+    index('idx_bookings_slot').on(t.slotId, t.status),
+    uniqueIndex('idx_bookings_idempotency').on(t.idempotencyKey),
+  ],
+);
 
-export const evaluations = sqliteTable('evaluations', {
-  id: text('id').primaryKey(),
-  bookingId: text('booking_id').notNull().references(() => bookings.id),
-  interviewerId: text('interviewer_id').notNull().references(() => users.id),
-  criteriaScores: text('criteria_scores').notNull().default('[]'),
-  overallScore: real('overall_score').notNull().default(0),
-  outcome: text('outcome', { enum: ['STRONG_YES', 'YES', 'MAYBE', 'NO', 'NEEDS_FOLLOWUP'] }).notNull(),
-  privateNotes: text('private_notes').notNull().default(''),
-  candidateFeedback: text('candidate_feedback').notNull().default(''),
-  isPublished: integer('is_published', { mode: 'boolean' }).notNull().default(false),
-  publishedAt: text('published_at'),
-  publishedBy: text('published_by').references(() => users.id),
-  createdAt: text('created_at').notNull().$defaultFn(now),
-  updatedAt: text('updated_at').notNull().$defaultFn(now),
-}, (t) => [
-  uniqueIndex('idx_evaluations_booking_interviewer').on(t.bookingId, t.interviewerId),
-]);
+export const evaluations = sqliteTable(
+  'evaluations',
+  {
+    id: text('id').primaryKey(),
+    bookingId: text('booking_id')
+      .notNull()
+      .references(() => bookings.id),
+    interviewerId: text('interviewer_id')
+      .notNull()
+      .references(() => users.id),
+    criteriaScores: text('criteria_scores').notNull().default('[]'),
+    overallScore: real('overall_score').notNull().default(0),
+    outcome: text('outcome', { enum: ['STRONG_YES', 'YES', 'MAYBE', 'NO', 'NEEDS_FOLLOWUP'] }).notNull(),
+    privateNotes: text('private_notes').notNull().default(''),
+    candidateFeedback: text('candidate_feedback').notNull().default(''),
+    isPublished: integer('is_published', { mode: 'boolean' }).notNull().default(false),
+    publishedAt: text('published_at'),
+    publishedBy: text('published_by').references(() => users.id),
+    createdAt: text('created_at').notNull().$defaultFn(now),
+    updatedAt: text('updated_at').notNull().$defaultFn(now),
+  },
+  (t) => [uniqueIndex('idx_evaluations_booking_interviewer').on(t.bookingId, t.interviewerId)],
+);
 
-export const waitlists = sqliteTable('waitlists', {
-  id: text('id').primaryKey(),
-  candidateId: text('candidate_id').notNull().references(() => users.id),
-  targetDateIst: text('target_date_ist').notNull(),
-  preferredSlotId: text('preferred_slot_id').references(() => interviewSlots.id),
-  status: text('status', { enum: ['WAITING', 'OFFERED', 'CONVERTED', 'EXPIRED', 'CANCELLED'] }).notNull().default('WAITING'),
-  position: integer('position').notNull(),
-  offerExpiresAt: text('offer_expires_at'),
-  createdAt: text('created_at').notNull().$defaultFn(now),
-  updatedAt: text('updated_at').notNull().$defaultFn(now),
-}, (t) => [
-  index('idx_waitlists_date').on(t.targetDateIst, t.status),
-]);
+export const waitlists = sqliteTable(
+  'waitlists',
+  {
+    id: text('id').primaryKey(),
+    candidateId: text('candidate_id')
+      .notNull()
+      .references(() => users.id),
+    targetDateIst: text('target_date_ist').notNull(),
+    preferredSlotId: text('preferred_slot_id').references(() => interviewSlots.id),
+    status: text('status', { enum: ['WAITING', 'OFFERED', 'CONVERTED', 'EXPIRED', 'CANCELLED'] })
+      .notNull()
+      .default('WAITING'),
+    position: integer('position').notNull(),
+    offerExpiresAt: text('offer_expires_at'),
+    createdAt: text('created_at').notNull().$defaultFn(now),
+    updatedAt: text('updated_at').notNull().$defaultFn(now),
+  },
+  (t) => [index('idx_waitlists_date').on(t.targetDateIst, t.status)],
+);
 
 export const slotSwitchRequests = sqliteTable('slot_switch_requests', {
   id: text('id').primaryKey(),
-  requesterBookingId: text('requester_booking_id').notNull().references(() => bookings.id),
-  requesterId: text('requester_id').notNull().references(() => users.id),
+  requesterBookingId: text('requester_booking_id')
+    .notNull()
+    .references(() => bookings.id),
+  requesterId: text('requester_id')
+    .notNull()
+    .references(() => users.id),
   targetSlotId: text('target_slot_id').references(() => interviewSlots.id),
   counterpartyBookingId: text('counterparty_booking_id').references(() => bookings.id),
   reason: text('reason').notNull().default(''),
@@ -137,9 +191,13 @@ export const changeRequests = sqliteTable('change_requests', {
   title: text('title').notNull(),
   description: text('description').notNull().default(''),
   category: text('category').notNull().default(''),
-  priority: text('priority', { enum: ['P0', 'P1', 'P2', 'P3'] }).notNull().default('P2'),
+  priority: text('priority', { enum: ['P0', 'P1', 'P2', 'P3'] })
+    .notNull()
+    .default('P2'),
   status: text('status').notNull().default('PROPOSED'),
-  requestedBy: text('requested_by').notNull().references(() => users.id),
+  requestedBy: text('requested_by')
+    .notNull()
+    .references(() => users.id),
   assignedTo: text('assigned_to').references(() => users.id),
   devNotes: text('dev_notes').notNull().default(''),
   qaNotes: text('qa_notes').notNull().default(''),
@@ -150,12 +208,16 @@ export const changeRequests = sqliteTable('change_requests', {
 export const technicalDemos = sqliteTable('technical_demos', {
   id: text('id').primaryKey(),
   title: text('title').notNull(),
-  presenterId: text('presenter_id').notNull().references(() => users.id),
+  presenterId: text('presenter_id')
+    .notNull()
+    .references(() => users.id),
   startUtc: text('start_utc').notNull(),
   endUtc: text('end_utc').notNull(),
   meetingLink: text('meeting_link').notNull().default(''),
   attendeeIds: text('attendee_ids').notNull().default('[]'),
-  status: text('status', { enum: ['SCHEDULED', 'COMPLETED', 'CANCELLED'] }).notNull().default('SCHEDULED'),
+  status: text('status', { enum: ['SCHEDULED', 'COMPLETED', 'CANCELLED'] })
+    .notNull()
+    .default('SCHEDULED'),
   summaryNotes: text('summary_notes').notNull().default(''),
   calendarEventId: text('calendar_event_id'),
   calendarSyncStatus: text('calendar_sync_status').notNull().default('NOT_STARTED'),
@@ -163,38 +225,46 @@ export const technicalDemos = sqliteTable('technical_demos', {
   updatedAt: text('updated_at').notNull().$defaultFn(now),
 });
 
-export const notifications = sqliteTable('notifications', {
-  id: text('id').primaryKey(),
-  eventKey: text('event_key').notNull().unique(),
-  channel: text('channel', { enum: ['EMAIL', 'CALENDAR'] }).notNull(),
-  recipientEmail: text('recipient_email').notNull(),
-  template: text('template').notNull(),
-  payload: text('payload').notNull().default('{}'),
-  status: text('status', { enum: ['PENDING', 'SENT', 'FAILED', 'DEAD_LETTER'] }).notNull().default('PENDING'),
-  attempts: integer('attempts').notNull().default(0),
-  lastError: text('last_error').notNull().default(''),
-  nextRetryAt: text('next_retry_at'),
-  sentAt: text('sent_at'),
-  createdAt: text('created_at').notNull().$defaultFn(now),
-  updatedAt: text('updated_at').notNull().$defaultFn(now),
-}, (t) => [
-  index('idx_notifications_status').on(t.status, t.nextRetryAt),
-]);
+export const notifications = sqliteTable(
+  'notifications',
+  {
+    id: text('id').primaryKey(),
+    eventKey: text('event_key').notNull().unique(),
+    channel: text('channel', { enum: ['EMAIL', 'CALENDAR'] }).notNull(),
+    recipientEmail: text('recipient_email').notNull(),
+    template: text('template').notNull(),
+    payload: text('payload').notNull().default('{}'),
+    status: text('status', { enum: ['PENDING', 'SENT', 'FAILED', 'DEAD_LETTER'] })
+      .notNull()
+      .default('PENDING'),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('last_error').notNull().default(''),
+    nextRetryAt: text('next_retry_at'),
+    sentAt: text('sent_at'),
+    createdAt: text('created_at').notNull().$defaultFn(now),
+    updatedAt: text('updated_at').notNull().$defaultFn(now),
+  },
+  (t) => [index('idx_notifications_status').on(t.status, t.nextRetryAt)],
+);
 
-export const auditLogs = sqliteTable('audit_logs', {
-  id: text('id').primaryKey(),
-  timestampUtc: text('timestamp_utc').notNull().$defaultFn(now),
-  actorId: text('actor_id').notNull(),
-  actorRole: text('actor_role').notNull(),
-  action: text('action').notNull(),
-  entityType: text('entity_type').notNull(),
-  entityId: text('entity_id').notNull(),
-  summary: text('summary').notNull().default(''),
-  diffSanitized: text('diff_sanitized').notNull().default('{}'),
-}, (t) => [
-  index('idx_audit_action').on(t.action, t.timestampUtc),
-  index('idx_audit_entity').on(t.entityType, t.entityId),
-]);
+export const auditLogs = sqliteTable(
+  'audit_logs',
+  {
+    id: text('id').primaryKey(),
+    timestampUtc: text('timestamp_utc').notNull().$defaultFn(now),
+    actorId: text('actor_id').notNull(),
+    actorRole: text('actor_role').notNull(),
+    action: text('action').notNull(),
+    entityType: text('entity_type').notNull(),
+    entityId: text('entity_id').notNull(),
+    summary: text('summary').notNull().default(''),
+    diffSanitized: text('diff_sanitized').notNull().default('{}'),
+  },
+  (t) => [
+    index('idx_audit_action').on(t.action, t.timestampUtc),
+    index('idx_audit_entity').on(t.entityType, t.entityId),
+  ],
+);
 
 export const systemSettings = sqliteTable('system_settings', {
   key: text('key').primaryKey(),
