@@ -6,6 +6,8 @@ const PORT = 4321;
 // credentials are needed. The OTP code is read from the "Local dev OTP preview" the login page shows.
 export default defineConfig({
   testDir: './e2e',
+  // e2e/full is the real-backend suite (playwright.full.config.ts).
+  testIgnore: ['full/**'],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
