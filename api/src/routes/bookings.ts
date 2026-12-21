@@ -31,7 +31,7 @@ const interviewerUser = alias(schema.users, 'iu');
 const currentSlot = alias(schema.interviewSlots, 'cs');
 const targetSlot = alias(schema.interviewSlots, 'ts');
 
-const slotSummaryFields = {
+export const slotSummaryFields = {
   dateIst: slots.dateIst,
   startUtc: slots.startUtc,
   endUtc: slots.endUtc,
@@ -39,7 +39,7 @@ const slotSummaryFields = {
   label: slots.label,
 };
 
-function toBookingDTO(b: BookingRow, slot: SlotSummary | null, withIdentity: boolean, ident?: Identity | null) {
+export function toBookingDTO(b: BookingRow, slot: SlotSummary | null, withIdentity: boolean, ident?: Identity | null) {
   const dto: Record<string, unknown> = {
     id: b.id,
     slotId: b.slotId,

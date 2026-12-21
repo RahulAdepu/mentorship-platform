@@ -13,6 +13,7 @@ import { loadSettings } from '../services/settings';
 import { enqueueNotifications, notificationsForBooking } from '../services/notifications';
 import { getDb, type DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
+import { slotSummaryFields, toBookingDTO } from './bookings';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
 
@@ -69,6 +70,67 @@ function toAdminWaitlistDTO(row: {
   };
 }
 
+/** A booking as the admin pages see it: the full BookingDTO plus candidate/interviewer identity. */
+async function adminBookingDTO(db: DrizzleDb, bookingId: string) {
+  const row = await db
+    .select({
+      b: schema.bookings,
+      s: slotSummaryFields,
+      candidateName: candidateUser.fullName,
+      candidateEmail: candidateUser.email,
+      interviewerName: interviewerUser.fullName,
+    })
+    .from(schema.bookings)
+    .leftJoin(slots, eq(schema.bookings.slotId, slots.id))
+    .leftJoin(candidateUser, eq(schema.bookings.candidateId, candidateUser.id))
+    .leftJoin(interviewerUser, eq(schema.bookings.interviewerId, interviewerUser.id))
+    .where(eq(schema.bookings.id, bookingId))
+    .get();
+  if (!row) throw new AppError('NOT_FOUND', 'Booking not found.');
+  return toBookingDTO(row.b, row.s, true, row);
+}
+
+function adminSwitchRequestQuery(db: DrizzleDb) {
+  return db
+    .select({
+      r: schema.slotSwitchRequests,
+      currentDate: currentSlot.dateIst,
+      currentLabel: currentSlot.label,
+      targetDate: targetSlot.dateIst,
+      targetLabel: targetSlot.label,
+      requesterName: schema.users.fullName,
+    })
+    .from(schema.slotSwitchRequests)
+    .leftJoin(schema.bookings, eq(schema.slotSwitchRequests.requesterBookingId, schema.bookings.id))
+    .leftJoin(currentSlot, eq(schema.bookings.slotId, currentSlot.id))
+    .leftJoin(targetSlot, eq(schema.slotSwitchRequests.targetSlotId, targetSlot.id))
+    .leftJoin(schema.users, eq(schema.slotSwitchRequests.requesterId, schema.users.id));
+}
+
+function toAdminSwitchRequestDTO(row: {
+  r: typeof schema.slotSwitchRequests.$inferSelect;
+  currentDate: string | null;
+  currentLabel: string | null;
+  targetDate: string | null;
+  targetLabel: string | null;
+  requesterName: string | null;
+}) {
+  const r = row.r;
+  return {
+    id: r.id,
+    requesterBookingId: r.requesterBookingId,
+    requesterId: r.requesterId,
+    requesterName: row.requesterName ?? '',
+    currentSlotLabel: row.currentDate ? `${row.currentDate} · ${row.currentLabel}` : '',
+    targetSlotId: r.targetSlotId || null,
+    targetSlotLabel: row.targetDate ? `${row.targetDate} · ${row.targetLabel}` : null,
+    reason: r.reason ?? '',
+    status: r.status,
+    reviewNote: r.reviewNote ?? '',
+    createdAt: r.createdAt,
+  };
+}
+
 async function getUserEmail(db: DrizzleDb, userId: string): Promise<string | null> {
   const u = await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, userId)).get();
   return u ? u.email : null;
@@ -108,6 +170,11 @@ export function adminRoutes() {
       Number(slot.bookedCount ?? 0) >= Number(slot.capacity ?? 0)
     ) {
       throw new AppError('SLOT_FULL', 'This slot is unavailable for booking.');
+    }
+    // Admins may skip the booking deadline and the closed flag, but not book an interview that
+    // has already started (docs/API_CONTRACT.md, admin.manualBooking).
+    if (new Date(slot.startUtc).getTime() <= Date.now()) {
+      throw new AppError('CUTOFF_PASSED', 'This slot has already started.');
     }
 
     const settings = await loadSettings(ddb);
@@ -163,46 +230,8 @@ export function adminRoutes() {
       `Booked ${candidate.email} into ${slot.dateIst} ${slot.label}`,
     );
 
-    const row = await ddb
-      .select({
-        b: schema.bookings,
-        dateIst: slots.dateIst,
-        startUtc: slots.startUtc,
-        endUtc: slots.endUtc,
-        label: slots.label,
-        candidateName: candidateUser.fullName,
-        candidateEmail: candidateUser.email,
-        interviewerName: interviewerUser.fullName,
-      })
-      .from(schema.bookings)
-      .leftJoin(slots, eq(schema.bookings.slotId, slots.id))
-      .leftJoin(candidateUser, eq(schema.bookings.candidateId, candidateUser.id))
-      .leftJoin(interviewerUser, eq(schema.bookings.interviewerId, interviewerUser.id))
-      .where(eq(schema.bookings.id, bookingId))
-      .get();
-    const b = row!.b;
-    return ok(
-      c,
-      {
-        id: b.id,
-        slotId: b.slotId,
-        slotDateIst: row!.dateIst ?? '',
-        slotStartUtc: row!.startUtc ?? '',
-        slotEndUtc: row!.endUtc ?? '',
-        slotLabel: row!.label ?? '',
-        candidateId: b.candidateId,
-        candidateName: row!.candidateName ?? '',
-        candidateEmail: row!.candidateEmail ?? '',
-        interviewerId: b.interviewerId || null,
-        interviewerName: row!.interviewerName ?? null,
-        status: b.status,
-        attendance: b.attendance,
-        topicNote: b.topicNote ?? '',
-        createdAt: b.createdAt,
-        updatedAt: b.updatedAt,
-      },
-      201,
-    );
+    // Full BookingDTO (slotDurationMin, cancelReason, calendarSyncStatus, rescheduledFromId were missing).
+    return ok(c, await adminBookingDTO(ddb, bookingId), 201);
   });
 
   app.post('/bookings/:id/assign', async (c) => {
@@ -221,7 +250,7 @@ export function adminRoutes() {
 
     const interviewerId = body.interviewerId ? String(body.interviewerId) : null;
     if (interviewerId === (booking.interviewerId || null)) {
-      return ok(c, { unchanged: true });
+      return ok(c, await adminBookingDTO(ddb, bookingId));
     }
 
     if (interviewerId) {
@@ -283,7 +312,8 @@ export function adminRoutes() {
       await appendAudit(ddb, actor, 'bookings.assignInterviewer', 'bookings', bookingId, 'Removed the interviewer');
     }
 
-    return ok(c, { assigned: true, interviewerId });
+    // The admin client expects the updated BookingDTO (src/services/contract.ts assignInterviewer).
+    return ok(c, await adminBookingDTO(ddb, bookingId));
   });
 
   app.get('/waitlists', async (c) => {
@@ -364,42 +394,8 @@ export function adminRoutes() {
     authorize(actor.role, 'switch_requests.approve');
     const ddb = getDb(c.env.DB);
 
-    const rows = await ddb
-      .select({
-        r: schema.slotSwitchRequests,
-        currentDate: currentSlot.dateIst,
-        currentLabel: currentSlot.label,
-        targetDate: targetSlot.dateIst,
-        targetLabel: targetSlot.label,
-        requesterName: schema.users.fullName,
-      })
-      .from(schema.slotSwitchRequests)
-      .leftJoin(schema.bookings, eq(schema.slotSwitchRequests.requesterBookingId, schema.bookings.id))
-      .leftJoin(currentSlot, eq(schema.bookings.slotId, currentSlot.id))
-      .leftJoin(targetSlot, eq(schema.slotSwitchRequests.targetSlotId, targetSlot.id))
-      .leftJoin(schema.users, eq(schema.slotSwitchRequests.requesterId, schema.users.id))
-      .orderBy(desc(schema.slotSwitchRequests.createdAt))
-      .all();
-
-    return ok(
-      c,
-      rows.map((row) => {
-        const r = row.r;
-        return {
-          id: r.id,
-          requesterBookingId: r.requesterBookingId,
-          requesterId: r.requesterId,
-          requesterName: row.requesterName ?? '',
-          currentSlotLabel: row.currentDate ? `${row.currentDate} · ${row.currentLabel}` : '',
-          targetSlotId: r.targetSlotId || null,
-          targetSlotLabel: row.targetDate ? `${row.targetDate} · ${row.targetLabel}` : null,
-          reason: r.reason ?? '',
-          status: r.status,
-          reviewNote: r.reviewNote ?? '',
-          createdAt: r.createdAt,
-        };
-      }),
-    );
+    const rows = await adminSwitchRequestQuery(ddb).orderBy(desc(schema.slotSwitchRequests.createdAt)).all();
+    return ok(c, rows.map(toAdminSwitchRequestDTO));
   });
 
   app.post('/switch-requests/:id/review', async (c) => {
@@ -453,6 +449,10 @@ export function adminRoutes() {
         Number(newSlot.bookedCount ?? 0) >= Number(newSlot.capacity ?? 0)
       ) {
         throw new AppError('SLOT_FULL', 'Target slot is unavailable.');
+      }
+      // Requests can wait for review past the target's start; never move a booking into the past.
+      if (new Date(newSlot.startUtc).getTime() <= Date.now()) {
+        throw new AppError('CUTOFF_PASSED', 'The requested slot has already started.');
       }
 
       const newBookingId = generateId('bkg');
@@ -520,7 +520,9 @@ export function adminRoutes() {
       reqId,
       `${approve ? 'APPROVED' : 'REJECTED'}${note ? ': ' + note : ''}`,
     );
-    return ok(c, { status: approve ? 'APPROVED' : 'REJECTED', reviewNote: note });
+    // The admin client expects the reviewed SlotSwitchRequestDTO (contract.ts reviewSwitchRequest).
+    const reviewed = await adminSwitchRequestQuery(ddb).where(eq(schema.slotSwitchRequests.id, reqId)).get();
+    return ok(c, toAdminSwitchRequestDTO(reviewed!));
   });
 
   return app;

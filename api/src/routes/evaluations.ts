@@ -121,7 +121,10 @@ function toAssignedDTO(r: AssignedRow, attendanceFallback: boolean) {
     status: b.status,
     attendance: attendanceFallback ? (b.attendance ?? 'PENDING') : b.attendance,
     topicNote: b.topicNote ?? '',
+    // BookingDTO fields the interviewer pages share with every other booking list.
+    cancelReason: b.cancelReason ?? '',
     calendarSyncStatus: b.calendarSyncStatus ?? 'NOT_STARTED',
+    rescheduledFromId: b.rescheduledFromId || null,
     createdAt: b.createdAt,
     updatedAt: b.updatedAt,
   };
