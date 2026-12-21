@@ -6,11 +6,13 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Modal } from '@/components/ui/Modal';
 import { Select } from '@/components/ui/Select';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
 import { hasPermission, ROLE_LABELS } from '@/lib/rbac';
+import { getErrorMessage } from '@/lib/errorMessages';
 import { isValidEmail } from '@/lib/validators';
 import { CANONICAL_TIMEZONE } from '@/lib/timezone';
 import { formatIst } from '@/features/shared/format';
@@ -60,6 +62,9 @@ export function UsersPage() {
   const [confirmEmail, setConfirmEmail] = useState('');
   const [transferError, setTransferError] = useState<string | null>(null);
 
+  // Suspend confirmation
+  const [suspendTarget, setSuspendTarget] = useState<UserDTO | null>(null);
+
   const filters = useMemo(
     () => ({ role: roleFilter, status: statusFilter, search }),
     [roleFilter, statusFilter, search],
@@ -97,6 +102,24 @@ export function UsersPage() {
     return hasPermission(actor.role, 'users.manage');
   }
 
+  /** Nobody can suspend themselves (it would end their own session and could lock the platform out). */
+  function canToggleStatus(target: UserDTO): boolean {
+    return canEditTarget(target) && target.id !== actor?.id;
+  }
+
+  function statusButtonProps(u: UserDTO) {
+    const isSelf = u.id === actor?.id;
+    return {
+      variant: u.status === 'SUSPENDED' ? ('secondary' as const) : ('danger' as const),
+      size: 'sm' as const,
+      disabled: !canToggleStatus(u) || busyUserId === u.id,
+      isLoading: busyUserId === u.id,
+      title: isSelf ? 'You cannot suspend your own account' : undefined,
+      onClick: () => requestStatusToggle(u),
+      children: u.status === 'SUSPENDED' ? 'Reactivate' : 'Suspend',
+    };
+  }
+
   async function handleInviteSubmit(e: FormEvent) {
     e.preventDefault();
     setInviteError(null);
@@ -120,7 +143,7 @@ export function UsersPage() {
           setActionSuccess(`Invited ${data.email} as ${ROLE_LABELS[data.role]}.`);
           setActionError(null);
         },
-        onError: (err) => setInviteError(err.message),
+        onError: (err) => setInviteError(getErrorMessage(err)),
       },
     );
   }
@@ -138,15 +161,22 @@ export function UsersPage() {
           setBusyUserId(null);
         },
         onError: (err) => {
-          setActionError(err.message);
+          setActionError(getErrorMessage(err));
           setBusyUserId(null);
         },
       },
     );
   }
 
+  /** Suspending asks first; reactivating is harmless and runs straight away. */
+  function requestStatusToggle(target: UserDTO) {
+    if (target.status === 'SUSPENDED') handleStatusToggle(target);
+    else setSuspendTarget(target);
+  }
+
   function handleStatusToggle(target: UserDTO) {
     const nextStatus = target.status === 'SUSPENDED' ? 'ACTIVE' : 'SUSPENDED';
+    setSuspendTarget(null);
     setActionError(null);
     setActionSuccess(null);
     setBusyUserId(target.id);
@@ -162,7 +192,7 @@ export function UsersPage() {
           setBusyUserId(null);
         },
         onError: (err) => {
-          setActionError(err.message);
+          setActionError(getErrorMessage(err));
           setBusyUserId(null);
         },
       },
@@ -182,7 +212,7 @@ export function UsersPage() {
           setActionSuccess(`Ownership transferred to ${data.newOwner.email}. Your role is now Co-Founder.`);
           await refreshSession();
         },
-        onError: (err) => setTransferError(err.message),
+        onError: (err) => setTransferError(getErrorMessage(err)),
       },
     );
   }
@@ -275,7 +305,7 @@ export function UsersPage() {
       {loading ? (
         <LoadingState label="Loading users..." />
       ) : loadError ? (
-        <ErrorState message={loadError.message} onRetry={() => void refetch()} />
+        <ErrorState title="Couldn't load users" error={loadError} onRetry={() => void refetch()} />
       ) : users.length === 0 ? (
         <EmptyState
           icon={<Search className="h-6 w-6" aria-hidden="true" />}
@@ -350,15 +380,7 @@ export function UsersPage() {
                                 Transfer
                               </Button>
                             )}
-                          <Button
-                            variant={u.status === 'SUSPENDED' ? 'secondary' : 'danger'}
-                            size="sm"
-                            disabled={!editable || isBusy}
-                            isLoading={isBusy}
-                            onClick={() => handleStatusToggle(u)}
-                          >
-                            {u.status === 'SUSPENDED' ? 'Reactivate' : 'Suspend'}
-                          </Button>
+                          <Button {...statusButtonProps(u)} />
                         </div>
                       </td>
                     </tr>
@@ -403,16 +425,7 @@ export function UsersPage() {
                     <span className="text-xs text-ink-muted">{u.timezone}</span>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant={u.status === 'SUSPENDED' ? 'secondary' : 'danger'}
-                      size="sm"
-                      className="flex-1"
-                      disabled={!editable || isBusy}
-                      isLoading={isBusy}
-                      onClick={() => handleStatusToggle(u)}
-                    >
-                      {u.status === 'SUSPENDED' ? 'Reactivate' : 'Suspend'}
-                    </Button>
+                    <Button className="flex-1" {...statusButtonProps(u)} />
                     {canTransferOwnership && u.id !== actor?.id && u.status === 'ACTIVE' && u.role !== 'CANDIDATE' && (
                       <Button
                         variant="secondary"
@@ -505,6 +518,16 @@ export function UsersPage() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(suspendTarget)}
+        title={`Suspend ${suspendTarget?.fullName ?? 'this user'}?`}
+        description={`${suspendTarget?.email ?? 'They'} will be signed out everywhere and cannot sign in until reactivated.`}
+        confirmLabel="Suspend user"
+        isLoading={statusMutation.isPending}
+        onConfirm={() => suspendTarget && handleStatusToggle(suspendTarget)}
+        onCancel={() => setSuspendTarget(null)}
+      />
 
       {/* Transfer Primary Ownership Modal */}
       <Modal

@@ -45,7 +45,19 @@ test.describe('Users & RBAC', () => {
     await page.getByLabel('Role for dora@e2e.test', { exact: true }).selectOption('CANDIDATE');
     await expect(page.getByText('Updated dora@e2e.test to Candidate.')).toBeVisible();
 
+    // Nobody can suspend themselves.
+    const selfRow = page.getByRole('row').filter({ hasText: USERS.founder.email });
+    await expect(selfRow.getByRole('button', { name: 'Suspend' })).toBeDisabled();
+
+    // Suspending asks first; going back changes nothing.
     await doraRow.getByRole('button', { name: 'Suspend' }).click();
+    const confirm = page.getByRole('dialog', { name: /Suspend .*\?/ });
+    await expect(confirm).toContainText('dora@e2e.test');
+    await confirm.getByRole('button', { name: 'Go back' }).click();
+    await expect(confirm).toBeHidden();
+    await expect(doraRow.getByText('INVITED')).toBeVisible();
+    await doraRow.getByRole('button', { name: 'Suspend' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Suspend user' }).click();
     await expect(page.getByText('Suspended dora@e2e.test and revoked active sessions.')).toBeVisible();
     await expect(doraRow.getByText('SUSPENDED')).toBeVisible();
     await doraRow.getByRole('button', { name: 'Reactivate' }).click();

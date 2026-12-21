@@ -1,6 +1,7 @@
 import { createRequestId, isValidEmail, isValidOtp, normalizeEmail } from '@/lib/validators';
 import { CANONICAL_TIMEZONE, detectUserTimezone } from '@/lib/timezone';
 import { hasPermission, isAdminRole } from '@/lib/rbac';
+import { plural } from '@/lib/plural';
 import {
   generateSaturdayTemplateSlots,
   getUpcomingSaturdaysIst,
@@ -712,6 +713,14 @@ export abstract class LocalCoreAdapter {
         };
       }
     }
+    // Checked after the last-Founder rule so that case keeps its more specific answer.
+    if (target.id === actor.id && nextStatus === 'SUSPENDED') {
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'FORBIDDEN', message: 'You cannot suspend your own account.' },
+      };
+    }
     return null;
   }
 
@@ -1351,7 +1360,7 @@ export abstract class LocalCoreAdapter {
       'slots.generateSaturday',
       'interview_slots',
       payload.dateIst,
-      `Generated ${created.length} template slots (with breaks) for ${payload.dateIst}`,
+      `Generated ${plural(created.length, 'template slot')} (with breaks) for ${payload.dateIst}`,
     );
     return { ok: true, requestId, data: created.map((s) => this.toSlotDTO(s)) };
   }

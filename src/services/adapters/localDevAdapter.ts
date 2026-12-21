@@ -1,4 +1,5 @@
 import { hasPermission, isAdminRole } from '@/lib/rbac';
+import { plural } from '@/lib/plural';
 import { isValidDateIst } from '@/lib/scheduling';
 import { createRequestId, isSafeHttpUrl } from '@/lib/validators';
 import { CHANGE_REQUEST_TRANSITIONS, OUTCOME_LABELS, overallScore } from '@/lib/evaluations';
@@ -847,7 +848,7 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
         'reports.export',
         'reports',
         payload.kind,
-        `Exported ${rows.length} rows (${payload.fromDateIst} to ${payload.toDateIst})`,
+        `Exported ${plural(rows.length, 'row')} (${payload.fromDateIst} to ${payload.toDateIst})`,
       );
       return { filename: `${payload.kind}_${payload.fromDateIst}_${payload.toDateIst}.csv`, headers, rows };
     });
