@@ -10,6 +10,8 @@ import {
   BOOKING_TEMPLATES,
   appUrlFrom,
   loadBookingEmailContext,
+  loadBookingEmailContexts,
+  type BookingEmailContext,
   reminderSkipReason,
   renderBookingEmail,
   type RecipientRole,
@@ -21,6 +23,8 @@ type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo
 
 const BACKOFF_MINUTES = [5, 15, 60, 240];
 const MAX_ATTEMPTS = 4;
+const LEASE_MS = 10 * 60_000;
+const LEASE_MARGIN_MS = 60_000;
 
 function toNotificationDTO(n: typeof schema.notifications.$inferSelect) {
   return {
@@ -97,20 +101,50 @@ type Rendered = { skip: string } | { subject: string; text: string; html?: strin
  * (a booking's slot time never changes); reminders whose booking was cancelled, moved, already
  * started or reassigned are skipped. Rows without a resolvable booking fall back to generic text.
  */
+type NotificationRow = typeof schema.notifications.$inferSelect;
+type Payload = { entityId?: unknown; recipientRole?: unknown; startUtc?: unknown };
+
+function parsePayload(n: NotificationRow): Payload {
+  try {
+    return JSON.parse(n.payload || '{}') as Payload;
+  } catch {
+    return {}; // legacy/garbled payload: generic text
+  }
+}
+
+/** The booking id a booking e-mail is about, if any. */
+function bookingIdOf(n: NotificationRow): string | null {
+  if (!BOOKING_TEMPLATES.has(n.template)) return null;
+  const id = parsePayload(n).entityId;
+  return typeof id === 'string' ? id : null;
+}
+
+/** Undo claims this run did not use: restore attempts and next_retry_at if the lease is still ours. */
+async function releaseClaims(db: DrizzleDb, rows: NotificationRow[], lease: string) {
+  const stmts = rows.map((n) =>
+    db
+      .update(schema.notifications)
+      .set({ attempts: n.attempts, nextRetryAt: n.nextRetryAt })
+      .where(
+        and(
+          eq(schema.notifications.id, n.id),
+          eq(schema.notifications.attempts, n.attempts + 1),
+          eq(schema.notifications.nextRetryAt, lease),
+        ),
+      ),
+  );
+  if (stmts.length) await db.batch(stmts as [(typeof stmts)[number], ...typeof stmts]);
+}
+
 async function renderNotification(
-  db: DrizzleDb,
-  n: typeof schema.notifications.$inferSelect,
+  getContext: (bookingId: string) => Promise<BookingEmailContext | null>,
+  n: NotificationRow,
   appUrl: string | null,
   nowMs: number,
 ): Promise<Rendered> {
   if (BOOKING_TEMPLATES.has(n.template)) {
-    let payload: { entityId?: unknown; recipientRole?: unknown; startUtc?: unknown } = {};
-    try {
-      payload = JSON.parse(n.payload || '{}') as typeof payload;
-    } catch {
-      /* legacy/garbled payload: generic text below */
-    }
-    const ctx = typeof payload.entityId === 'string' ? await loadBookingEmailContext(db, payload.entityId) : null;
+    const payload = parsePayload(n);
+    const ctx = typeof payload.entityId === 'string' ? await getContext(payload.entityId) : null;
     if (ctx) {
       const role: RecipientRole =
         payload.recipientRole === 'INTERVIEWER' || payload.recipientRole === 'CANDIDATE'
@@ -162,25 +196,17 @@ export async function processNotificationQueue(
     .limit(50)
     .all();
 
-  const appUrl = appUrlFrom(mail);
-  let sent = 0,
-    failed = 0,
-    processed = 0,
-    obsolete = 0;
-  for (const n of due) {
-    // Claim the row before sending. The cron trigger and the admin "Deliver now" can run at the
-    // same time; the schema has no SENDING status, so the claim is a lease: bump `attempts` and push
-    // `next_retry_at` 10 minutes out, but only if the row is still exactly as this run read it and
-    // still due. Whoever changes the row owns it; anyone else sees 0 changes and skips it. If the
-    // Worker dies mid-send the lease expires and the row is retried.
-    const attempt = n.attempts + 1;
-    const claim = await db
+  // Claim every due row before sending, in one D1 batch. The cron trigger and the admin "Deliver
+  // now" can run at the same time; the schema has no SENDING status, so a claim is a lease: bump
+  // `attempts` and push `next_retry_at` 10 minutes out, but only if the row is still exactly as this
+  // run read it and still due. Whoever changes the row owns it; anyone else sees 0 changes and
+  // skips it. If the Worker dies mid-send the lease expires and the row is retried.
+  const leaseEndsMs = Date.now() + LEASE_MS;
+  const lease = new Date(leaseEndsMs).toISOString();
+  const claims = due.map((n) =>
+    db
       .update(schema.notifications)
-      .set({
-        attempts: attempt,
-        nextRetryAt: new Date(Date.now() + 10 * 60_000).toISOString(),
-        updatedAt: now,
-      })
+      .set({ attempts: n.attempts + 1, nextRetryAt: lease, updatedAt: now })
       .where(
         and(
           eq(schema.notifications.id, n.id),
@@ -188,13 +214,42 @@ export async function processNotificationQueue(
           eq(schema.notifications.status, n.status),
           isDue(),
         ),
-      )
-      .run();
-    if ((claim.meta?.changes ?? 0) !== 1) continue;
+      ),
+  );
+  const claimResults = claims.length ? await db.batch(claims as [(typeof claims)[number], ...typeof claims]) : [];
+  const claimed = due.filter((_, i) => (claimResults[i]?.meta?.changes ?? 0) === 1);
+
+  // Booking details for every booking e-mail of this run in one query (was one query per e-mail).
+  // If that read fails, each e-mail loads its own, as before.
+  let contexts: Map<string, BookingEmailContext> | null = null;
+  try {
+    contexts = await loadBookingEmailContexts(
+      db,
+      claimed.map(bookingIdOf).filter((id): id is string => id !== null),
+    );
+  } catch {
+    contexts = null;
+  }
+  const getContext = async (bookingId: string) =>
+    contexts ? (contexts.get(bookingId) ?? null) : loadBookingEmailContext(db, bookingId);
+
+  const appUrl = appUrlFrom(mail);
+  let sent = 0,
+    failed = 0,
+    processed = 0,
+    obsolete = 0;
+  for (const [i, n] of claimed.entries()) {
+    // Never send on an expired lease (another run may own the row by then): hand the rest back
+    // untouched, for the next run. Only reachable if sends are extremely slow.
+    if (Date.now() > leaseEndsMs - LEASE_MARGIN_MS) {
+      await releaseClaims(db, claimed.slice(i), lease);
+      break;
+    }
+    const attempt = n.attempts + 1;
     processed++;
 
     try {
-      const rendered = await renderNotification(db, n, appUrl, Date.now());
+      const rendered = await renderNotification(getContext, n, appUrl, Date.now());
       if ('skip' in rendered) {
         // The schema has no SKIPPED status: close the row as SENT with no sent_at and say why.
         await db

@@ -39,6 +39,24 @@ function wrapSqlJs(sqliteDb: SqlJsDatabase): D1Database {
   function makePrepared(sql: string): D1PreparedStatement {
     let bindings: unknown[] = [];
 
+    // Like D1, run() also returns rows: a SELECT inside db.batch() is read through run().
+    // Synchronous, so batch() can run a whole batch without yielding (D1 batches are atomic).
+    function runSync<T = Record<string, unknown>>(): D1Result<T> {
+      const params = bindings.map((b) => (b === undefined ? null : b));
+      const s = sqliteDb.prepare(sql);
+      const rows: T[] = [];
+      let returnsRows = false;
+      try {
+        s.bind(params as SqlValue[]);
+        returnsRows = s.getColumnNames().length > 0;
+        while (s.step()) rows.push(s.getAsObject() as T);
+      } finally {
+        s.free();
+      }
+      const changes = returnsRows ? 0 : sqliteDb.getRowsModified();
+      return { results: rows, success: true, meta: { ...EMPTY_D1_META, changes, changed_db: changes > 0 } };
+    }
+
     const stmt = {
       bind(...args: unknown[]) {
         bindings = args;
@@ -73,11 +91,9 @@ function wrapSqlJs(sqliteDb: SqlJsDatabase): D1Database {
         return { results: rows, success: true, meta: EMPTY_D1_META };
       },
       async run<T = Record<string, unknown>>(): Promise<D1Result<T>> {
-        const params = bindings.map((b) => (b === undefined ? null : b));
-        sqliteDb.run(sql, params as SqlValue[]);
-        const changes = sqliteDb.getRowsModified();
-        return { results: [], success: true, meta: { ...EMPTY_D1_META, changes, changed_db: changes > 0 } };
+        return runSync<T>();
       },
+      runSync,
       async raw<T = unknown[]>(): Promise<T[]> {
         const params = bindings.map((b) => (b === undefined ? null : b));
         const results = sqliteDb.exec(sql, params as SqlValue[]);
@@ -102,7 +118,7 @@ function wrapSqlJs(sqliteDb: SqlJsDatabase): D1Database {
       sqliteDb.run('BEGIN');
       try {
         for (const stmt of stmts) {
-          results.push(await stmt.run());
+          results.push((stmt as unknown as { runSync: () => D1Result }).runSync());
         }
         sqliteDb.run('COMMIT');
       } catch (err) {

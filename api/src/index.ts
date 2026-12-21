@@ -20,17 +20,27 @@ import { notificationsRoutes } from './routes/notifications';
 import { scheduled } from './scheduled';
 import { reportsRoutes } from './routes/reports';
 import { settingsRoutes } from './routes/settings';
+import { instrumentD1, isDbStatsEnabled, statsHeaders } from './lib/db-stats';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: import('./env').ActorInfo | null } };
 
 const app = new Hono<HonoEnv>();
 app.onError(onError);
 
+// Local measurement only (api-e2e/perf/measure.mjs): per-request D1 query counts in response headers.
 app.use('*', async (c, next) => {
-  // Enable FK enforcement on every D1 connection
-  await c.env.DB.exec('PRAGMA foreign_keys = ON');
-  await next();
+  if (!isDbStatsEnabled(c.env) || c.req.header('x-db-stats') !== '1') return next();
+  const { db, stats } = instrumentD1(c.env.DB);
+  c.env = { ...c.env, DB: db };
+  try {
+    await next();
+  } finally {
+    for (const [k, v] of Object.entries(statsHeaders(stats))) c.res.headers.set(k, v);
+  }
 });
+
+// No per-request 'PRAGMA foreign_keys = ON': D1 enforces foreign keys on every query by default
+// (verified on the local engine, see docs/PERFORMANCE.md), so that exec only cost a round trip.
 
 app.use('*', requestId());
 app.use('*', securityHeaders());

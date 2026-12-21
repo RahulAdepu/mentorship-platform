@@ -1,12 +1,13 @@
 import { Hono } from 'hono';
-import { and, desc, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { Env, ActorInfo } from '../env';
 import { AppError } from '../lib/errors';
 import { readJsonObject } from '../lib/body';
 import { generateId } from '../lib/crypto';
 import { sanitize, isSafeUrl } from '../lib/validate';
-import { ok } from '../lib/response';
+import { ok, okPage } from '../lib/response';
+import { afterCondition, readPage, toPage, type SortKey } from '../lib/pagination';
 import { appendAudit } from '../db/audit';
 import { authorize, isAdmin } from '../middleware/rbac';
 import { enqueueNotifications } from '../services/notifications';
@@ -88,18 +89,32 @@ function demoQuery(db: DrizzleDb) {
     .leftJoin(schema.users, eq(schema.technicalDemos.presenterId, schema.users.id));
 }
 
-async function attendeeNames(db: DrizzleDb, ids: string[]): Promise<string[]> {
-  const names: string[] = [];
-  for (const id of ids) {
-    const u = await db
-      .select({ fullName: schema.users.fullName })
-      .from(schema.users)
-      .where(eq(schema.users.id, id))
-      .get();
-    names.push(u ? u.fullName : 'Unknown');
-  }
-  return names;
+/** Ids as a JSON array, bound as one parameter (D1 caps bound parameters at 100 per query). */
+const jsonIds = (ids: string[]) => sql`(SELECT value FROM json_each(${JSON.stringify(ids)}))`;
+
+/** Names for every id in one query; an id with no user reads 'Unknown' (as before). */
+async function nameLookup(db: DrizzleDb, ids: string[]): Promise<(id: string) => string> {
+  const unique = [...new Set(ids)];
+  const rows = unique.length
+    ? await db
+        .select({ id: schema.users.id, fullName: schema.users.fullName })
+        .from(schema.users)
+        .where(sql`${schema.users.id} IN ${jsonIds(unique)}`)
+        .all()
+    : [];
+  const names = new Map(rows.map((r) => [r.id, r.fullName]));
+  return (id) => names.get(id) ?? 'Unknown';
 }
+
+async function attendeeNames(db: DrizzleDb, ids: string[]): Promise<string[]> {
+  const nameOf = await nameLookup(db, ids);
+  return ids.map(nameOf);
+}
+
+const DEMO_ORDER: SortKey[] = [
+  { column: schema.technicalDemos.startUtc, dir: 'desc' },
+  { column: schema.technicalDemos.id, dir: 'desc' },
+];
 
 async function findActiveStaff(db: DrizzleDb, userId: string) {
   return db
@@ -211,15 +226,34 @@ export function opsRoutes() {
     const ddb = getDb(c.env.DB);
     const admin = isAdmin(actor.role);
 
-    const rows = await demoQuery(ddb).orderBy(desc(schema.technicalDemos.startUtc)).all();
+    const page = readPage(c, DEMO_ORDER);
 
-    const out = [];
-    for (const { d, presenterName } of rows) {
-      const ids: string[] = JSON.parse(d.attendeeIds || '[]');
-      if (!admin && d.presenterId !== actor.id && !ids.includes(actor.id)) continue;
-      out.push(toDemoDTO(d, presenterName, await attendeeNames(ddb, ids)));
-    }
-    return ok(c, out);
+    // Non-admins see demos they present or attend; filtered in SQL so pages are full. The LIKE is
+    // a cheap pre-filter (a superset: '_' is a wildcard) so json_each only opens likely matches.
+    const mine = or(
+      eq(schema.technicalDemos.presenterId, actor.id),
+      and(
+        sql`${schema.technicalDemos.attendeeIds} LIKE ${'%' + JSON.stringify(actor.id).replace(/[%]/g, '_') + '%'}`,
+        sql`EXISTS (SELECT 1 FROM json_each(${schema.technicalDemos.attendeeIds}) WHERE value = ${actor.id})`,
+      ),
+    );
+    const rows = await demoQuery(ddb)
+      .where(and(admin ? undefined : mine, afterCondition(DEMO_ORDER, page.after)))
+      .orderBy(desc(schema.technicalDemos.startUtc), desc(schema.technicalDemos.id))
+      .limit(page.limit + 1)
+      .all();
+    const { items, nextCursor } = toPage(rows, page, (r) => [r.d.startUtc, r.d.id]);
+
+    // Attendee names for the whole page in one query (was one query per attendee per demo).
+    const parsed = items.map((r) => ({ ...r, ids: JSON.parse(r.d.attendeeIds || '[]') as string[] }));
+    const nameOf = await nameLookup(
+      ddb,
+      parsed.flatMap((r) => r.ids),
+    );
+    return okPage(c, {
+      items: parsed.map((r) => toDemoDTO(r.d, r.presenterName, r.ids.map(nameOf))),
+      nextCursor,
+    });
   });
 
   app.post('/demos', async (c) => {
@@ -246,9 +280,21 @@ export function opsRoutes() {
       .map(String)
       .filter((id: string, i: number, all: string[]) => id !== presenter.id && all.indexOf(id) === i);
 
-    for (const id of attendeeIds) {
-      const staff = await findActiveStaff(ddb, id);
-      if (!staff) throw new AppError('VALIDATION_ERROR', 'Attendees must be active team members.');
+    if (attendeeIds.length) {
+      // One query for every attendee (was one per attendee); ids are already unique.
+      const staff = await ddb
+        .select({ id: schema.users.id })
+        .from(schema.users)
+        .where(
+          and(
+            sql`${schema.users.id} IN ${jsonIds(attendeeIds)}`,
+            eq(schema.users.status, 'ACTIVE'),
+            ne(schema.users.role, 'CANDIDATE'),
+          ),
+        )
+        .all();
+      if (staff.length !== attendeeIds.length)
+        throw new AppError('VALIDATION_ERROR', 'Attendees must be active team members.');
     }
 
     const id = generateId('dmo');

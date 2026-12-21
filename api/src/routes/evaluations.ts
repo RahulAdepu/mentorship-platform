@@ -6,7 +6,8 @@ import { AppError } from '../lib/errors';
 import { readJsonObject } from '../lib/body';
 import { generateId } from '../lib/crypto';
 import { sanitize } from '../lib/validate';
-import { ok } from '../lib/response';
+import { ok, okPage } from '../lib/response';
+import { afterCondition, readPage, toPage, type SortKey } from '../lib/pagination';
 import { appendAudit } from '../db/audit';
 import { authorize, isAdmin } from '../middleware/rbac';
 import { loadSettings } from '../services/settings';
@@ -18,6 +19,11 @@ type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo
 
 type EvaluationRow = typeof schema.evaluations.$inferSelect;
 type BookingRow = typeof schema.bookings.$inferSelect;
+
+const EVALUATION_ORDER: SortKey[] = [
+  { column: schema.evaluations.createdAt, dir: 'desc' },
+  { column: schema.evaluations.id, dir: 'desc' },
+];
 
 const EARLY_START_MS = 15 * 60 * 1000;
 const ATTENDANCE_VALUES = ['PRESENT', 'LATE', 'NO_SHOW', 'EXCUSED'];
@@ -219,11 +225,20 @@ export function evaluationsRoutes() {
     const ddb = getDb(c.env.DB);
     const admin = isAdmin(actor.role);
 
+    const page = readPage(c, EVALUATION_ORDER);
+
     const rows = await evaluationQuery(ddb)
-      .where(admin ? undefined : eq(schema.evaluations.interviewerId, actor.id))
-      .orderBy(desc(schema.evaluations.createdAt))
+      .where(
+        and(
+          admin ? undefined : eq(schema.evaluations.interviewerId, actor.id),
+          afterCondition(EVALUATION_ORDER, page.after),
+        ),
+      )
+      .orderBy(desc(schema.evaluations.createdAt), desc(schema.evaluations.id))
+      .limit(page.limit + 1)
       .all();
-    return ok(c, rows.map(toEvaluationDTO));
+    const { items, nextCursor } = toPage(rows, page, (r) => [r.e.createdAt, r.e.id]);
+    return okPage(c, { items: items.map(toEvaluationDTO), nextCursor });
   });
 
   app.post('/', async (c) => {

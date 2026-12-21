@@ -13,6 +13,29 @@ function redact(obj: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
+/** The audit insert, for callers that put it in the same D1 batch as the change it records. */
+export function auditStatement(
+  db: DrizzleDb,
+  actor: ActorInfo | null,
+  action: string,
+  entityType: string,
+  entityId: string,
+  summary: string,
+  diff: Record<string, unknown> = {},
+) {
+  return db.insert(schema.auditLogs).values({
+    id: generateId('aud'),
+    timestampUtc: new Date().toISOString(),
+    actorId: actor?.id ?? 'system',
+    actorRole: actor?.role ?? 'SYSTEM',
+    action,
+    entityType,
+    entityId,
+    summary: summary.slice(0, 300),
+    diffSanitized: JSON.stringify(redact(diff)),
+  });
+}
+
 export async function appendAudit(
   db: DrizzleDb,
   actor: ActorInfo | null,
@@ -22,18 +45,5 @@ export async function appendAudit(
   summary: string,
   diff: Record<string, unknown> = {},
 ): Promise<void> {
-  await db
-    .insert(schema.auditLogs)
-    .values({
-      id: generateId('aud'),
-      timestampUtc: new Date().toISOString(),
-      actorId: actor?.id ?? 'system',
-      actorRole: actor?.role ?? 'SYSTEM',
-      action,
-      entityType,
-      entityId,
-      summary: summary.slice(0, 300),
-      diffSanitized: JSON.stringify(redact(diff)),
-    })
-    .run();
+  await auditStatement(db, actor, action, entityType, entityId, summary, diff).run();
 }

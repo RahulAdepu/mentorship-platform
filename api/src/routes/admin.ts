@@ -6,7 +6,8 @@ import { AppError } from '../lib/errors';
 import { readJsonObject } from '../lib/body';
 import { generateId } from '../lib/crypto';
 import { sanitize } from '../lib/validate';
-import { ok } from '../lib/response';
+import { ok, okPage } from '../lib/response';
+import { afterCondition, readPage, toPage, type SortKey } from '../lib/pagination';
 import { appendAudit } from '../db/audit';
 import { authorize } from '../middleware/rbac';
 import { loadSettings } from '../services/settings';
@@ -30,6 +31,16 @@ const candidateUser = alias(schema.users, 'cu');
 const interviewerUser = alias(schema.users, 'iu');
 const currentSlot = alias(schema.interviewSlots, 'cs');
 const targetSlot = alias(schema.interviewSlots, 'ts');
+
+const WAITLIST_ORDER: SortKey[] = [
+  { column: schema.waitlists.targetDateIst, dir: 'desc' },
+  { column: schema.waitlists.position, dir: 'asc' },
+  { column: schema.waitlists.id, dir: 'asc' },
+];
+const SWITCH_ORDER: SortKey[] = [
+  { column: schema.slotSwitchRequests.createdAt, dir: 'desc' },
+  { column: schema.slotSwitchRequests.id, dir: 'desc' },
+];
 
 function resolveWaitlistStatus(w: Pick<WaitlistRow, 'status' | 'offerExpiresAt'>): string {
   if (w.status === 'OFFERED' && w.offerExpiresAt && new Date(w.offerExpiresAt).getTime() < Date.now()) return 'EXPIRED';
@@ -327,10 +338,15 @@ export function adminRoutes() {
     authorize(actor.role, 'waitlist.manage_all');
     const ddb = getDb(c.env.DB);
 
+    const page = readPage(c, WAITLIST_ORDER);
+
     const rows = await adminWaitlistQuery(ddb)
-      .orderBy(desc(schema.waitlists.targetDateIst), asc(schema.waitlists.position))
+      .where(afterCondition(WAITLIST_ORDER, page.after))
+      .orderBy(desc(schema.waitlists.targetDateIst), asc(schema.waitlists.position), asc(schema.waitlists.id))
+      .limit(page.limit + 1)
       .all();
-    return ok(c, rows.map(toAdminWaitlistDTO));
+    const { items, nextCursor } = toPage(rows, page, (r) => [r.w.targetDateIst, r.w.position, r.w.id]);
+    return okPage(c, { items: items.map(toAdminWaitlistDTO), nextCursor });
   });
 
   app.patch('/waitlists/:id', async (c) => {
@@ -400,8 +416,15 @@ export function adminRoutes() {
     authorize(actor.role, 'switch_requests.approve');
     const ddb = getDb(c.env.DB);
 
-    const rows = await adminSwitchRequestQuery(ddb).orderBy(desc(schema.slotSwitchRequests.createdAt)).all();
-    return ok(c, rows.map(toAdminSwitchRequestDTO));
+    const page = readPage(c, SWITCH_ORDER);
+
+    const rows = await adminSwitchRequestQuery(ddb)
+      .where(afterCondition(SWITCH_ORDER, page.after))
+      .orderBy(desc(schema.slotSwitchRequests.createdAt), desc(schema.slotSwitchRequests.id))
+      .limit(page.limit + 1)
+      .all();
+    const { items, nextCursor } = toPage(rows, page, (r) => [r.r.createdAt, r.r.id]);
+    return okPage(c, { items: items.map(toAdminSwitchRequestDTO), nextCursor });
   });
 
   app.post('/switch-requests/:id/review', async (c) => {

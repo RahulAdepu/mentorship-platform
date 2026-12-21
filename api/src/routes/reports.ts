@@ -90,12 +90,14 @@ async function rangeData(db: DrizzleDb, { fromDateIst, toDateIst }: Range) {
     WHERE s.date_ist >= ${fromDateIst} AND s.date_ist <= ${toDateIst}
     ORDER BY s.start_utc, b.created_at`);
 
+  // Driven from the slots in range (CROSS JOIN fixes the join order in SQLite): without it the
+  // planner scanned every evaluation ever written, whatever the range.
   const evaluations = await db.all<EvaluationRow>(sql`
     SELECT e.id, e.booking_id, e.interviewer_id, ui.full_name AS interviewer_name, uc.full_name AS candidate_name,
            s.date_ist, e.overall_score, e.outcome, e.criteria_scores, e.candidate_feedback, e.is_published
-    FROM evaluations e
-    JOIN bookings b ON b.id = e.booking_id
-    JOIN interview_slots s ON s.id = b.slot_id
+    FROM interview_slots s INDEXED BY idx_slots_date
+    CROSS JOIN bookings b ON b.slot_id = s.id
+    CROSS JOIN evaluations e ON e.booking_id = b.id
     JOIN users uc ON uc.id = b.candidate_id
     JOIN users ui ON ui.id = e.interviewer_id
     WHERE s.date_ist >= ${fromDateIst} AND s.date_ist <= ${toDateIst}

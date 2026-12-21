@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import worker from '../index';
 
 // Exercises the real Worker entry's CORS policy via preflight requests (answered before any
-// route, auth or DB work beyond the PRAGMA, which the stub DB accepts).
+// route, auth or DB work; the stub DB is never queried).
 const DB = { exec: async () => ({ count: 0, duration: 0 }) } as unknown as D1Database;
 const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
 

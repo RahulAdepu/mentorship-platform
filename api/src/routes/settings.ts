@@ -6,7 +6,7 @@ import { ok } from '../lib/response';
 import { sanitize } from '../lib/validate';
 import { appendAudit } from '../db/audit';
 import { authorize } from '../middleware/rbac';
-import { loadSettings } from '../services/settings';
+import { invalidateSettingsCache, loadSettings, loadSettingsCached } from '../services/settings';
 import { getDb } from '../db/drizzle';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
@@ -83,8 +83,9 @@ export function settingsRoutes() {
   const app = new Hono<HonoEnv>();
 
   // Every signed-in role reads settings: candidates (bookingsOpen, cutoffs), interviewers (rubric).
+  // Served from a 30 s in-isolate cache (services/settings.ts); a PATCH refreshes it.
   app.get('/', async (c) => {
-    return ok(c, await loadSettings(getDb(c.env.DB)));
+    return ok(c, await loadSettingsCached(getDb(c.env.DB)));
   });
 
   app.patch('/', async (c) => {
@@ -119,6 +120,7 @@ export function settingsRoutes() {
         ).bind(key, JSON.stringify(clean[key]), actor.id, now),
       ),
     );
+    invalidateSettingsCache(db);
 
     const before: Record<string, unknown> = {};
     for (const key of keys) before[key] = current[key];
@@ -132,7 +134,8 @@ export function settingsRoutes() {
       { before, after: clean },
     );
 
-    return ok(c, await loadSettings(db));
+    // Re-reads D1 and refills this isolate's cache with the saved values.
+    return ok(c, await loadSettingsCached(db));
   });
 
   return app;

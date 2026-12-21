@@ -16,6 +16,8 @@ export interface Env {
   APP_URL?: string;
   GOOGLE_CALENDAR_CREDENTIALS?: string;
   GOOGLE_CALENDAR_ID?: string;
+  /** Local measurement only (docs/PERFORMANCE.md): '1' adds D1 query stats; ignored outside development/test. */
+  DB_STATS?: string;
 }
 
 export interface ActorInfo {

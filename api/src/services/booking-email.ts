@@ -4,7 +4,7 @@
  * booking row the notification points at. A booking's slot time never changes (a reschedule or
  * switch creates a new booking on the new slot), so this is always the time that was booked.
  */
-import { eq } from 'drizzle-orm';
+import { eq, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
@@ -48,8 +48,8 @@ const cand = alias(schema.users, 'mail_cand');
 const intv = alias(schema.users, 'mail_intv');
 const slot = schema.interviewSlots;
 
-export async function loadBookingEmailContext(db: DrizzleDb, bookingId: string): Promise<BookingEmailContext | null> {
-  const row = await db
+function bookingEmailQuery(db: DrizzleDb, where: SQL) {
+  return db
     .select({
       bookingId: schema.bookings.id,
       status: schema.bookings.status,
@@ -69,10 +69,33 @@ export async function loadBookingEmailContext(db: DrizzleDb, bookingId: string):
     .innerJoin(slot, eq(schema.bookings.slotId, slot.id))
     .innerJoin(cand, eq(schema.bookings.candidateId, cand.id))
     .leftJoin(intv, eq(schema.bookings.interviewerId, intv.id))
-    .where(eq(schema.bookings.id, bookingId))
-    .get();
-  if (!row) return null;
-  return { ...row, topicNote: row.topicNote ?? '', durationMin: Number(row.durationMin) };
+    .where(where);
+}
+
+type ContextRow = Awaited<ReturnType<ReturnType<typeof bookingEmailQuery>['all']>>[number];
+const toContext = (row: ContextRow): BookingEmailContext => ({
+  ...row,
+  topicNote: row.topicNote ?? '',
+  durationMin: Number(row.durationMin),
+});
+
+export async function loadBookingEmailContext(db: DrizzleDb, bookingId: string): Promise<BookingEmailContext | null> {
+  const row = await bookingEmailQuery(db, eq(schema.bookings.id, bookingId)).get();
+  return row ? toContext(row) : null;
+}
+
+/** Contexts for many bookings in one query (the ids go in as one JSON parameter). */
+export async function loadBookingEmailContexts(
+  db: DrizzleDb,
+  bookingIds: string[],
+): Promise<Map<string, BookingEmailContext>> {
+  const ids = [...new Set(bookingIds)];
+  if (!ids.length) return new Map();
+  const rows = await bookingEmailQuery(
+    db,
+    sql`${schema.bookings.id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`,
+  ).all();
+  return new Map(rows.map((r) => [r.bookingId, toContext(r)]));
 }
 
 // ── Time formatting ─────────────────────────────────────────────────────────

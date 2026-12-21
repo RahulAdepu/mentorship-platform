@@ -9,6 +9,9 @@ import {
   type AnySQLiteColumn,
 } from 'drizzle-orm/sqlite-core';
 
+// The SQL migrations are the source of truth for indexes; the query indexes added in
+// migrations/0007_query_indexes.sql are not repeated here (Drizzle only builds queries from this).
+
 const now = () => new Date().toISOString();
 
 export const users = sqliteTable('users', {
