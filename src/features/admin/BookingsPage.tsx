@@ -14,6 +14,7 @@ import { Tabs } from '@/components/ui/Tabs';
 import { useAuth } from '@/features/auth/AuthContext';
 import { activeStaff, formatIst, humanize, isUpcoming, statusTone } from '@/features/shared/format';
 import { PageHeader } from '@/features/shared/PageHeader';
+import { ViewProfileButton } from '@/features/profile/ViewProfileDialog';
 import { useAllBookings } from '@/hooks/useBookings';
 import { useSlots } from '@/hooks/useSlots';
 import { useUsers } from '@/hooks/useUsers';
@@ -196,6 +197,7 @@ export function BookingsPage() {
                     <div className="min-w-0 space-y-1 text-sm">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold text-ink">{b.candidateName}</span>
+                        <ViewProfileButton userId={b.candidateId} name={b.candidateName ?? 'Candidate'} />
                         <Badge tone={statusTone(b.status)}>{humanize(b.status)}</Badge>
                         {b.calendarSyncStatus === 'FAILED' && <Badge tone="danger">Calendar sync failed</Badge>}
                       </div>

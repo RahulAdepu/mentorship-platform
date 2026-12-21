@@ -10,6 +10,7 @@ import { Select } from '@/components/ui/Select';
 import { useAuth } from '@/features/auth/AuthContext';
 import { formatIst, hasStarted, humanize, isUpcoming, statusTone } from '@/features/shared/format';
 import { PageHeader } from '@/features/shared/PageHeader';
+import { ViewProfileButton } from '@/features/profile/ViewProfileDialog';
 import { downloadIcs } from '@/lib/ics';
 import { detectUserTimezone, formatDualTime } from '@/lib/timezone';
 import { isSafeHttpUrl } from '@/lib/validators';
@@ -55,6 +56,9 @@ export function InterviewerSchedulePage() {
         <div className="min-w-0 space-y-1 text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold text-ink">{b.candidateName}</span>
+            {b.status !== 'CANCELLED' && (
+              <ViewProfileButton userId={b.candidateId} name={b.candidateName ?? 'Candidate'} />
+            )}
             <Badge tone={statusTone(b.status)}>{humanize(b.status)}</Badge>
           </div>
           <p className="text-ink">
