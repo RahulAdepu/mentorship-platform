@@ -12,6 +12,7 @@ crons = ["*/5 * * * *"]
 APP_ENV = "production"
 # Same Vercel project serves production for now; CSRF fails closed on any other origin.
 CORS_ORIGIN = "https://mentorship-platform-gilt.vercel.app"
+EMAIL_FROM = "Mentorship Platform <noreply@mail.arvostra.com>"
 
 # ── Dev ──────────────────────────────────────────────────────────
 [env.dev]
