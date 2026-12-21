@@ -21,6 +21,9 @@ import {
   saturday,
   setSinkFailure,
   signIn,
+  todayIst,
+  triggerCron,
+  waitForEmails,
   waitForOtp,
   type Role,
 } from './helpers';
@@ -1462,6 +1465,68 @@ describe('bad input yields 4xx, never 5xx', () => {
   it('returns JSON 404 for unknown routes', async () => {
     const res = await founder.get('/api/nope');
     expect(res.status).toBe(404);
+  });
+});
+
+// Runs last: it adds a booking starting today, and the cron run delivers whatever is queued.
+describe('booking emails and the 2-hour reminder (cron)', () => {
+  const REMIND = 'remind@e2e.test';
+  const timeRe = /\d{1,2}:\d{2} (AM|PM) – \d{1,2}:\d{2} (AM|PM) IST/;
+
+  it('emails the confirmation with the time, then reminds candidate and interviewer once', async () => {
+    const user = okData(
+      await founder.post('/api/users/invite', { email: REMIND, fullName: 'Rita Reminder', role: 'CANDIDATE' }),
+      201,
+    );
+    // A slot starting in 90 minutes (inside the 120-minute reminder window).
+    const start = new Date(Math.ceil((Date.now() + 90 * 60_000) / 60_000) * 60_000);
+    const end = new Date(start.getTime() + 60 * 60_000);
+    await localSql(
+      `INSERT INTO interview_slots (id, date_ist, start_utc, end_utc, duration_min, buffer_min, capacity, booked_count,
+         slot_type, label, status, booking_deadline_utc)
+       VALUES ('slt_e2e_remind', '${todayIst()}', '${start.toISOString()}', '${end.toISOString()}', 60, 15, 2, 0,
+         'INTERVIEW', 'Reminder slot', 'OPEN', '${start.toISOString()}')`,
+    );
+    const booking = okData(
+      await founder.post('/api/admin/bookings', { candidateId: user.id, slotId: 'slt_e2e_remind' }),
+      201,
+    );
+    // Ivy works from London: her emails show IST and GMT.
+    await localSql(`UPDATE users SET timezone = 'Europe/London' WHERE id = '${ids[INTERVIEWER]}'`);
+    okData(await founder.post(`/api/admin/bookings/${booking.id}/assign`, { interviewerId: ids[INTERVIEWER] }));
+
+    // Booked "now" means no reminder (the confirmation just went out): the cron run only delivers.
+    await triggerCron();
+    const confirmed = await waitForEmails(REMIND, (m) => /^Interview confirmed/.test(m.subject));
+    expect(confirmed).toHaveLength(1);
+    expect(confirmed[0]!.text).toContain('Hi Rita Reminder,');
+    expect(confirmed[0]!.text).toMatch(timeRe);
+    expect(confirmed[0]!.text).toContain('Duration: 60 minutes');
+    expect(confirmed[0]!.html).toMatch(timeRe);
+    const assigned = await waitForEmails(INTERVIEWER, (m) => /^Interview assigned: Rita Reminder/.test(m.subject));
+    expect(assigned).toHaveLength(1);
+    expect(assigned[0]!.text).toMatch(/Your time: .* GMT/);
+    expect((await emailsTo(REMIND)).some((m) => /^Reminder/.test(m.subject))).toBe(false);
+
+    // Pretend it was booked yesterday: the next cron run queues and sends the reminders.
+    await localSql(
+      `UPDATE bookings SET created_at = '${new Date(Date.now() - 86_400_000).toISOString()}' WHERE id = '${booking.id}'`,
+    );
+    await triggerCron();
+    const isReminder = (m: { subject: string }) => /^Reminder:/.test(m.subject);
+    const candReminder = await waitForEmails(REMIND, isReminder);
+    expect(candReminder).toHaveLength(1);
+    expect(candReminder[0]!.text).toMatch(/starts in about (1 hour|2 hours|\d+ minutes)/);
+    expect(candReminder[0]!.text).toMatch(timeRe);
+    const ivyReminder = await waitForEmails(INTERVIEWER, isReminder);
+    expect(ivyReminder).toHaveLength(1);
+    expect(ivyReminder[0]!.subject).toMatch(/Rita Reminder/);
+
+    // Another cron run sends nothing new.
+    await triggerCron();
+    await new Promise((r) => setTimeout(r, 1500));
+    expect((await emailsTo(REMIND)).filter(isReminder)).toHaveLength(1);
+    expect((await emailsTo(INTERVIEWER)).filter(isReminder)).toHaveLength(1);
   });
 });
 

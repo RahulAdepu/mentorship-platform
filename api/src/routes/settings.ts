@@ -76,6 +76,7 @@ const VALIDATORS: { [K in SettingKey]: (v: unknown) => PlatformSettings[K] } = {
   defaultCapacityPerSlot: (v) => int(v, 'Capacity per slot', 1, 50),
   defaultBreaks: breaks,
   defaultRubric: rubric,
+  reminderLeadMinutes: (v) => int(v, 'Reminder lead time (minutes)', 0, 1440),
 };
 
 export function settingsRoutes() {

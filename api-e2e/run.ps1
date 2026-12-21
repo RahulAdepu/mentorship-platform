@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   1. Fresh local D1 in $env:TEMP\api-e2e-d1, migrations applied.
-  2. Starts the mail sink (port 8792) and `wrangler dev --env dev --local` (port 8791).
+  2. Starts the mail sink (port 8792) and `wrangler dev --env dev --local --test-scheduled` (port 8791).
   3. Waits for /health, runs api-e2e/*.e2e.test.ts, then stops exactly the processes it started.
   Never talks to remote D1, staging or production.
 
@@ -61,6 +61,8 @@ try {
   $wranglerArgs = @(
     'wrangler', 'dev', '--env', 'dev', '--local', '--persist-to', $persist, '--port', "$workerPort",
     '--ip', '127.0.0.1', '--show-interactive-dev-session=false',
+    # Exposes /__scheduled so the suite can fire the cron trigger (reminders + queue delivery).
+    '--test-scheduled',
     '--var', "EMAIL_API_URL:http://127.0.0.1:$sinkPort/emails",
     '--var', 'FOUNDER_EMAIL:founder@e2e.test',
     '--var', "SESSION_SECRET:$(New-HexSecret 32)",

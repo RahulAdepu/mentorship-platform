@@ -72,6 +72,8 @@ export interface PlatformSettings {
   defaultCapacityPerSlot: number;
   defaultBreaks: PanelBreakSetting[];
   defaultRubric: Array<{ id: string; label: string; maxScore: number }>;
+  /** Minutes before an interview to email a reminder (0 = off). Server default 120. */
+  reminderLeadMinutes?: number;
 }
 
 export type ApiErrorCode =

@@ -24,6 +24,8 @@ export async function sendEmail(
   body: string,
   from: string = DEFAULT_EMAIL_FROM,
   apiUrl: string = RESEND_URL,
+  /** Optional HTML alternative; `body` stays the plain-text part. Callers must escape user text. */
+  html?: string,
 ): Promise<void> {
   if (!apiKey) throw new EmailNotConfiguredError();
   const resp = await fetch(apiUrl, {
@@ -34,6 +36,7 @@ export async function sendEmail(
       to: [to],
       subject: subject.replace(/[\r\n]+/g, ' '),
       text: body,
+      ...(html ? { html } : {}),
     }),
   });
   if (!resp.ok) {

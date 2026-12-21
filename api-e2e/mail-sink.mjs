@@ -47,6 +47,7 @@ const server = createServer(async (req, res) => {
         to,
         subject: msg.subject,
         text: msg.text,
+        html: msg.html ?? null,
         auth: req.headers.authorization ?? null,
         receivedAt: new Date().toISOString(),
       });

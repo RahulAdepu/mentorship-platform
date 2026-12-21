@@ -103,7 +103,29 @@ export interface SinkEmail {
   to: string[];
   subject: string;
   text: string;
+  html: string | null;
   auth: string | null;
+}
+
+/** Fire the Worker's cron trigger (wrangler dev --test-scheduled), as the 5-minute cron would. */
+export async function triggerCron(): Promise<void> {
+  const res = await fetch(`${BASE}/__scheduled?cron=${encodeURIComponent('*/5 * * * *')}`);
+  if (!res.ok) throw new Error(`/__scheduled returned ${res.status}`);
+}
+
+/** Poll the sink until `match` finds at least `count` emails to `address`. */
+export async function waitForEmails(
+  address: string,
+  match: (m: SinkEmail) => boolean,
+  count = 1,
+  timeoutMs = 10_000,
+): Promise<SinkEmail[]> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const found = (await emailsTo(address)).filter(match);
+    if (found.length >= count || Date.now() > deadline) return found;
+    await new Promise((r) => setTimeout(r, 200));
+  }
 }
 
 export async function emailsTo(address?: string): Promise<SinkEmail[]> {

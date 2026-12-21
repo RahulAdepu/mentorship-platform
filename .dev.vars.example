@@ -15,6 +15,9 @@ FOUNDER_EMAIL=founder@example.com
 # Resend API key for transactional email (https://resend.com)
 RESEND_API_KEY=re_your_api_key
 
+# Frontend URL linked from emails (wrangler.toml sets it per environment; defaults to CORS_ORIGIN)
+# APP_URL=http://localhost:5173
+
 # Google Calendar service account JSON (optional, for calendar sync)
 # GOOGLE_CALENDAR_CREDENTIALS={"type":"service_account",...}
 # GOOGLE_CALENDAR_ID=primary

@@ -10,7 +10,7 @@ import { ok } from '../lib/response';
 import { appendAudit } from '../db/audit';
 import { authorize } from '../middleware/rbac';
 import { loadSettings } from '../services/settings';
-import { enqueueNotifications, notificationsForBooking } from '../services/notifications';
+import { enqueueNotifications, interviewerReleaseItems, notificationsForBooking } from '../services/notifications';
 import { getDb, type DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
 import { slotSummaryFields, toBookingDTO } from './bookings';
@@ -291,7 +291,13 @@ export function adminRoutes() {
         .run();
 
       await enqueueNotifications(ddb, [
-        { channel: 'EMAIL', template: 'interviewer.assigned', entityId: bookingId, email: interviewer.email },
+        {
+          channel: 'EMAIL',
+          template: 'interviewer.assigned',
+          entityId: bookingId,
+          email: interviewer.email,
+          payload: { recipientRole: 'INTERVIEWER' },
+        },
       ]);
       await appendAudit(
         ddb,
@@ -502,6 +508,8 @@ export function adminRoutes() {
           notificationsForBooking(candidateEmail, newBookingId, 'booking.rescheduled', 'CONFIRMED'),
         );
       }
+      // The new booking starts unassigned, so the old booking's interviewer loses this interview.
+      await enqueueNotifications(ddb, await interviewerReleaseItems(ddb, booking.interviewerId, booking.id));
     } else {
       await reviewRequest.run();
       const requesterEmail = await getUserEmail(ddb, entry.requesterId);

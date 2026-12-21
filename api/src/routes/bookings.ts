@@ -11,7 +11,7 @@ import { ok } from '../lib/response';
 import { appendAudit } from '../db/audit';
 import { authorize, isAdmin } from '../middleware/rbac';
 import { loadSettings } from '../services/settings';
-import { enqueueNotifications, notificationsForBooking } from '../services/notifications';
+import { enqueueNotifications, interviewerReleaseItems, notificationsForBooking } from '../services/notifications';
 import { getDb, type DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
 
@@ -628,7 +628,10 @@ export function bookingsRoutes() {
     );
 
     const email = await getCandidateEmail(ddb, booking.candidateId);
-    await enqueueNotifications(ddb, notificationsForBooking(email, bookingId, 'booking.cancelled', 'CANCELLED'));
+    await enqueueNotifications(ddb, [
+      ...notificationsForBooking(email, bookingId, 'booking.cancelled', 'CANCELLED'),
+      ...(await interviewerReleaseItems(ddb, booking.interviewerId, bookingId)),
+    ]);
     await appendAudit(ddb, actor, 'bookings.cancel', 'bookings', bookingId, `Cancelled booking: ${reason}`);
 
     const updated = await getBooking(ddb, bookingId);
@@ -705,10 +708,11 @@ export function bookingsRoutes() {
     }
 
     const email = await getCandidateEmail(ddb, booking.candidateId);
-    await enqueueNotifications(
-      ddb,
-      notificationsForBooking(email, result.bookingId, 'booking.rescheduled', 'CONFIRMED'),
-    );
+    await enqueueNotifications(ddb, [
+      ...notificationsForBooking(email, result.bookingId, 'booking.rescheduled', 'CONFIRMED'),
+      // The new booking starts unassigned, so the old booking's interviewer loses this interview.
+      ...(await interviewerReleaseItems(ddb, booking.interviewerId, bookingId)),
+    ]);
     await appendAudit(
       ddb,
       actor,

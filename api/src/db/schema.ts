@@ -74,7 +74,11 @@ export const interviewSlots = sqliteTable(
     createdAt: text('created_at').notNull().$defaultFn(now),
     updatedAt: text('updated_at').notNull().$defaultFn(now),
   },
-  (t) => [index('idx_slots_date').on(t.dateIst), index('idx_slots_status').on(t.status, t.dateIst)],
+  (t) => [
+    index('idx_slots_date').on(t.dateIst),
+    index('idx_slots_status').on(t.status, t.dateIst),
+    index('idx_slots_start').on(t.startUtc), // migration 0006: reminder window lookup
+  ],
 );
 
 export const slotInterviewers = sqliteTable(

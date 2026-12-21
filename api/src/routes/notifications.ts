@@ -6,6 +6,14 @@ import { ok } from '../lib/response';
 import { appendAudit } from '../db/audit';
 import { authorize } from '../middleware/rbac';
 import { sendEmail, emailApiUrl } from '../services/email';
+import {
+  BOOKING_TEMPLATES,
+  appUrlFrom,
+  loadBookingEmailContext,
+  reminderSkipReason,
+  renderBookingEmail,
+  type RecipientRole,
+} from '../services/booking-email';
 import { getDb, type DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
 
@@ -29,7 +37,7 @@ function toNotificationDTO(n: typeof schema.notifications.$inferSelect) {
   };
 }
 
-function renderEmailBody(template: string): { subject: string; body: string } {
+export function renderEmailBody(template: string): { subject: string; body: string } {
   switch (template) {
     case 'user.invited':
       return {
@@ -78,6 +86,51 @@ export interface ProcessResult {
   failed: number;
   processed: number;
   skipped?: 'EMAIL_NOT_CONFIGURED';
+  /** Reminders dropped at send time because the booking changed (only present when > 0). */
+  obsolete?: number;
+}
+
+type Rendered = { skip: string } | { subject: string; text: string; html?: string };
+
+/**
+ * Build the email for a queued row. Booking templates are rendered from the booking as it is now
+ * (a booking's slot time never changes); reminders whose booking was cancelled, moved, already
+ * started or reassigned are skipped. Rows without a resolvable booking fall back to generic text.
+ */
+async function renderNotification(
+  db: DrizzleDb,
+  n: typeof schema.notifications.$inferSelect,
+  appUrl: string | null,
+  nowMs: number,
+): Promise<Rendered> {
+  if (BOOKING_TEMPLATES.has(n.template)) {
+    let payload: { entityId?: unknown; recipientRole?: unknown; startUtc?: unknown } = {};
+    try {
+      payload = JSON.parse(n.payload || '{}') as typeof payload;
+    } catch {
+      /* legacy/garbled payload: generic text below */
+    }
+    const ctx = typeof payload.entityId === 'string' ? await loadBookingEmailContext(db, payload.entityId) : null;
+    if (ctx) {
+      const role: RecipientRole =
+        payload.recipientRole === 'INTERVIEWER' || payload.recipientRole === 'CANDIDATE'
+          ? payload.recipientRole
+          : n.template === 'interviewer.assigned'
+            ? 'INTERVIEWER'
+            : 'CANDIDATE';
+      if (n.template === 'booking.reminder') {
+        const startUtc = typeof payload.startUtc === 'string' ? payload.startUtc : undefined;
+        const reason = reminderSkipReason(ctx, role, n.recipientEmail, startUtc, nowMs);
+        if (reason) return { skip: reason };
+      }
+      const email = renderBookingEmail(n.template, ctx, role, appUrl, nowMs);
+      if (email) return email;
+    } else if (n.template === 'booking.reminder') {
+      return { skip: 'booking not found' };
+    }
+  }
+  const generic = renderEmailBody(n.template);
+  return { subject: generic.subject, text: appUrl ? `${generic.body}\n\n${appUrl}` : generic.body };
 }
 
 /**
@@ -88,7 +141,7 @@ export interface ProcessResult {
  */
 export async function processNotificationQueue(
   db: DrizzleDb,
-  mail: Partial<Pick<Env, 'RESEND_API_KEY' | 'EMAIL_FROM' | 'EMAIL_API_URL' | 'APP_ENV'>>,
+  mail: Partial<Pick<Env, 'RESEND_API_KEY' | 'EMAIL_FROM' | 'EMAIL_API_URL' | 'APP_ENV' | 'APP_URL' | 'CORS_ORIGIN'>>,
 ): Promise<ProcessResult> {
   const resendApiKey = mail.RESEND_API_KEY;
   if (!resendApiKey) return { sent: 0, failed: 0, processed: 0, skipped: 'EMAIL_NOT_CONFIGURED' };
@@ -109,9 +162,11 @@ export async function processNotificationQueue(
     .limit(50)
     .all();
 
+  const appUrl = appUrlFrom(mail);
   let sent = 0,
     failed = 0,
-    processed = 0;
+    processed = 0,
+    obsolete = 0;
   for (const n of due) {
     // Claim the row before sending. The cron trigger and the admin "Deliver now" can run at the
     // same time; the schema has no SENDING status, so the claim is a lease: bump `attempts` and push
@@ -139,14 +194,25 @@ export async function processNotificationQueue(
     processed++;
 
     try {
-      const rendered = renderEmailBody(n.template);
+      const rendered = await renderNotification(db, n, appUrl, Date.now());
+      if ('skip' in rendered) {
+        // The schema has no SKIPPED status: close the row as SENT with no sent_at and say why.
+        await db
+          .update(schema.notifications)
+          .set({ status: 'SENT', lastError: `SKIPPED: ${rendered.skip}`, nextRetryAt: null, updatedAt: now })
+          .where(eq(schema.notifications.id, n.id))
+          .run();
+        obsolete++;
+        continue;
+      }
       await sendEmail(
         resendApiKey,
         n.recipientEmail,
         rendered.subject,
-        rendered.body,
+        rendered.text,
         mail.EMAIL_FROM || undefined,
         emailApiUrl(mail),
+        rendered.html,
       );
       await db
         .update(schema.notifications)
@@ -178,7 +244,7 @@ export async function processNotificationQueue(
     }
   }
 
-  return { sent, failed, processed };
+  return obsolete ? { sent, failed, processed, obsolete } : { sent, failed, processed };
 }
 
 export function notificationsRoutes() {
