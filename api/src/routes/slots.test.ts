@@ -34,8 +34,8 @@ describe('Slots routes', () => {
     it('generates Saturday slots', async () => {
       // Pick a future Saturday that doesn't have slots yet
       const d = new Date();
-      d.setDate(d.getDate() + 14);
-      while (d.getDay() !== 6) d.setDate(d.getDate() + 1);
+      d.setUTCDate(d.getUTCDate() + 14);
+      while (d.getUTCDay() !== 6) d.setUTCDate(d.getUTCDate() + 1);
       const futureSat = d.toISOString().slice(0, 10);
 
       const res = await app.request(authedRequest('/api/slots/generate', founderToken, {
@@ -56,7 +56,7 @@ describe('Slots routes', () => {
     it('rejects non-Saturday dates', async () => {
       // Find a weekday
       const d = new Date();
-      while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
+      while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() + 1);
       const weekday = d.toISOString().slice(0, 10);
 
       const res = await app.request(authedRequest('/api/slots/generate', founderToken, {
@@ -68,8 +68,8 @@ describe('Slots routes', () => {
 
     it('denies CANDIDATE from generating slots', async () => {
       const d = new Date();
-      d.setDate(d.getDate() + 21);
-      while (d.getDay() !== 6) d.setDate(d.getDate() + 1);
+      d.setUTCDate(d.getUTCDate() + 21);
+      while (d.getUTCDay() !== 6) d.setUTCDate(d.getUTCDate() + 1);
 
       const res = await app.request(authedRequest('/api/slots/generate', candidateToken, {
         method: 'POST',

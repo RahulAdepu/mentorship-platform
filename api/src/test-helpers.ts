@@ -219,8 +219,9 @@ export async function seedTestData(db: D1Database) {
 }
 
 export function getNextSaturday(): string {
+  // UTC throughout: mixing local getDay() with toISOString() yields a Sunday in evening time zones.
   const d = new Date();
-  d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7));
+  d.setUTCDate(d.getUTCDate() + ((6 - d.getUTCDay() + 7) % 7 || 7));
   return d.toISOString().slice(0, 10);
 }
 
