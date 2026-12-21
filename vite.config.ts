@@ -15,6 +15,12 @@ export default defineConfig({
     target: 'es2022',
     sourcemap: false,
     rollupOptions: {
+      treeshake: {
+        // shared/profile.ts only builds zod schemas at the top level (no real side effects). Saying so
+        // lets Rollup drop it, and zod, from the entry chunk when only lazy pages use it (in d1 mode
+        // the demo adapter that also imports it is tree-shaken away).
+        moduleSideEffects: (id) => !/[\\/]shared[\\/]profile\.ts$/.test(id),
+      },
       output: {
         manualChunks: {
           vendor: ['react', 'react-dom', 'react-router-dom'],

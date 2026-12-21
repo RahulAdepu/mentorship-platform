@@ -1,48 +1,40 @@
-import type { ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ErrorBoundary } from '@/components/feedback/ErrorBoundary';
 import { LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
 import { queryClient } from '@/lib/queryClient';
-import { AdminDashboardPage } from '@/features/admin/AdminDashboardPage';
-import { BookingsPage } from '@/features/admin/BookingsPage';
-import { SettingsPage } from '@/features/admin/SettingsPage';
-import { UsersPage } from '@/features/admin/UsersPage';
 import { AuthProvider, useAuth } from '@/features/auth/AuthContext';
-import { LoginPage } from '@/features/auth/LoginPage';
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute';
-import { CandidateBookingPage } from '@/features/booking/CandidateBookingPage';
-import { ScheduleManagerPage } from '@/features/booking/ScheduleManagerPage';
-import { CandidateDashboardPage } from '@/features/candidate/CandidateDashboardPage';
-import { CandidateHistoryPage } from '@/features/candidate/CandidateHistoryPage';
-import { EvaluationsPage } from '@/features/interviewer/EvaluationsPage';
-import { InterviewerSchedulePage } from '@/features/interviewer/InterviewerSchedulePage';
-import { OpsPage } from '@/features/ops/OpsPage';
-import { MyProfilePage } from '@/features/profile/MyProfilePage';
-import { ReportsPage } from '@/features/reports/ReportsPage';
 import { getHomeRouteForRole } from '@/lib/rbac';
 import type { Role } from '@/types/domain';
+import { pages } from './pages';
 
 const ADMINS: Role[] = ['FOUNDER', 'CO_FOUNDER'];
 const STAFF: Role[] = [...ADMINS, 'INTERVIEWER'];
 const CANDIDATES: Role[] = [...ADMINS, 'CANDIDATE'];
 
 const PAGES: Array<{ path: string; element: ReactNode; roles?: Role[] }> = [
-  { path: '/admin', element: <AdminDashboardPage />, roles: ADMINS },
-  { path: '/admin/bookings', element: <BookingsPage />, roles: ADMINS },
-  { path: '/admin/schedule', element: <ScheduleManagerPage />, roles: ADMINS },
-  { path: '/admin/users', element: <UsersPage />, roles: ADMINS },
-  { path: '/admin/settings', element: <SettingsPage />, roles: ADMINS },
-  { path: '/ops', element: <OpsPage />, roles: ADMINS },
-  { path: '/reports', element: <ReportsPage />, roles: ADMINS },
-  { path: '/interviewer', element: <InterviewerSchedulePage />, roles: STAFF },
-  { path: '/interviewer/evaluations', element: <EvaluationsPage />, roles: STAFF },
-  { path: '/candidate', element: <CandidateDashboardPage />, roles: CANDIDATES },
-  { path: '/candidate/slots', element: <CandidateBookingPage />, roles: CANDIDATES },
-  { path: '/candidate/history', element: <CandidateHistoryPage />, roles: CANDIDATES },
-  { path: '/profile', element: <MyProfilePage /> },
+  { path: '/admin', element: <pages.AdminDashboardPage />, roles: ADMINS },
+  { path: '/admin/bookings', element: <pages.BookingsPage />, roles: ADMINS },
+  { path: '/admin/schedule', element: <pages.ScheduleManagerPage />, roles: ADMINS },
+  { path: '/admin/users', element: <pages.UsersPage />, roles: ADMINS },
+  { path: '/admin/settings', element: <pages.SettingsPage />, roles: ADMINS },
+  { path: '/ops', element: <pages.OpsPage />, roles: ADMINS },
+  { path: '/reports', element: <pages.ReportsPage />, roles: ADMINS },
+  { path: '/interviewer', element: <pages.InterviewerSchedulePage />, roles: STAFF },
+  { path: '/interviewer/evaluations', element: <pages.EvaluationsPage />, roles: STAFF },
+  { path: '/candidate', element: <pages.CandidateDashboardPage />, roles: CANDIDATES },
+  { path: '/candidate/slots', element: <pages.CandidateBookingPage />, roles: CANDIDATES },
+  { path: '/candidate/history', element: <pages.CandidateHistoryPage />, roles: CANDIDATES },
+  { path: '/profile', element: <pages.MyProfilePage /> },
 ];
+
+/** Shown while a page's code downloads (each page is its own chunk). */
+function PageFallback() {
+  return <LoadingState label="Loading page..." />;
+}
 
 function HomeRedirect() {
   const { user, isLoading, isAuthenticated } = useAuth();
@@ -59,14 +51,24 @@ export function App() {
           <HashRouter>
             <Routes>
               <Route path="/" element={<HomeRedirect />} />
-              <Route path="/login" element={<LoginPage />} />
+              <Route
+                path="/login"
+                element={
+                  <Suspense fallback={<PageFallback />}>
+                    <pages.LoginPage />
+                  </Suspense>
+                }
+              />
               {PAGES.map(({ path, element, roles }) => (
                 <Route
                   key={path}
                   path={path}
                   element={
                     <ProtectedRoute allowedRoles={roles}>
-                      <AppShell>{element}</AppShell>
+                      {/* The shell (navigation) stays on screen while the page chunk loads. */}
+                      <AppShell>
+                        <Suspense fallback={<PageFallback />}>{element}</Suspense>
+                      </AppShell>
                     </ProtectedRoute>
                   }
                 />
