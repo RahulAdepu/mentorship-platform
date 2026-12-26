@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { CalendarClock, KeyRound, Mail, ShieldCheck } from 'lucide-react';
+import { CalendarClock, KeyRound, Mail, ShieldCheck, UserPlus } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -16,6 +16,7 @@ import { isLocalDevAdapter } from '@/services/apiClient';
 import { DEMO_ACCOUNTS } from '@/services/adapters/localDevAdapter';
 import { googleErrorMessage, useGoogleEnabled } from '@/features/auth/googleSignIn';
 import { GoogleSignInButton } from '@/features/auth/GoogleSignInButton';
+import { RequestAccessPanel } from '@/features/auth/RequestAccessPanel';
 
 export function LoginPage() {
   const { requestOtp, verifyOtp } = useAuth();
@@ -32,6 +33,18 @@ export function LoginPage() {
   // A failed Google sign-in comes back as /#/login?error=<code>.
   const [error, setError] = useState<string | null>(() => googleErrorMessage(searchParams.get('error')));
   const [submitting, setSubmitting] = useState(false);
+  // Google sends a verified but unknown address back as ?error=not_registered&request=1.
+  const [fromGoogleRequest] = useState(
+    () => searchParams.get('error') === 'not_registered' && searchParams.get('request') === '1',
+  );
+  const [mode, setMode] = useState<'signin' | 'request'>(fromGoogleRequest ? 'request' : 'signin');
+  const [requestKey, setRequestKey] = useState(0);
+
+  function openRequest() {
+    setError(null);
+    setRequestKey((k) => k + 1);
+    setMode('request');
+  }
 
   const { label: zoneLabel, showIst } = useDisplayZone();
 
@@ -99,100 +112,142 @@ export function LoginPage() {
           </p>
         </div>
 
-        <Card>
-          <div className="mb-4 flex items-center gap-2 text-sm font-medium text-ink">
-            <ShieldCheck className="h-4 w-4 text-brand-600" aria-hidden="true" />
-            <span>Passwordless Email Verification</span>
-          </div>
-
-          {error && (
-            <div className="mb-4">
-              <Alert tone="error">{error}</Alert>
-            </div>
-          )}
-
-          {step === 'email' && googleEnabled && (
-            <div className="mb-4">
-              <GoogleSignInButton next={returnTo} />
-              <div className="mt-4 flex items-center gap-3" role="separator" aria-label="or">
-                <span className="h-px flex-1 bg-border" />
-                <span className="text-xs uppercase tracking-wide text-ink-muted">or</span>
-                <span className="h-px flex-1 bg-border" />
+        {mode === 'request' ? (
+          <Card>
+            {error && (
+              <div className="mb-4">
+                <Alert tone="info">{error}</Alert>
               </div>
+            )}
+            <RequestAccessPanel
+              key={requestKey}
+              initialEmail={email}
+              fromGoogle={fromGoogleRequest && requestKey === 0}
+              onBack={() => {
+                setError(null);
+                setStep('email');
+                setMode('signin');
+              }}
+            />
+          </Card>
+        ) : (
+          <Card>
+            <div className="mb-4 flex items-center gap-2 text-sm font-medium text-ink">
+              <ShieldCheck className="h-4 w-4 text-brand-600" aria-hidden="true" />
+              <span>Passwordless Email Verification</span>
             </div>
-          )}
 
-          {step === 'email' ? (
-            <form onSubmit={handleRequestOtp} className="space-y-4" noValidate>
-              <Input
-                label="Email address"
-                type="email"
-                name="email"
-                autoComplete="email"
-                placeholder="you@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                hint="We will send a one-time 6-digit code. Only verified accounts can access portals."
-                required
-              />
-              <Button
-                type="submit"
-                className="w-full"
-                isLoading={submitting}
-                leftIcon={<Mail className="h-4 w-4" aria-hidden="true" />}
-              >
-                Send verification code
-              </Button>
-            </form>
-          ) : (
-            <form onSubmit={handleVerifyOtp} className="space-y-4" noValidate>
-              <Alert tone="info" title="Check your email">
-                A 6-digit verification code was issued for <strong>{email}</strong>.
-              </Alert>
+            {error && (
+              <div className="mb-4">
+                <Alert tone="error">{error}</Alert>
+              </div>
+            )}
 
-              {isLocalDevAdapter && devPreviewCode && (
-                <Alert tone="warning" title="Local Dev OTP Preview">
-                  Use code <strong className="font-mono tracking-widest">{devPreviewCode}</strong> (never shown when
-                  using the real API).
-                </Alert>
-              )}
+            {step === 'email' && googleEnabled && (
+              <div className="mb-4">
+                <GoogleSignInButton next={returnTo} />
+                <div className="mt-4 flex items-center gap-3" role="separator" aria-label="or">
+                  <span className="h-px flex-1 bg-border" />
+                  <span className="text-xs uppercase tracking-wide text-ink-muted">or</span>
+                  <span className="h-px flex-1 bg-border" />
+                </div>
+              </div>
+            )}
 
-              <Input
-                label="6-digit verification code"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                placeholder="123456"
-                value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                required
-              />
-
-              <div className="flex flex-col gap-2">
+            {step === 'email' ? (
+              <form onSubmit={handleRequestOtp} className="space-y-4" noValidate>
+                <Input
+                  label="Email address"
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  hint="We will send a one-time 6-digit code. Only verified accounts can access portals."
+                  required
+                />
                 <Button
                   type="submit"
                   className="w-full"
                   isLoading={submitting}
-                  leftIcon={<KeyRound className="h-4 w-4" aria-hidden="true" />}
+                  leftIcon={<Mail className="h-4 w-4" aria-hidden="true" />}
                 >
-                  Verify &amp; sign in
+                  Send verification code
                 </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => {
-                    setStep('email');
-                    setError(null);
-                    setDevPreviewCode(null);
-                  }}
-                >
-                  Use a different email
-                </Button>
-              </div>
-            </form>
-          )}
-        </Card>
+                <div className="flex flex-col items-center gap-1 border-t border-border pt-4 text-center">
+                  <p className="text-sm text-ink-muted">Not on the platform yet?</p>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={openRequest}
+                    leftIcon={<UserPlus className="h-4 w-4" aria-hidden="true" />}
+                  >
+                    Request access
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleVerifyOtp} className="space-y-4" noValidate>
+                <Alert tone="info" title="Check your email">
+                  A 6-digit verification code was issued for <strong>{email}</strong>.
+                </Alert>
+
+                {isLocalDevAdapter && devPreviewCode && (
+                  <Alert tone="warning" title="Local Dev OTP Preview">
+                    Use code <strong className="font-mono tracking-widest">{devPreviewCode}</strong> (never shown when
+                    using the real API).
+                  </Alert>
+                )}
+
+                <Input
+                  label="6-digit verification code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  placeholder="123456"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  required
+                />
+
+                <div className="flex flex-col gap-2">
+                  <Button
+                    type="submit"
+                    className="w-full"
+                    isLoading={submitting}
+                    leftIcon={<KeyRound className="h-4 w-4" aria-hidden="true" />}
+                  >
+                    Verify &amp; sign in
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      setStep('email');
+                      setError(null);
+                      setDevPreviewCode(null);
+                    }}
+                  >
+                    Use a different email
+                  </Button>
+                </div>
+                <p className="text-center text-xs text-ink-muted">
+                  No code after a few minutes? If you&apos;re new here,{' '}
+                  <button
+                    type="button"
+                    onClick={openRequest}
+                    className="font-medium text-brand-700 underline underline-offset-2 hover:text-brand-800 dark:text-brand-300"
+                  >
+                    request access
+                  </button>{' '}
+                  instead.
+                </p>
+              </form>
+            )}
+          </Card>
+        )}
 
         {isLocalDevAdapter && (
           <Card className="mt-4 bg-surface-muted/60">

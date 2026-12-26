@@ -72,7 +72,16 @@ describe('Continue with Google', () => {
   });
 
   it('has a message for every error code the API sends', () => {
-    for (const code of ['not_allowed', 'not_verified', 'suspended', 'cancelled', 'expired', 'unavailable', 'failed']) {
+    for (const code of [
+      'not_allowed',
+      'not_registered',
+      'not_verified',
+      'suspended',
+      'cancelled',
+      'expired',
+      'unavailable',
+      'failed',
+    ]) {
       expect(GOOGLE_ERROR_MESSAGES[code]).toBeTruthy();
     }
   });

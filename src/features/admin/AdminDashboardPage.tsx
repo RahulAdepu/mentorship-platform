@@ -16,6 +16,7 @@ import { useSlots } from '@/hooks/useSlots';
 import { useAllWaitlists, useAllSwitchRequests } from '@/hooks/useAdmin';
 import { useEvaluations } from '@/hooks/useEvaluations';
 import { useNotifications } from '@/hooks/useNotifications';
+import { useAccessRequestSummary } from '@/hooks/useAccessRequests';
 
 export function AdminDashboardPage() {
   const { zone } = useDisplayZone();
@@ -27,6 +28,8 @@ export function AdminDashboardPage() {
   const { data: switches = [] } = useAllSwitchRequests(token);
   const { data: evaluations = [] } = useEvaluations(token);
   const { data: notifications = [] } = useNotifications(token);
+  const { data: accessSummary } = useAccessRequestSummary(token);
+  const accessPending = accessSummary?.pending ?? 0;
 
   const error = settingsErr ?? bookingsErr;
   const loaded = settings !== undefined;
@@ -47,6 +50,11 @@ export function AdminDashboardPage() {
   const failed = notifications.filter((n) => n.status === 'DEAD_LETTER').length;
 
   const tasks = [
+    {
+      n: accessPending,
+      text: `${plural(accessPending, 'access request')} waiting for review`,
+      to: '/admin/requests',
+    },
     {
       n: unassigned,
       text: `${plural(unassigned, 'upcoming interview')} without an interviewer`,

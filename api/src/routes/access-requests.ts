@@ -409,7 +409,7 @@ export function accessRequestAdminRoutes() {
   app.get('/', async (c) => {
     authorize(c.get('actor').role, 'users.manage');
     const db = getDb(c.env.DB);
-    const status = c.req.query('status') || 'PENDING';
+    const status = c.req.query('status') || 'ALL';
     const search = (c.req.query('search') ?? '').normalize('NFC').trim().toLowerCase().slice(0, 100);
     const pageSize = Math.min(100, Math.max(1, Number.parseInt(c.req.query('pageSize') || '25', 10) || 25));
     const page = Math.max(1, Number.parseInt(c.req.query('page') || '1', 10) || 1);

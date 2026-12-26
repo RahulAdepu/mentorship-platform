@@ -13,6 +13,9 @@ export const GOOGLE_START_PATH = '/auth/google';
 export const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
   not_allowed:
     'This Google account is not registered on the platform. Ask an administrator to invite this email address, or sign in with the email you were invited with.',
+  // The verified-but-unknown case: the login page shows the "Request access" panel under this message.
+  not_registered:
+    "This Google account isn't on the platform yet. You can ask an administrator for access below, or sign in with the email you were invited with.",
   not_verified: 'Google has not verified the email address on this account. Use the email code below instead.',
   suspended: 'This account is suspended. Contact an administrator if you think this is a mistake.',
   cancelled: 'Google sign-in was cancelled. You can try again or use an email code.',

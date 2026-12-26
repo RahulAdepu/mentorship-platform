@@ -6,6 +6,7 @@ import {
   History,
   LayoutDashboard,
   Settings,
+  UserPlus,
   UserRound,
   Users,
   Wrench,
@@ -18,6 +19,8 @@ export interface NavItem {
   to: string;
   icon: LucideIcon;
   roles: readonly Role[];
+  /** Shows a live count next to the label (e.g. pending access requests). */
+  badge?: 'accessRequests';
 }
 
 const ADMINS: readonly Role[] = ['FOUNDER', 'CO_FOUNDER'];
@@ -30,6 +33,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: 'Evaluations', to: '/interviewer/evaluations', icon: ClipboardCheck, roles: [...ADMINS, 'INTERVIEWER'] },
   { label: 'Schedule & Slots', to: '/admin/schedule', icon: Calendar, roles: ADMINS },
   { label: 'Users & RBAC', to: '/admin/users', icon: Users, roles: ADMINS },
+  { label: 'Access requests', to: '/admin/requests', icon: UserPlus, roles: ADMINS, badge: 'accessRequests' },
   { label: 'Tech Ops', to: '/ops', icon: Wrench, roles: ADMINS },
   { label: 'Reports', to: '/reports', icon: BarChart3, roles: ADMINS },
   { label: 'Settings', to: '/admin/settings', icon: Settings, roles: ADMINS },

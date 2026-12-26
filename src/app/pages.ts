@@ -15,6 +15,7 @@ export const pages = {
   BookingsPage: page(() => import('@/features/admin/BookingsPage'), 'BookingsPage'),
   SettingsPage: page(() => import('@/features/admin/SettingsPage'), 'SettingsPage'),
   UsersPage: page(() => import('@/features/admin/UsersPage'), 'UsersPage'),
+  AccessRequestsPage: page(() => import('@/features/admin/AccessRequestsPage'), 'AccessRequestsPage'),
   ScheduleManagerPage: page(() => import('@/features/booking/ScheduleManagerPage'), 'ScheduleManagerPage'),
   CandidateBookingPage: page(() => import('@/features/booking/CandidateBookingPage'), 'CandidateBookingPage'),
   CandidateDashboardPage: page(() => import('@/features/candidate/CandidateDashboardPage'), 'CandidateDashboardPage'),

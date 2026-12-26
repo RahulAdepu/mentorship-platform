@@ -7,6 +7,16 @@ import { validateMyProfile } from '../../../shared/profile';
 import { BULK_INVITE_MAX, validateEmailAddress, validatePersonName } from '../../../shared/identity';
 import { IST_ZONE, isSameTimeZone } from '@/lib/datetime';
 import { LocalCoreAdapter, sanitizeName, type LocalBookingRecord } from './localCoreAdapter';
+import {
+  ACCESS_MESSAGE_MAX,
+  ACCESS_REQUEST_STATUSES,
+  BULK_DECIDE_MAX,
+  DECISION_NOTE_MAX,
+  DENIAL_COOLDOWN_DAYS,
+  MAX_PENDING_REQUESTS,
+  charCount,
+  sanitizePlainText,
+} from '../../../shared/access-requests';
 import type {
   ApiAdapter,
   ApiErrorCode,
@@ -34,6 +44,20 @@ import type {
   UserCountsDTO,
   UserDetailDTO,
   UserPageDTO,
+  AccessRequestDTO,
+  AccessRequestPageDTO,
+  AccessRequestQuery,
+  AccessRequestStatus,
+  AccessRequestStatusDTO,
+  ApproveAccessRequestPayload,
+  BulkDecideAccessRequestsPayload,
+  BulkDecisionOutcome,
+  BulkDecisionResultDTO,
+  DenyAccessRequestPayload,
+  RequestOtpPayload,
+  RequestOtpResponse,
+  SubmitAccessRequestPayload,
+  VerifyAccessCodePayload,
 } from '@/services/contract';
 import type {
   BookingDTO,
@@ -93,6 +117,11 @@ const average = (values: number[]) =>
 export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
   private changeRequests = new Map<string, ChangeRequestRecord>();
   private demos = new Map<string, TechnicalDemoRecord>();
+  /** Access requests (docs/ACCESS_REQUESTS.md); two pending ones are seeded for the demo. */
+  private accessRequests = new Map<string, AccessRequestDTO>(SEED_ACCESS_REQUESTS.map((r) => [r.id, { ...r }]));
+  /** The demo's stand-in for the Worker's HttpOnly proof cookie: the email this browser verified. */
+  private accessProof: { email: string; source: 'GOOGLE' | 'EMAIL_CODE' } | null = null;
+  private accessCodes = new Map<string, { code: string; expiresAt: number; attempts: number }>();
 
   private async guarded<T>(token: string, permission: Permission, fn: (actor: UserDTO) => T): Promise<ApiResult<T>> {
     const requestId = createRequestId();
@@ -1154,7 +1183,323 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
       };
     });
   }
+
+  // ── Access requests (mirrors api/src/routes/access-requests.ts; no Google and no bot checks in the demo) ──
+
+  private accessStatus(): AccessRequestStatusDTO {
+    const base: AccessRequestStatusDTO = {
+      state: 'NEEDS_VERIFICATION',
+      email: null,
+      fullName: '',
+      source: null,
+      message: '',
+      submittedAt: null,
+      decidedAt: null,
+      decisionNote: null,
+      retryAfter: null,
+      turnstileSiteKey: null,
+      minFillSeconds: 0,
+    };
+    if (this.settings.registrationMode === 'OPEN_SELF_SIGNUP') return { ...base, state: 'OPEN' };
+    const proof = this.accessProof;
+    if (!proof) return base;
+    const verified = { ...base, email: proof.email, source: proof.source };
+    if (this.findUserByEmail(proof.email)) return { ...verified, state: 'REGISTERED' };
+    const mine = Array.from(this.accessRequests.values()).filter((r) => r.email === proof.email);
+    const pending = mine.find((r) => r.status === 'PENDING');
+    if (pending) {
+      return {
+        ...verified,
+        state: 'PENDING',
+        fullName: pending.fullName,
+        message: pending.message,
+        submittedAt: pending.createdAt,
+      };
+    }
+    const cooldownMs = DENIAL_COOLDOWN_DAYS * 86_400_000;
+    const denied = mine
+      .filter((r) => r.status === 'DENIED' && r.decidedAt && Date.now() - Date.parse(r.decidedAt) < cooldownMs)
+      .sort((a, b) => b.decidedAt!.localeCompare(a.decidedAt!))[0];
+    if (denied) {
+      return {
+        ...verified,
+        state: 'DENIED',
+        decidedAt: denied.decidedAt,
+        decisionNote: denied.noteShared && denied.decisionNote ? denied.decisionNote : null,
+        retryAfter: new Date(Date.parse(denied.decidedAt!) + cooldownMs).toISOString(),
+      };
+    }
+    if (this.pendingAccessCount() >= MAX_PENDING_REQUESTS) return { ...verified, state: 'CLOSED' };
+    return { ...verified, state: 'FORM' };
+  }
+
+  private pendingAccessCount(): number {
+    return Array.from(this.accessRequests.values()).filter((r) => r.status === 'PENDING').length;
+  }
+
+  private publicCall<T>(fn: () => T): Promise<ApiResult<T>> {
+    const requestId = createRequestId();
+    try {
+      return Promise.resolve({ ok: true, requestId, data: fn() });
+    } catch (err) {
+      if (err instanceof ApiFailure) {
+        return Promise.resolve({ ok: false, requestId, error: { code: err.code, message: err.message } });
+      }
+      throw err;
+    }
+  }
+
+  getAccessRequestStatus(): Promise<ApiResult<AccessRequestStatusDTO>> {
+    return this.publicCall(() => this.accessStatus());
+  }
+
+  requestAccessCode(payload: RequestOtpPayload): Promise<ApiResult<RequestOtpResponse>> {
+    return this.publicCall(() => {
+      const email = validateEmailAddress(payload.email);
+      if (!email.ok) return fail('VALIDATION_ERROR', email.message);
+      // Same answer for every address, like the Worker; only strangers get a usable code.
+      const code = String(Math.floor(Math.random() * 1_000_000)).padStart(6, '0');
+      const user = this.findUserByEmail(email.value);
+      if (!user) this.accessCodes.set(email.value, { code, expiresAt: Date.now() + 600_000, attempts: 0 });
+      return { sent: true, expiresInSeconds: 600, devPreviewCode: user ? undefined : code };
+    });
+  }
+
+  verifyAccessCode(payload: VerifyAccessCodePayload): Promise<ApiResult<AccessRequestStatusDTO>> {
+    return this.publicCall(() => {
+      const email = validateEmailAddress(payload.email);
+      if (!email.ok || !/^\d{6}$/.test(payload.code.trim())) {
+        return fail('VALIDATION_ERROR', 'Enter a valid email and 6-digit code.');
+      }
+      const entry = this.accessCodes.get(email.value);
+      if (!entry || entry.expiresAt < Date.now())
+        return fail('UNAUTHORIZED', 'Verification code is invalid or expired.');
+      if (entry.attempts >= 5) return fail('RATE_LIMITED', 'Too many invalid attempts. Request a new code.');
+      entry.attempts += 1;
+      if (entry.code !== payload.code.trim()) return fail('UNAUTHORIZED', 'Incorrect verification code.');
+      this.accessCodes.delete(email.value);
+      this.accessProof = { email: email.value, source: 'EMAIL_CODE' };
+      return this.accessStatus();
+    });
+  }
+
+  submitAccessRequest(payload: SubmitAccessRequestPayload): Promise<ApiResult<AccessRequestStatusDTO>> {
+    return this.publicCall(() => {
+      const proof = this.accessProof;
+      if (!proof) {
+        return fail('UNAUTHORIZED', 'Your email confirmation expired. Confirm your email again to send a request.');
+      }
+      if (payload.website?.trim()) return { ...this.accessStatus(), state: 'PENDING' as const };
+      if (payload.consent !== true) return fail('VALIDATION_ERROR', 'Please confirm the consent checkbox.');
+      const name = validatePersonName(payload.fullName, 'Full name');
+      if (!name.ok) return fail('VALIDATION_ERROR', name.message);
+      const message = sanitizePlainText(payload.message ?? '', Number.POSITIVE_INFINITY);
+      if (charCount(message) > ACCESS_MESSAGE_MAX) {
+        return fail('VALIDATION_ERROR', `Keep the message under ${ACCESS_MESSAGE_MAX} characters.`);
+      }
+      const status = this.accessStatus();
+      if (status.state !== 'FORM' && status.state !== 'PENDING') return status;
+      const now = new Date().toISOString();
+      const pending = Array.from(this.accessRequests.values()).find(
+        (r) => r.email === proof.email && r.status === 'PENDING',
+      );
+      if (pending) {
+        Object.assign(pending, { fullName: name.value, message, updatedAt: now, submitCount: pending.submitCount + 1 });
+      } else {
+        const id = newId('acr');
+        this.accessRequests.set(id, {
+          id,
+          email: proof.email,
+          fullName: name.value,
+          message,
+          source: proof.source,
+          status: 'PENDING',
+          requestedRole: 'CANDIDATE',
+          grantedRole: null,
+          userId: null,
+          decidedBy: null,
+          decidedByName: null,
+          decidedAt: null,
+          decisionNote: '',
+          noteShared: false,
+          submitCount: 1,
+          createdAt: now,
+          updatedAt: now,
+        });
+        this.recordAudit(SYSTEM_ACTOR, 'request.submitted', 'access_request', id, `Access request from ${proof.email}`);
+      }
+      return this.accessStatus();
+    });
+  }
+
+  listAccessRequests(token: string, query: AccessRequestQuery): Promise<ApiResult<AccessRequestPageDTO>> {
+    return this.guarded(token, 'users.manage', () => {
+      const status = query.status ?? 'ALL';
+      if (status !== 'ALL' && !ACCESS_REQUEST_STATUSES.includes(status))
+        fail('VALIDATION_ERROR', 'Unknown status filter.');
+      const pageSize = Math.min(100, Math.max(1, Math.trunc(query.pageSize ?? 25) || 25));
+      const page = Math.max(1, Math.trunc(query.page ?? 1) || 1);
+      const search = (query.search ?? '').normalize('NFC').trim().toLowerCase().slice(0, 100);
+      const all = Array.from(this.accessRequests.values());
+      const counts = Object.fromEntries(ACCESS_REQUEST_STATUSES.map((s) => [s, 0])) as Record<
+        AccessRequestStatus,
+        number
+      >;
+      for (const r of all) counts[r.status] += 1;
+      const matching = all
+        .filter((r) => status === 'ALL' || r.status === status)
+        .filter((r) => !search || r.email.includes(search) || r.fullName.toLowerCase().includes(search))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+      return {
+        items: matching.slice((page - 1) * pageSize, page * pageSize).map((r) => ({ ...r })),
+        total: matching.length,
+        page,
+        pageSize,
+        counts,
+      };
+    });
+  }
+
+  getAccessRequestSummary(token: string): Promise<ApiResult<{ pending: number }>> {
+    return this.guarded(token, 'users.manage', () => ({ pending: this.pendingAccessCount() }));
+  }
+
+  private decideAccess(
+    actor: UserDTO,
+    id: string,
+    decide: (r: AccessRequestDTO, now: string) => void,
+  ): AccessRequestDTO {
+    const r = this.accessRequests.get(id);
+    if (!r) return fail('NOT_FOUND', 'Access request not found.');
+    if (r.status !== 'PENDING') {
+      const by = r.decidedByName ? ` by ${r.decidedByName}` : '';
+      return fail('CONFLICT', `This request was already ${r.status.toLowerCase()}${by}.`);
+    }
+    const now = new Date().toISOString();
+    decide(r, now);
+    Object.assign(r, { decidedBy: actor.id, decidedByName: actor.fullName, decidedAt: now, updatedAt: now });
+    return { ...r };
+  }
+
+  private approveOne(actor: UserDTO, id: string, role: UserDTO['role']): AccessRequestDTO {
+    if (role === 'FOUNDER' && actor.role !== 'FOUNDER') fail('FORBIDDEN', 'Only a Founder can grant the Founder role.');
+    const r = this.accessRequests.get(id);
+    const existing = r && this.findUserByEmail(r.email);
+    if (r && r.status === 'PENDING' && existing) {
+      this.decideAccess(actor, id, (req) => Object.assign(req, { status: 'APPROVED', userId: existing.id }));
+      return fail('CONFLICT', `${r.email} already has an account, so the request was closed.`);
+    }
+    return this.decideAccess(actor, id, (req) => {
+      const user = this.createInvitedUser(actor, req.email, req.fullName, role, IST_ZONE);
+      user.emailVerified = true;
+      Object.assign(req, { status: 'APPROVED', grantedRole: role, userId: user.id });
+      this.recordAudit(
+        actor,
+        'request.approved',
+        'access_request',
+        id,
+        `Approved the access request from ${req.email} as ${role}`,
+      );
+    });
+  }
+
+  private denyOne(actor: UserDTO, id: string, note: string, includeNote: boolean): AccessRequestDTO {
+    return this.decideAccess(actor, id, (req) => {
+      Object.assign(req, { status: 'DENIED', decisionNote: note, noteShared: includeNote && !!note });
+      this.enqueue('EMAIL', 'access_request.denied', id, req.email);
+      this.recordAudit(actor, 'request.denied', 'access_request', id, `Denied the access request from ${req.email}`);
+    });
+  }
+
+  private readNote(raw: unknown): string {
+    const note = sanitizePlainText(raw ?? '', Number.POSITIVE_INFINITY);
+    if (charCount(note) > DECISION_NOTE_MAX)
+      fail('VALIDATION_ERROR', `Keep the note under ${DECISION_NOTE_MAX} characters.`);
+    return note;
+  }
+
+  approveAccessRequest(token: string, payload: ApproveAccessRequestPayload): Promise<ApiResult<AccessRequestDTO>> {
+    return this.guarded(token, 'users.manage', (actor) => this.approveOne(actor, payload.requestId, payload.role));
+  }
+
+  denyAccessRequest(token: string, payload: DenyAccessRequestPayload): Promise<ApiResult<AccessRequestDTO>> {
+    return this.guarded(token, 'users.manage', (actor) =>
+      this.denyOne(actor, payload.requestId, this.readNote(payload.note), payload.includeNote === true),
+    );
+  }
+
+  bulkDecideAccessRequests(
+    token: string,
+    payload: BulkDecideAccessRequestsPayload,
+  ): Promise<ApiResult<BulkDecisionResultDTO>> {
+    return this.guarded(token, 'users.manage', (actor) => {
+      if (!payload.ids.length) fail('VALIDATION_ERROR', 'Select at least one request.');
+      if (payload.ids.length > BULK_DECIDE_MAX)
+        fail('VALIDATION_ERROR', `Decide at most ${BULK_DECIDE_MAX} requests at a time.`);
+      const note = payload.action === 'deny' ? this.readNote(payload.note) : '';
+      const results: BulkDecisionResultDTO['results'] = [];
+      for (const id of new Set(payload.ids)) {
+        try {
+          if (payload.action === 'approve') this.approveOne(actor, id, payload.role ?? 'CANDIDATE');
+          else this.denyOne(actor, id, note, payload.includeNote === true);
+          results.push({ id, outcome: payload.action === 'approve' ? 'APPROVED' : 'DENIED' });
+        } catch (err) {
+          if (!(err instanceof ApiFailure)) throw err;
+          const outcome: BulkDecisionOutcome =
+            err.code === 'NOT_FOUND' ? 'NOT_FOUND' : err.code === 'FORBIDDEN' ? 'FORBIDDEN' : 'CONFLICT';
+          results.push({ id, outcome, message: err.message });
+        }
+      }
+      const n = (o: BulkDecisionOutcome) => results.filter((r) => r.outcome === o).length;
+      return {
+        results,
+        approved: n('APPROVED'),
+        denied: n('DENIED'),
+        failed: results.length - n('APPROVED') - n('DENIED'),
+      };
+    });
+  }
 }
+
+/** Stands in for the Worker's 'system' actor on requester-side audit entries. */
+const SYSTEM_ACTOR = { id: 'system', role: 'SYSTEM' } as unknown as UserDTO;
+
+const SEED_TIME = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
+const SEED_ACCESS_REQUESTS: AccessRequestDTO[] = [
+  {
+    id: 'acr_seed_01',
+    email: 'meera.iyer@example.com',
+    fullName: 'Meera Iyer',
+    message: 'Final-year CS student. A friend in the last batch recommended the mock interviews.',
+    source: 'GOOGLE',
+    requestedRole: 'CANDIDATE',
+    createdAt: SEED_TIME(3),
+    updatedAt: SEED_TIME(3),
+  },
+  {
+    id: 'acr_seed_02',
+    email: 'tomas.berg@example.com',
+    fullName: 'Tomás Berg',
+    message: '',
+    source: 'EMAIL_CODE',
+    requestedRole: 'CANDIDATE',
+    createdAt: SEED_TIME(26),
+    updatedAt: SEED_TIME(26),
+  },
+].map((r) => ({
+  ...r,
+  source: r.source as AccessRequestDTO['source'],
+  requestedRole: r.requestedRole as AccessRequestDTO['requestedRole'],
+  status: 'PENDING' as const,
+  grantedRole: null,
+  userId: null,
+  decidedBy: null,
+  decidedByName: null,
+  decidedAt: null,
+  decisionNote: '',
+  noteShared: false,
+  submitCount: 1,
+}));
 
 type StoredProfile = Omit<UserProfileDTO, 'fullName' | 'email' | 'role' | 'timezone' | 'updatedAt'> & {
   updatedAt: string;

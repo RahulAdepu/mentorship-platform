@@ -7,9 +7,27 @@ import { Button } from '@/components/ui/Button';
 import { DemoBanner } from '@/components/layout/DemoBanner';
 import { ZoneBar } from '@/components/layout/ZoneBar';
 import { useAuth } from '@/features/auth/AuthContext';
+import { useAccessRequestSummary } from '@/hooks/useAccessRequests';
 import { ROLE_LABELS } from '@/lib/rbac';
 import { applyDarkMode, isDarkModeActive } from '@/lib/theme';
 import { cn } from '@/lib/utils';
+
+/** Pending access requests next to the nav label (admins only); nothing when there are none. */
+function NavCountBadge({ kind }: { kind: 'accessRequests' }) {
+  const { token, user } = useAuth();
+  const isAdmin = user?.role === 'FOUNDER' || user?.role === 'CO_FOUNDER';
+  const { data } = useAccessRequestSummary(token, kind === 'accessRequests' && isAdmin);
+  const n = data?.pending ?? 0;
+  if (!n) return null;
+  return (
+    <span
+      className="ml-auto inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-brand-600 px-1.5 text-[11px] font-semibold leading-5 text-white"
+      aria-label={`${n} pending`}
+    >
+      {n > 99 ? '99+' : n}
+    </span>
+  );
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
@@ -74,6 +92,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{item.label}</span>
                   </span>
+                  {item.badge && <NavCountBadge kind={item.badge} />}
                 </NavLink>
               );
             })}
@@ -172,6 +191,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                         <Icon className="h-4 w-4" aria-hidden="true" />
                         <span>{item.label}</span>
                       </span>
+                      {item.badge && <NavCountBadge kind={item.badge} />}
                     </NavLink>
                   );
                 })}

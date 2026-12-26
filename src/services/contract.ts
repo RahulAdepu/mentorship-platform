@@ -28,6 +28,65 @@ import type {
 } from '@/types/domain';
 import type { UpdateMyProfilePayload, UserProfileDTO } from '../../shared/profile';
 import type { AuditSeverity } from '../../shared/audit-severity';
+import type {
+  AccessRequestPageDTO,
+  AccessRequestDTO,
+  AccessRequestStatus,
+  AccessRequestStatusDTO,
+  BulkDecisionResultDTO,
+} from '../../shared/access-requests';
+
+export type {
+  AccessRequestDTO,
+  AccessRequestPageDTO,
+  AccessRequestSource,
+  AccessRequestState,
+  AccessRequestStatus,
+  AccessRequestStatusDTO,
+  BulkDecisionOutcome,
+  BulkDecisionResultDTO,
+} from '../../shared/access-requests';
+
+export interface VerifyAccessCodePayload {
+  email: string;
+  code: string;
+}
+
+/** Access request form (docs/ACCESS_REQUESTS.md). The email comes from the verified-email proof cookie. */
+export interface SubmitAccessRequestPayload {
+  fullName: string;
+  message: string;
+  consent: boolean;
+  /** Honeypot: always empty for people. */
+  website: string;
+  turnstileToken?: string;
+}
+
+export interface AccessRequestQuery {
+  status?: AccessRequestStatus | 'ALL';
+  search?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface ApproveAccessRequestPayload {
+  requestId: string;
+  role: Role;
+}
+
+export interface DenyAccessRequestPayload {
+  requestId: string;
+  note: string;
+  includeNote: boolean;
+}
+
+export interface BulkDecideAccessRequestsPayload {
+  ids: string[];
+  action: 'approve' | 'deny';
+  role?: Role;
+  note?: string;
+  includeNote?: boolean;
+}
 
 export type {
   ProfileEducation,
@@ -342,6 +401,21 @@ export interface ApiAdapter {
   verifyOtp(payload: VerifyOtpPayload): Promise<ApiResult<SessionDTO>>;
   getSession(token: string): Promise<ApiResult<UserDTO>>;
   logout(token: string): Promise<ApiResult<{ revoked: boolean }>>;
+
+  // Access requests: public side (the verified email lives in an HttpOnly proof cookie) ...
+  getAccessRequestStatus(): Promise<ApiResult<AccessRequestStatusDTO>>;
+  requestAccessCode(payload: RequestOtpPayload): Promise<ApiResult<RequestOtpResponse>>;
+  verifyAccessCode(payload: VerifyAccessCodePayload): Promise<ApiResult<AccessRequestStatusDTO>>;
+  submitAccessRequest(payload: SubmitAccessRequestPayload): Promise<ApiResult<AccessRequestStatusDTO>>;
+  // ... and admin review (Founder / Co-Founder)
+  listAccessRequests(token: string, query: AccessRequestQuery): Promise<ApiResult<AccessRequestPageDTO>>;
+  getAccessRequestSummary(token: string): Promise<ApiResult<{ pending: number }>>;
+  approveAccessRequest(token: string, payload: ApproveAccessRequestPayload): Promise<ApiResult<AccessRequestDTO>>;
+  denyAccessRequest(token: string, payload: DenyAccessRequestPayload): Promise<ApiResult<AccessRequestDTO>>;
+  bulkDecideAccessRequests(
+    token: string,
+    payload: BulkDecideAccessRequestsPayload,
+  ): Promise<ApiResult<BulkDecisionResultDTO>>;
 
   // Phase 2 â€” Identity & RBAC
   listUsers(token: string, filters?: ListUsersFilters): Promise<ApiResult<UserDTO[]>>;

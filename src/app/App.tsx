@@ -21,6 +21,7 @@ const PAGES: Array<{ path: string; element: ReactNode; roles?: Role[] }> = [
   { path: '/admin/bookings', element: <pages.BookingsPage />, roles: ADMINS },
   { path: '/admin/schedule', element: <pages.ScheduleManagerPage />, roles: ADMINS },
   { path: '/admin/users', element: <pages.UsersPage />, roles: ADMINS },
+  { path: '/admin/requests', element: <pages.AccessRequestsPage />, roles: ADMINS },
   { path: '/admin/settings', element: <pages.SettingsPage />, roles: ADMINS },
   { path: '/ops', element: <pages.OpsPage />, roles: ADMINS },
   { path: '/reports', element: <pages.ReportsPage />, roles: ADMINS },

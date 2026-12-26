@@ -63,6 +63,16 @@ import type {
   UpdateWaitlistStatusPayload,
   UserProfileDTO,
   VerifyOtpPayload,
+  AccessRequestDTO,
+  AccessRequestPageDTO,
+  AccessRequestQuery,
+  AccessRequestStatusDTO,
+  ApproveAccessRequestPayload,
+  BulkDecideAccessRequestsPayload,
+  BulkDecisionResultDTO,
+  DenyAccessRequestPayload,
+  SubmitAccessRequestPayload,
+  VerifyAccessCodePayload,
 } from '@/services/contract';
 
 let warnedInvalidBaseUrl = false;
@@ -175,6 +185,46 @@ export class D1ApiAdapter implements ApiAdapter {
   }
   logout(_token: string) {
     return this.post<{ revoked: boolean }>('/auth/logout');
+  }
+
+  // Access requests (the proof cookie is HttpOnly on Path=/auth; same origin via the proxy)
+  getAccessRequestStatus() {
+    return this.get<AccessRequestStatusDTO>('/auth/access-request/status');
+  }
+  requestAccessCode(payload: RequestOtpPayload) {
+    return this.post<RequestOtpResponse>('/auth/access-request/code', payload);
+  }
+  verifyAccessCode(payload: VerifyAccessCodePayload) {
+    return this.post<AccessRequestStatusDTO>('/auth/access-request/verify', payload);
+  }
+  submitAccessRequest(payload: SubmitAccessRequestPayload) {
+    return this.post<AccessRequestStatusDTO>('/auth/access-request', payload);
+  }
+  listAccessRequests(_token: string, query: AccessRequestQuery) {
+    return this.get<AccessRequestPageDTO>(
+      '/api/access-requests' +
+        this.qs({
+          status: query.status === 'ALL' ? 'ALL' : query.status,
+          search: query.search?.trim(),
+          page: query.page ? String(query.page) : undefined,
+          pageSize: query.pageSize ? String(query.pageSize) : undefined,
+        }),
+    );
+  }
+  getAccessRequestSummary(_token: string) {
+    return this.get<{ pending: number }>('/api/access-requests/summary');
+  }
+  approveAccessRequest(_token: string, { requestId, role }: ApproveAccessRequestPayload) {
+    return this.post<AccessRequestDTO>(`/api/access-requests/${encodeURIComponent(requestId)}/approve`, { role });
+  }
+  denyAccessRequest(_token: string, { requestId, note, includeNote }: DenyAccessRequestPayload) {
+    return this.post<AccessRequestDTO>(`/api/access-requests/${encodeURIComponent(requestId)}/deny`, {
+      note,
+      includeNote,
+    });
+  }
+  bulkDecideAccessRequests(_token: string, payload: BulkDecideAccessRequestsPayload) {
+    return this.post<BulkDecisionResultDTO>('/api/access-requests/bulk', payload);
   }
 
   // â”€â”€ Users â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
