@@ -108,6 +108,16 @@ Users, bookings, evaluations, profiles, slots and settings are never deleted. De
 
 and, only when it deleted something, writes one Medium `retention.cleanup` audit entry. To change a period or the batch limits, edit `RETENTION` / `RETENTION_BATCH_SIZE` / `RETENTION_MAX_BATCHES` in `api/src/services/retention.ts` (and this table), then deploy. To run it now: locally `curl "http://localhost:8787/__scheduled?cron=0+3+*+*+*"` with `wrangler dev --test-scheduled`; remotely, delete the claim so the next tick runs it: `DELETE FROM system_settings WHERE key = 'retentionLastRunAt';`.
 
+### Access requests
+
+People who are not on the platform can ask for access after proving their email ([ACCESS_REQUESTS.md](ACCESS_REQUESTS.md)). Review them in the admin portal → **Access requests** (Founders and Co-Founders get an email digest at most once an hour while requests wait). Approving creates an INVITED account and emails the person; denying sends a polite email (your note only if you tick "include").
+
+- **Someone says they never got the code:** codes go only to addresses without an account; members get a "you already have an account" email instead, suspended accounts get nothing. Check `notifications` is not the issue (codes are sent directly): `npx wrangler tail --env staging` and look for `access_request_code` lines (they carry an `emailTag`, never the address).
+- **"Not accepting requests right now":** 200 requests are pending. Review or deny some; the limit is `MAX_PENDING_REQUESTS` in `shared/access-requests.ts`.
+- **Let a denied person ask again before 30 days:** `npx wrangler d1 execute mentorship-staging --env staging --remote --command "UPDATE access_requests SET status = 'WITHDRAWN', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE email = 'person@example.com' AND status = 'DENIED';"`
+- **Spam wave:** deny in bulk (select rows → Deny selected), then consider turning on Turnstile (ACCESS_REQUESTS.md "Turning on Cloudflare Turnstile").
+- **Retention:** the daily cleanup marks PENDING requests older than 30 days EXPIRED and deletes decided ones after 180 days and anti-abuse counters after 2 days; the `retention_cron` log line has an `accessRequests` object with the counts.
+
 ## Incident Response
 
 ### Free-Tier Limit Hit

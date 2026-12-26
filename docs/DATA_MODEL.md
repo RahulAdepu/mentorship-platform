@@ -16,26 +16,30 @@ Sources of truth:
 
 ## Tables
 
-| Table                  | Primary Key                 | Prefix | Purpose                                                   |
-| :--------------------- | :-------------------------- | :----- | :-------------------------------------------------------- |
-| `users`                | `id`                        | `usr`  | Accounts, roles, verification & status                    |
-| `sessions`             | `token_hash`                | —      | Hashed opaque sessions & revocations                      |
-| `auth_challenges`      | `id`                        | `otp`  | Hashed 6-digit email OTPs with TTL & attempt count        |
-| `interview_slots`      | `id`                        | `slt`  | Saturday 09:00–20:00 IST slots (45/60m + buffer)          |
-| `slot_interviewers`    | `(slot_id, interviewer_id)` | —      | Interviewers assigned to a slot                           |
-| `bookings`             | `id`                        | `bkg`  | Confirmed/cancelled/rescheduled bookings + idempotencyKey |
-| `evaluations`          | `id`                        | `evl`  | Structured scorecards, privateNotes & published flag      |
-| `waitlists`            | `id`                        | `wtl`  | FIFO waitlist queue & offer expiry                        |
-| `slot_switch_requests` | `id`                        | `swr`  | Candidate slot-switch requests & approvals                |
-| `change_requests`      | `id`                        | `crq`  | Technical operations CR lifecycle                         |
-| `technical_demos`      | `id`                        | `dmo`  | Scheduled team demos                                      |
-| `notifications`        | `id`                        | `ntf`  | Idempotent email queue with retry backoff                 |
-| `audit_logs`           | `id`                        | `aud`  | Append-only redacted audit trail                          |
-| `system_settings`      | `key`                       | —      | Global runtime policy (open/close, cutoffs, rubric)       |
+| Table                     | Primary Key                 | Prefix | Purpose                                                   |
+| :------------------------ | :-------------------------- | :----- | :-------------------------------------------------------- |
+| `users`                   | `id`                        | `usr`  | Accounts, roles, verification & status                    |
+| `sessions`                | `token_hash`                | —      | Hashed opaque sessions & revocations                      |
+| `auth_challenges`         | `id`                        | `otp`  | Hashed 6-digit email OTPs with TTL & attempt count        |
+| `interview_slots`         | `id`                        | `slt`  | Saturday 09:00–20:00 IST slots (45/60m + buffer)          |
+| `slot_interviewers`       | `(slot_id, interviewer_id)` | —      | Interviewers assigned to a slot                           |
+| `bookings`                | `id`                        | `bkg`  | Confirmed/cancelled/rescheduled bookings + idempotencyKey |
+| `evaluations`             | `id`                        | `evl`  | Structured scorecards, privateNotes & published flag      |
+| `waitlists`               | `id`                        | `wtl`  | FIFO waitlist queue & offer expiry                        |
+| `slot_switch_requests`    | `id`                        | `swr`  | Candidate slot-switch requests & approvals                |
+| `change_requests`         | `id`                        | `crq`  | Technical operations CR lifecycle                         |
+| `technical_demos`         | `id`                        | `dmo`  | Scheduled team demos                                      |
+| `notifications`           | `id`                        | `ntf`  | Idempotent email queue with retry backoff                 |
+| `audit_logs`              | `id`                        | `aud`  | Append-only redacted audit trail                          |
+| `system_settings`         | `key`                       | —      | Global runtime policy (open/close, cutoffs, rubric)       |
+| `access_requests`         | `id`                        | `acr`  | Requests to join from verified emails (migration 0011)    |
+| `access_request_attempts` | `id`                        | `ara`  | HMAC-keyed anti-abuse counters for access requests        |
 
 `users.timezone_source` (migration 0009, `TEXT NOT NULL DEFAULT 'default'`, CHECK `default|auto|manual`) records where `users.timezone` came from; rows whose zone was not India at migration time were backfilled to `manual`. See [API_CONTRACT.md](API_CONTRACT.md#time-zones-migration-0009).
 
 `audit_logs.severity` (migration 0010, `TEXT NOT NULL DEFAULT 'HIGH'`, CHECK `CRITICAL|HIGH|MEDIUM`) is set from the action (`shared/audit-severity.ts`); existing rows were backfilled by action. Indexes `idx_audit_severity(severity, timestamp_utc)` and `idx_audit_actor(actor_id, timestamp_utc)` back the audit filters. Old sessions, sign-in codes, sent emails and audit entries are deleted daily (`api/src/services/retention.ts`; periods in [RUNBOOK.md](RUNBOOK.md#audit-log-and-data-retention)), so "append-only" means entries are never edited, only expired after 2 years.
+
+`access_requests` (migration 0011): one PENDING row per email (partial UNIQUE index `uq_access_requests_pending_email`), status `PENDING|APPROVED|DENIED|WITHDRAWN|EXPIRED`, `requested_role` always CANDIDATE from requesters, `granted_role`/`user_id`/`decided_by`/`decided_at`/`decision_note`/`note_shared`/`decision_id` from the admin's decision (`user_id` and `decided_by` are `ON DELETE SET NULL`), `ip_hash` an HMAC. `auth_challenges.purpose` (`SIGN_IN|ACCESS_REQUEST`, default `SIGN_IN`) keeps request codes from signing anyone in. Rules and retention: [ACCESS_REQUESTS.md](ACCESS_REQUESTS.md).
 
 Columns are snake_case in D1 and camelCase in the API; see `api/src/db/schema.ts` for each table's columns and indexes. The Sheets-era `candidates` and `interviewers` tabs have no D1 table.
 
