@@ -2,6 +2,7 @@
 // Worker API (authoritative) and the web form (same rules, for instant feedback).
 import { z } from 'zod';
 import type { Role } from './types';
+import { isValidTimeZone } from './datetime';
 import { NAME_MAX, PHONE_INPUT_MAX, personNameSchema, phoneSchema } from './identity';
 
 export const SKILL_LEVELS = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED', 'EXPERT'] as const;
@@ -92,16 +93,8 @@ export interface UpdateMyProfilePayload {
   education: ProfileEducation[];
 }
 
-/** The frontend formats every time with Intl in the user's zone; an unknown one throws RangeError there. */
-export function isValidTimeZone(tz: string): boolean {
-  if (!tz) return false;
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
-}
+// The frontend formats every time with Intl in the user's zone; an unknown one throws RangeError there.
+export { isValidTimeZone };
 
 // eslint-disable-next-line no-control-regex -- stripping ASCII control characters is the point
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
