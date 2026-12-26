@@ -50,7 +50,7 @@ const terms: LegalSection[] = [
     body: (
       <>
         <P>
-          The Platform is invitation-only. You may use it only if a Founder or Co-founder has invited you, or has
+          The Platform is invitation-only. You may use it only if a Founder or Co-Founder has invited you, or has
           approved your access request, and only if you are at least {minimumAge} years old.
         </P>
         <UL>
@@ -78,7 +78,7 @@ const terms: LegalSection[] = [
         <P>Each account has one role, which decides what it can see and do:</P>
         <UL>
           <li>
-            <Strong>Founder</Strong> and <Strong>Co-founder</Strong>: administrators who manage the schedule, users,
+            <Strong>Founder</Strong> and <Strong>Co-Founder</Strong>: administrators who manage the schedule, users,
             bookings and settings. They are not interviewers unless they also take interviews.
           </li>
           <li>
@@ -356,7 +356,7 @@ const privacy: LegalSection[] = [
     body: (
       <UL>
         <li>
-          <Strong>Founders and Co-founders</Strong> (administrators) can see all accounts, profiles, bookings,
+          <Strong>Founders and Co-Founders</Strong> (administrators) can see all accounts, profiles, bookings,
           evaluations, access requests and the audit trail, to run the programme.
         </li>
         <li>

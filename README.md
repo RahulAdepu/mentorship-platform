@@ -107,19 +107,41 @@ See [docs/DATA_MIGRATION.md](docs/DATA_MIGRATION.md) for full instructions.
 
 ## Documentation
 
-| Doc                                      | Description                                   |
-| ---------------------------------------- | --------------------------------------------- |
-| [Architecture](docs/ARCHITECTURE.md)     | System design and component overview          |
-| [Audit](docs/AUDIT.md)                   | Pre-migration architecture audit (historical) |
-| [Migration Plan](docs/MIGRATION_PLAN.md) | D1 migration plan (historical)                |
-| [Cutover Plan](docs/CUTOVER.md)          | Step-by-step cutover and rollback procedures  |
-| [Runbook](docs/RUNBOOK.md)               | Common operations and incident response       |
-| [Free Tier Estimates](docs/FREE_TIER.md) | Usage projections and upgrade triggers        |
-| [Data Migration](docs/DATA_MIGRATION.md) | Google Sheets → D1 migration guide            |
-| [RBAC Matrix](docs/RBAC_MATRIX.md)       | Role-based permission matrix                  |
-| [Data Model](docs/DATA_MODEL.md)         | Database schema documentation                 |
-| [API Contract](docs/API_CONTRACT.md)     | API endpoint reference                        |
-| [Test Plan](docs/TEST_PLAN.md)           | Test coverage and verification log            |
-| [Deployment](docs/DEPLOYMENT.md)         | Vercel + Cloudflare Workers deployment        |
-| [Schedule](docs/SCHEDULE_SETTINGS.md)    | Seats per slot, panel breaks, 12h/24h times   |
-| [Account merge](docs/ACCOUNT_MERGE.md)   | Merging duplicate accounts, rules, recovery   |
+| Doc                                      | Description                                    |
+| ---------------------------------------- | ---------------------------------------------- |
+| [Architecture](docs/ARCHITECTURE.md)     | System design and component overview           |
+| [Audit](docs/AUDIT.md)                   | Pre-migration architecture audit (historical)  |
+| [Migration Plan](docs/MIGRATION_PLAN.md) | D1 migration plan (historical)                 |
+| [Cutover Plan](docs/CUTOVER.md)          | Step-by-step cutover and rollback procedures   |
+| [Runbook](docs/RUNBOOK.md)               | Common operations and incident response        |
+| [Free Tier Estimates](docs/FREE_TIER.md) | Usage projections and upgrade triggers         |
+| [Data Migration](docs/DATA_MIGRATION.md) | Google Sheets → D1 migration guide             |
+| [RBAC Matrix](docs/RBAC_MATRIX.md)       | Role-based permission matrix                   |
+| [Data Model](docs/DATA_MODEL.md)         | Database schema documentation                  |
+| [API Contract](docs/API_CONTRACT.md)     | API endpoint reference                         |
+| [Test Plan](docs/TEST_PLAN.md)           | Test coverage and verification log             |
+| [Deployment](docs/DEPLOYMENT.md)         | Vercel + Cloudflare Workers deployment         |
+| [Schedule](docs/SCHEDULE_SETTINGS.md)    | Seats per slot, panel breaks, 12h/24h times    |
+| [Account merge](docs/ACCOUNT_MERGE.md)   | Merging duplicate accounts, rules, recovery    |
+| [Legal](docs/LEGAL.md)                   | License, policies, footer, how to update them  |
+| [Security](docs/SECURITY.md)             | Reporting vulnerabilities, scope, safe harbour |
+| [Glossary](docs/GLOSSARY.md)             | Standard terms and UI writing conventions      |
+
+## License & legal
+
+Copyright © 2026 **Rahul Adepu** ([github.com/RahulAdepu](https://github.com/RahulAdepu)). **All rights reserved.**
+
+This is a personal project, not for sale. The source is public on GitHub for viewing only: no license is granted to
+use, copy, modify, distribute, host or sell it, in whole or in part, without written permission. See
+[LICENSE](LICENSE). Third-party packages remain under their own licenses
+([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), regenerate with `npm run notices`).
+
+- **Policies** (public, no sign-in): Terms of Service, Privacy Policy, Cookie & Storage Notice, Acceptable Use
+  Policy, Accessibility Statement and Copyright notice at `/#/legal`, linked from the footer on every page and from
+  the login screen. Source: `src/features/legal/`.
+- **Security reports:** privately, as described in [docs/SECURITY.md](docs/SECURITY.md); machine-readable contact at
+  `/.well-known/security.txt`.
+- **Contact / permissions:** Rahul Adepu via [GitHub](https://github.com/RahulAdepu). No email address is
+  published.
+
+How to update policies and dates: [docs/LEGAL.md](docs/LEGAL.md).
