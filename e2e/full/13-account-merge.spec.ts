@@ -27,7 +27,7 @@ test.describe('Merge accounts', () => {
     browser,
   }) => {
     const { context, page } = await openAs(browser, 'founder', '/admin/users');
-    await expect(page.getByRole('heading', { name: /users & rbac management/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /users and access/i })).toBeVisible();
     await invite(page, KEEP);
     await invite(page, DUP);
 
@@ -103,7 +103,7 @@ test.describe('Merge accounts', () => {
     await context.close();
 
     const co = await openAs(browser, 'cofounder', '/admin/users');
-    await expect(co.page.getByRole('heading', { name: /users & rbac management/i })).toBeVisible();
+    await expect(co.page.getByRole('heading', { name: /users and access/i })).toBeVisible();
     await expect(co.page.getByRole('button', { name: 'Merge accounts' })).toHaveCount(0);
     await co.context.close();
   });

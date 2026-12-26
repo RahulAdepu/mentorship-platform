@@ -8,7 +8,7 @@ Commands below target **production** (the top-level config in `wrangler.toml`, d
 
 ### Add a User
 
-**Via admin UI:** Sign in as Founder/Co-Founder → Users → Invite User → enter email, name, role.
+**Via admin UI:** Sign in as Founder/Co-Founder → Users → Invite user → enter email, name, role.
 
 **Via D1 console:**
 
@@ -120,7 +120,7 @@ People who are not on the platform can ask for access after proving their email 
 
 ### Merge duplicate accounts
 
-One person with two accounts: the Founder merges them in the admin portal → **Users & RBAC** → **Merge accounts** (step-by-step guide, rules and limits: [ACCOUNT_MERGE.md](ACCOUNT_MERGE.md)). The duplicate's bookings, scorecards, profile and other records move to the kept account in one atomic step; clashing bookings are cancelled by rule; the duplicate is suspended with a tombstone email and its old address becomes a sign-in alias of the kept account. Every merge writes two CRITICAL `users.merge` audit entries and a row in `account_merges`.
+One person with two accounts: the Founder merges them in the admin portal → **Users and access** → **Merge accounts** (step-by-step guide, rules and limits: [ACCOUNT_MERGE.md](ACCOUNT_MERGE.md)). The duplicate's bookings, scorecards, profile and other records move to the kept account in one atomic step; clashing bookings are cancelled by rule; the duplicate is suspended with a tombstone email and its old address becomes a sign-in alias of the kept account. Every merge writes two CRITICAL `users.merge` audit entries and a row in `account_merges`.
 
 - **"The accounts have different roles":** change one account's role first (Users → role dropdown), then merge.
 - **"Changed since you previewed":** someone signed in or edited one of the accounts; review the refreshed preview and confirm again.

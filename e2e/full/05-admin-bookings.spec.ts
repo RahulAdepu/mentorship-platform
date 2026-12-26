@@ -133,7 +133,7 @@ test.describe('Admin bookings', () => {
 
   test('admin dashboard summarises what needs attention', async ({ browser }) => {
     const { context, page } = await openAs(browser, 'founder', '/admin');
-    await expect(page.getByRole('heading', { name: 'Admin & Operations Portal' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Admin and operations portal' })).toBeVisible();
     await expect(page.getByText('Upcoming interviews').locator('..')).toContainText('3');
     await expect(page.getByText('1 upcoming interview without an interviewer')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Next interviews' })).toBeVisible();

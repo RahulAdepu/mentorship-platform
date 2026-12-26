@@ -179,7 +179,7 @@ export function RequestAccessPanel({
             We&apos;ve emailed you instead: just sign in.
           </Alert>
           {isLocalDevAdapter && devCode && (
-            <Alert tone="warning" title="Local Dev Code Preview">
+            <Alert tone="warning" title="Local dev code preview">
               Use code <strong className="font-mono tracking-widest">{devCode}</strong> (never shown when using the real
               API).
             </Alert>

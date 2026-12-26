@@ -194,7 +194,7 @@ describe('users page', () => {
 
   it("disables the founder's own Suspend button and confirms before suspending anyone else", async () => {
     await signIn('founder@example.com');
-    go(/users & rbac/i);
+    go(/users and access/i);
     await screen.findByLabelText('Role for interviewer@example.com');
     const rowFor = (email: string) =>
       screen
@@ -234,8 +234,8 @@ describe('users page', () => {
 describe('schedule page', () => {
   it('asks before regenerating a day and before closing bookings; break rows keep the delete button inline', async () => {
     await signIn('founder@example.com');
-    go(/schedule & slots/i);
-    expect(await screen.findByRole('heading', { name: /schedule & slot controls/i })).toBeInTheDocument();
+    go(/schedule and slots/i);
+    expect(await screen.findByRole('heading', { name: /schedule and slot controls/i })).toBeInTheDocument();
 
     for (const row of await screen.findAllByTestId('break-row')) {
       expect(row.className).not.toMatch(/flex-wrap/);

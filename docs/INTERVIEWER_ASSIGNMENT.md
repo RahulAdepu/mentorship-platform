@@ -47,7 +47,7 @@ explaining it, so it is easy to spot and reassign.
 | `api/src/routes/admin.ts` `POST /api/admin/bookings/:id/assign` | Enforces the role rule and the overlap check on the server (the authority).                                      |
 | `src/services/adapters/localDevAdapter.ts`                      | Same rules in the local demo mode.                                                                               |
 | `src/features/admin/interviewerOptions.ts`                      | Builds the Bookings page picker: eligible people only, busy people disabled with a reason.                       |
-| `src/app/navigation.ts`                                         | Founders get a **My Interviews** nav item only while the setting is on.                                          |
+| `src/app/navigation.ts`                                         | Founders get a **My interviews** nav item only while the setting is on.                                          |
 
 ## What admins see
 

@@ -23,7 +23,7 @@ async function signIn(email: string) {
 
 async function openSchedule() {
   await signIn('founder@example.com');
-  fireEvent.click(screen.getAllByRole('link', { name: /schedule & slots/i })[0]!);
+  fireEvent.click(screen.getAllByRole('link', { name: /schedule and slots/i })[0]!);
   await screen.findAllByTestId('break-row', {}, { timeout: 5000 });
 }
 

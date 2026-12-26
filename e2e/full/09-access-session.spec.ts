@@ -21,7 +21,7 @@ test.describe('Access control and sessions', () => {
     await shot(page, 'candidate-access-restricted-1280');
     await page.getByRole('button', { name: 'Go to my portal' }).click();
     await expect(page).toHaveURL(/#\/candidate$/);
-    await expect(page.getByRole('link', { name: 'Users & RBAC' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Users and access' })).toHaveCount(0);
     await context.close();
   });
 

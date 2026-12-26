@@ -1,6 +1,6 @@
 # Users page (admin)
 
-**Users & RBAC Management** (`/admin/users`, Founder and Co-Founder) has two tabs at the top. The selected tab is
+**Users and access** (`/admin/users`, Founder and Co-Founder) has two tabs at the top. The selected tab is
 kept in the address (`/#/admin/users?tab=audit`), so it can be linked or bookmarked and stays selected after a
 reload. The tabs are keyboard accessible: Tab moves into the tab list, the left and right arrow keys switch tabs.
 

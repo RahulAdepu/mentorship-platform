@@ -350,7 +350,7 @@ export function UsersPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight text-ink">Users &amp; RBAC Management</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">Users and access</h1>
           <p className="mt-1 text-sm text-ink-muted">
             Invite verified accounts, enforce role boundaries, and protect primary ownership.
           </p>
@@ -654,8 +654,8 @@ export function UsersPage() {
       {/* Invite User Modal */}
       <Modal
         open={inviteOpen}
-        title="Invite User"
-        description="Invited users sign in using Email OTP once their account is added."
+        title="Invite user"
+        description="Invited users sign in with an emailed sign-in code once their account is added."
         onClose={() => setInviteOpen(false)}
       >
         <form onSubmit={handleInviteSubmit} className="space-y-4" noValidate>
@@ -777,7 +777,7 @@ export function UsersPage() {
       {/* Transfer Primary Ownership Modal */}
       <Modal
         open={Boolean(transferTarget)}
-        title="Transfer Primary Ownership"
+        title="Transfer primary ownership"
         description="This promotes the selected active user to Founder and changes your role to Co-Founder."
         onClose={() => setTransferTarget(null)}
       >

@@ -48,24 +48,24 @@ setup('founder bootstraps the platform and everyone signs in', async ({ browser 
 
   await signIn(page, USERS.founder.email);
   await expect(page).toHaveURL(/#\/admin$/);
-  await expect(page.getByRole('heading', { name: 'Admin & Operations Portal' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Admin and operations portal' })).toBeVisible();
 
   // Give the bootstrapped founder a real name (defaults to the email's local part).
-  await page.getByRole('link', { name: 'My Profile' }).click();
+  await page.getByRole('link', { name: 'My profile' }).click();
   await expect(page.getByText('Your profile is empty')).toBeVisible();
   await page.getByRole('button', { name: 'Build your profile' }).click();
   await page.getByLabel('Full name').fill(USERS.founder.name);
   await page.getByRole('button', { name: 'Save profile' }).click();
   await expect(page.getByText('Profile saved.')).toBeVisible();
 
-  await page.getByRole('link', { name: 'Users & RBAC' }).click();
-  await expect(page.getByRole('heading', { name: 'Users & RBAC Management' })).toBeVisible();
+  await page.getByRole('link', { name: 'Users and access' }).click();
+  await expect(page.getByRole('heading', { name: 'Users and access' })).toBeVisible();
 
   const invitees: UserKey[] = ['cofounder', 'interviewer', 'asha', 'bilal', 'chen'];
 
   // Invite form validation.
   await page.getByRole('button', { name: 'Invite user' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Invite User' });
+  const dialog = page.getByRole('dialog', { name: 'Invite user' });
   await dialog.getByLabel('Full name').fill('X');
   await dialog.getByLabel('Email address').fill('bad');
   await dialog.getByRole('button', { name: 'Send invite' }).click();

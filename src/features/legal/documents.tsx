@@ -62,7 +62,7 @@ const terms: LegalSection[] = [
             Keep access to your email account secure: anyone who can read your email can sign in as you. Sign out on
             shared devices.
           </li>
-          <li>Give accurate information about yourself and keep it up to date in My Profile.</li>
+          <li>Give accurate information about yourself and keep it up to date in My profile.</li>
           <li>
             One person, one account. If you accidentally end up with two accounts, ask an administrator to merge them.
           </li>
@@ -486,7 +486,7 @@ const privacy: LegalSection[] = [
           </li>
           <li>
             <Strong>Correction</Strong>: fix inaccurate or incomplete information. You can edit most of it yourself in{' '}
-            <Strong>My Profile</Strong>; ask an administrator to change your email address.
+            <Strong>My profile</Strong>; ask an administrator to change your email address.
           </li>
           <li>
             <Strong>Deletion (erasure)</Strong>: ask us to delete your account and personal information, subject to the
@@ -510,7 +510,7 @@ const privacy: LegalSection[] = [
           </li>
         </UL>
         <P>
-          To use these rights, sign in and update My Profile, or contact <GitHubContact />. We may need to confirm your
+          To use these rights, sign in and update My profile, or contact <GitHubContact />. We may need to confirm your
           identity, usually by a one-time code sent to the email address on your account. Requests are free.
         </P>
       </>

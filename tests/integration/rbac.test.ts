@@ -221,7 +221,7 @@ describe('Phase 2 — RBAC & Unauthorized Access Enforcement', () => {
   });
 });
 
-describe('My Profile — local adapter mirrors the Worker rules', () => {
+describe('My profile — local adapter mirrors the Worker rules', () => {
   const PROFILE = {
     headline: 'Frontend engineer',
     bio: '',

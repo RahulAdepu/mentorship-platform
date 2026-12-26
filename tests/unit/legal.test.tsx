@@ -46,7 +46,7 @@ describe('Legal pages', () => {
     openSignedOut('#/legal/privacy');
     await screen.findByRole('heading', { level: 1, name: 'Privacy Policy' });
     const text = document.body.textContent ?? '';
-    for (const name of ['Cloudflare', 'Vercel', 'Resend', 'PIPEDA', 'DPDP', 'GDPR', 'My Profile']) {
+    for (const name of ['Cloudflare', 'Vercel', 'Resend', 'PIPEDA', 'DPDP', 'GDPR', 'My profile']) {
       expect(text).toContain(name);
     }
     expect(text).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.]+/);

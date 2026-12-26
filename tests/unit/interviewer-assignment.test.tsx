@@ -115,12 +115,12 @@ describe('interviewer picker options', () => {
 });
 
 describe('navigation', () => {
-  it("shows founders 'My Interviews' only when founders can interview", () => {
+  it("shows founders 'My interviews' only when founders can interview", () => {
     const labels = (on?: boolean) => getNavItemsForRole('FOUNDER', { foundersCanInterview: on }).map((i) => i.label);
-    expect(labels()).not.toContain('My Interviews');
-    expect(labels(true)).toContain('My Interviews');
+    expect(labels()).not.toContain('My interviews');
+    expect(labels(true)).toContain('My interviews');
     expect(getNavItemsForRole('INTERVIEWER', { foundersCanInterview: true }).map((i) => i.label)).not.toContain(
-      'My Interviews',
+      'My interviews',
     );
   });
 });

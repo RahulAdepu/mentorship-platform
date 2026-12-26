@@ -156,7 +156,7 @@ async function signInAsFounder() {
   const code = /\b\d{6}\b/.exec(preview.parentElement?.textContent ?? '')![0];
   fireEvent.change(screen.getByLabelText(/6-digit verification code/i), { target: { value: code } });
   fireEvent.click(screen.getByRole('button', { name: /verify & sign in/i }));
-  await screen.findByRole('heading', { name: /admin & operations portal/i });
+  await screen.findByRole('heading', { name: /admin and operations portal/i });
 }
 
 describe('Access requests admin page', () => {

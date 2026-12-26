@@ -99,7 +99,7 @@ curl -s -o /dev/null -w "%{http_code}\n" -X POST "$B/auth/request-otp" -H "Origi
 Then a manual pass with real inboxes you control:
 
 1. `GET /health` on the frontend origin returns `ok: true` with `data.mode` = `"d1"` and `data.status` = `"ok"`.
-2. Sign in as the Founder. The code should arrive by email, and the yellow "Local Dev Adapter" banner should not appear.
+2. Sign in as the Founder. The code should arrive by email, and the yellow "Local dev adapter active" banner should not appear.
 3. Invite one interviewer and one candidate, and sign in as each.
 4. Generate a Saturday, book a slot as the candidate, and assign the interviewer.
 5. In **Tech Ops → Notifications**, press **Deliver now** (or wait for the 5-minute cron) and check that the emails arrive.

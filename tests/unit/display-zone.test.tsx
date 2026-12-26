@@ -111,7 +111,7 @@ describe('automatic profile time zone', () => {
     expect((await sessionUser()).timezoneSource).toBe('auto');
   });
 
-  it('never overwrites a zone the person picked in My Profile', async () => {
+  it('never overwrites a zone the person picked in My profile', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await signIn('candidate@example.com'); // seeded with a manual America/New_York
     await new Promise((r) => setTimeout(r, 50));

@@ -69,7 +69,7 @@ Error:
 
 ### Time zones (migration 0009)
 
-`UserDTO` carries `timezone` and `timezoneSource`: `default` (the untouched Asia/Kolkata every account starts with), `auto` (set from the browser) or `manual` (picked in My Profile).
+`UserDTO` carries `timezone` and `timezoneSource`: `default` (the untouched Asia/Kolkata every account starts with), `auto` (set from the browser) or `manual` (picked in My profile).
 
 - `PATCH /api/me/timezone` `{ timezone }` (any authenticated): the app sends the browser's IANA zone after sign-in and on session load. Applied only when the stored source is `default` or `auto` and the zone differs (aliases such as Asia/Calcutta count as equal); the guard is in the UPDATE. Responds `{ user: UserDTO, applied: boolean }`. Unknown, empty, non-string or over-long zones: `400 VALIDATION_ERROR`. Audit action `profile.timezoneAuto` when applied.
 - `PATCH /api/users/profile` and `PUT /api/me/profile`: a `timezone` different from the stored one sets the source to `manual`; it is then never auto-replaced.

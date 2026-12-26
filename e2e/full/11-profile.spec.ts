@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { expectNoHorizontalOverflow, openAs, shot, waitForLoaded } from './helpers';
 
-test.describe('My Profile', () => {
+test.describe('My profile', () => {
   test('a candidate builds and saves their profile; it survives a reload', async ({ browser }) => {
     const { context, page } = await openAs(browser, 'asha', '/candidate');
-    await page.getByRole('link', { name: 'My Profile' }).click();
-    await expect(page.getByRole('heading', { name: 'My Profile', level: 1 })).toBeVisible();
+    await page.getByRole('link', { name: 'My profile' }).click();
+    await expect(page.getByRole('heading', { name: 'My profile', level: 1 })).toBeVisible();
     await expect(page.getByText(/client-side permissions mirror/i)).toHaveCount(0);
     await page.getByRole('button', { name: 'Build your profile' }).click();
 

@@ -70,7 +70,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
             <div className="min-w-0">
               <p className="truncate text-sm font-bold text-ink">Mentorship Ops</p>
-              <p className="truncate text-xs text-ink-muted">Saturday Interviews</p>
+              <p className="truncate text-xs text-ink-muted">Saturday interviews</p>
             </div>
           </div>
 

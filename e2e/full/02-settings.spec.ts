@@ -55,11 +55,11 @@ test.describe('Settings', () => {
     await waitForLoaded(page);
     const toggle = page.getByRole('switch', { name: 'Founders can interview' });
     await expect(toggle).toHaveAttribute('aria-checked', 'false');
-    await expect(page.getByRole('link', { name: 'My Interviews' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'My interviews' })).toHaveCount(0);
     await toggle.click();
     await expect(page.getByText('Founders can now be assigned as interviewers.')).toBeVisible();
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByRole('link', { name: 'My Interviews' }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: 'My interviews' }).first()).toBeVisible();
     // Back to the default so later specs see only interviewers in the picker.
     await toggle.click();
     await expect(page.getByText('Founders are no longer offered as interviewers.')).toBeVisible();
@@ -81,14 +81,14 @@ test.describe('Settings', () => {
 
     const candidate = await openAs(browser, 'chen', '/candidate');
     await expect(candidate.page.getByText('Booking window currently closed')).toBeVisible();
-    await candidate.page.getByRole('link', { name: 'Book Slot' }).click();
+    await candidate.page.getByRole('link', { name: 'Book a slot' }).click();
     await expect(candidate.page.getByText('Bookings temporarily closed')).toBeVisible();
     await shot(candidate.page, 'candidate-bookings-closed-1280');
 
     await admin.page.getByRole('button', { name: 'Open bookings' }).click();
     await expect(admin.page.getByText('Bookings opened.')).toBeVisible();
     await candidate.page.reload();
-    await expect(candidate.page.getByRole('heading', { name: 'Book Saturday Interview' })).toBeVisible();
+    await expect(candidate.page.getByRole('heading', { name: 'Book a Saturday interview' })).toBeVisible();
     await expect(candidate.page.getByText('Bookings temporarily closed')).toHaveCount(0);
 
     await admin.context.close();

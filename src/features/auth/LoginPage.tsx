@@ -134,7 +134,7 @@ export function LoginPage() {
           <Card>
             <div className="mb-4 flex items-center gap-2 text-sm font-medium text-ink">
               <ShieldCheck className="h-4 w-4 text-brand-600" aria-hidden="true" />
-              <span>Passwordless Email Verification</span>
+              <span>Passwordless email verification</span>
             </div>
 
             {error && (
@@ -194,7 +194,7 @@ export function LoginPage() {
                 </Alert>
 
                 {isLocalDevAdapter && devPreviewCode && (
-                  <Alert tone="warning" title="Local Dev OTP Preview">
+                  <Alert tone="warning" title="Local dev OTP preview">
                     Use code <strong className="font-mono tracking-widest">{devPreviewCode}</strong> (never shown when
                     using the real API).
                   </Alert>
@@ -266,7 +266,7 @@ export function LoginPage() {
         {isLocalDevAdapter && (
           <Card className="mt-4 bg-surface-muted/60">
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
-              Local Dev Sample Accounts
+              Local dev sample accounts
             </p>
             <div className="grid grid-cols-1 gap-2">
               {DEMO_ACCOUNTS.map((acct) => (

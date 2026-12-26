@@ -14,7 +14,7 @@ const [, SATURDAY] = upcomingSaturdaysIst(2);
 test.describe('Schedule & slots', () => {
   test('template validation, generating a Saturday, capacity and blocking', async ({ browser }) => {
     const { context, page } = await openAs(browser, 'founder', '/admin/schedule');
-    await expect(page.getByRole('heading', { name: 'Schedule & Slot Controls' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Schedule and slot controls' })).toBeVisible();
     await waitForLoaded(page);
 
     // Slots default to one seat.

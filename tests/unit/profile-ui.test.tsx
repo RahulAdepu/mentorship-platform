@@ -23,12 +23,12 @@ beforeAll(() => void vi.useFakeTimers({ toFake: ['Date'], now: Date.now() }));
 afterAll(() => void vi.useRealTimers());
 afterEach(cleanup);
 
-describe('My Profile', () => {
+describe('My profile', () => {
   it('replaces the old Security & RBAC tab in every portal', async () => {
     await signIn('founder@example.com');
     expect(screen.queryByRole('link', { name: /security & rbac/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('link', { name: /my profile/i })[0]!);
-    expect(await screen.findByRole('heading', { name: 'My Profile', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'My profile', level: 1 })).toBeInTheDocument();
     expect(screen.queryByText(/client-side permissions mirror/i)).not.toBeInTheDocument();
   });
 

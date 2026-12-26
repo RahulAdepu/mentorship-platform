@@ -41,7 +41,7 @@ async function signIn(email: string) {
 
 async function openUsersPage() {
   await signIn('founder@example.com');
-  fireEvent.click(screen.getAllByRole('link', { name: /users & rbac/i })[0]!);
+  fireEvent.click(screen.getAllByRole('link', { name: /users and access/i })[0]!);
   // The first render loads the whole app; give it room when the full suite runs in parallel.
   await screen.findByRole('navigation', { name: 'Pagination' }, { timeout: 5000 });
 }
@@ -160,7 +160,7 @@ describe('Users page', () => {
   it('validates invites with the shared rules and explains duplicates and re-invites', async () => {
     await openUsersPage();
     fireEvent.click(screen.getByRole('button', { name: 'Invite user' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Invite User' });
+    const dialog = await screen.findByRole('dialog', { name: 'Invite user' });
     type('Full name', 'Ad\u200Bmin', dialog);
     type('Email address', 'neha@localhost', dialog);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Send invite' }));
@@ -182,7 +182,7 @@ describe('Users page', () => {
 
     // Inviting the pending address again: too soon is refused, later it re-sends.
     fireEvent.click(screen.getByRole('button', { name: 'Invite user' }));
-    const again = await screen.findByRole('dialog', { name: 'Invite User' });
+    const again = await screen.findByRole('dialog', { name: 'Invite user' });
     type('Full name', 'Jose Again', again);
     type('Email address', 'jose@example.com', again);
     fireEvent.click(within(again).getByRole('button', { name: 'Send invite' }));
@@ -285,7 +285,7 @@ describe('Users page', () => {
   it('revokes a pending invite from the drawer', async () => {
     await openUsersPage();
     fireEvent.click(screen.getByRole('button', { name: 'Invite user' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Invite User' });
+    const dialog = await screen.findByRole('dialog', { name: 'Invite user' });
     type('Full name', 'Temp Person', dialog);
     type('Email address', 'temp@example.com', dialog);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Send invite' }));

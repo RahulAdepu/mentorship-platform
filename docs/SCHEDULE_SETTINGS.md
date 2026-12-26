@@ -1,6 +1,6 @@
 # Schedule Settings
 
-How admins (Founder, Co-Founder) set up Saturdays on **Admin → Schedule & Slots**, what the page checks, and
+How admins (Founder, Co-Founder) set up Saturdays on **Admin → Schedule and slots**, what the page checks, and
 why it works this way. Code: `src/features/booking/ScheduleManagerPage.tsx`, `src/lib/scheduling.ts`
 (`validateBreakDraft`), `src/lib/datetime.ts` (`formatHourOfDay`, `formatIstMinutesRange`).
 

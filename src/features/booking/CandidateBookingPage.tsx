@@ -143,7 +143,7 @@ export function CandidateBookingPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">Book Saturday Interview</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">Book a Saturday interview</h1>
           <p className="mt-1 text-sm text-ink-muted">Interviews run on Saturdays, India time.</p>
         </div>
         <Button
@@ -179,7 +179,7 @@ export function CandidateBookingPage() {
       {activeBooking && !rescheduleBooking && (
         <Card className="border-brand-200 bg-brand-50/40 dark:border-brand-800 dark:bg-brand-950/30">
           <CardHeader
-            title="Your Confirmed Interview"
+            title="Your confirmed interview"
             description="One active booking at a time. Cancel or reschedule before the cutoff."
             action={<CalendarCheck2 className="h-5 w-5 text-brand-600" aria-hidden="true" />}
           />
@@ -360,7 +360,7 @@ export function CandidateBookingPage() {
       {/* Confirm Booking / Reschedule Modal */}
       <Modal
         open={Boolean(bookTarget)}
-        title={rescheduleBooking ? 'Confirm Reschedule' : 'Confirm Interview Booking'}
+        title={rescheduleBooking ? 'Confirm reschedule' : 'Confirm interview booking'}
         description={bookTarget ? `${bookTarget.label} · ${bookTarget.durationMin} minutes` : undefined}
         onClose={() => setBookTarget(null)}
       >
@@ -414,7 +414,7 @@ export function CandidateBookingPage() {
       {/* Cancel Booking Modal */}
       <Modal
         open={Boolean(cancelTarget)}
-        title="Cancel Interview Booking"
+        title="Cancel interview booking"
         description="A brief reason helps the mentorship team reassign this seat promptly."
         onClose={() => setCancelTarget(null)}
       >

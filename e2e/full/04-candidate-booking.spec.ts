@@ -23,7 +23,7 @@ test.describe('Candidate booking', () => {
     await shot(page, 'candidate-home-empty-1280');
     await page.getByRole('button', { name: 'Browse Saturday slots' }).click();
 
-    await expect(page.getByRole('heading', { name: 'Book Saturday Interview' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Book a Saturday interview' })).toBeVisible();
     await expect(page.getByRole('tab', { name: saturdayLabel(SATURDAY) })).toHaveAttribute('aria-selected', 'true');
     await waitForLoaded(page);
 
@@ -34,7 +34,7 @@ test.describe('Candidate booking', () => {
     await expect(slot(page, 'Slot 1')).toContainText(slotText(SATURDAY, '09:00').split(' · ')[1]!);
 
     await slot(page, 'Slot 1').getByRole('button', { name: 'Book slot' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Confirm Interview Booking' });
+    const dialog = page.getByRole('dialog', { name: 'Confirm interview booking' });
     await expect(dialog).toContainText('Slot 1 · 60 minutes');
     await expect(dialog).toContainText(slotText(SATURDAY, '09:00'));
     await expect(dialog).toContainText(`India: ${slotText(SATURDAY, '09:00', 60, 'Asia/Kolkata')} IST`);
@@ -43,14 +43,14 @@ test.describe('Candidate booking', () => {
     await shot(page, 'candidate-book-dialog-1280');
     await dialog.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(page.getByText(`Interview confirmed for Slot 1 · ${slotText(SATURDAY, '09:00')}.`)).toBeVisible();
-    await expect(page.getByText('Your Confirmed Interview')).toBeVisible();
+    await expect(page.getByText('Your confirmed interview')).toBeVisible();
     await expect(page.getByText('Topic: Backend system design')).toBeVisible();
     // One active booking at a time: other slots are not bookable now.
     await expect(slot(page, 'Slot 3').getByRole('button')).toBeDisabled();
     await expectNoHorizontalOverflow(page, 'candidate booking');
     await shot(page, 'candidate-booked-1280');
 
-    await page.getByRole('link', { name: 'Candidate Home' }).click();
+    await page.getByRole('link', { name: 'Candidate home' }).click();
     await expect(page.getByText('Upcoming confirmed interview')).toBeVisible();
     await expect(page.getByText('Slot 1 · 60 min')).toBeVisible();
     await expect(page.getByText(slotText(SATURDAY, '09:00'))).toBeVisible();
@@ -82,7 +82,7 @@ test.describe('Candidate booking', () => {
     await waitForLoaded(page);
 
     await slot(page, 'Slot 3').getByRole('button', { name: 'Book slot' }).click();
-    const book = page.getByRole('dialog', { name: 'Confirm Interview Booking' });
+    const book = page.getByRole('dialog', { name: 'Confirm interview booking' });
     await book.getByLabel('Optional topic / prep link').fill('Frontend performance');
     await book.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(page.getByText(/^Interview confirmed for Slot 3 · /)).toBeVisible();
@@ -92,20 +92,20 @@ test.describe('Candidate booking', () => {
     await expect(page.getByText('Rescheduling mode active')).toBeVisible();
     await expect(slot(page, 'Slot 3').getByRole('button')).toHaveText('Current slot');
     await slot(page, 'Slot 4').getByRole('button', { name: 'Move here' }).click();
-    const move = page.getByRole('dialog', { name: 'Confirm Reschedule' });
+    const move = page.getByRole('dialog', { name: 'Confirm reschedule' });
     await move.getByLabel('Reason for rescheduling').fill('Prior work commitment');
     await move.getByRole('button', { name: 'Confirm move' }).click();
     await expect(page.getByText(/^Rescheduled to Slot 4 · /)).toBeVisible();
-    await expect(page.getByText('Your Confirmed Interview')).toBeVisible();
+    await expect(page.getByText('Your confirmed interview')).toBeVisible();
     await expect(page.getByText(/Slot 4 · 60 min/)).toBeVisible();
 
     // Cancel it.
     await page.getByRole('button', { name: 'Cancel booking' }).click();
-    const cancel = page.getByRole('dialog', { name: 'Cancel Interview Booking' });
+    const cancel = page.getByRole('dialog', { name: 'Cancel interview booking' });
     await cancel.getByLabel('Cancellation reason').fill('Schedule conflict');
     await cancel.getByRole('button', { name: 'Cancel booking' }).click();
     await expect(page.getByText('Your booking has been cancelled and the seat released.')).toBeVisible();
-    await expect(page.getByText('Your Confirmed Interview')).toHaveCount(0);
+    await expect(page.getByText('Your confirmed interview')).toHaveCount(0);
 
     // History shows both changes.
     await page.getByRole('link', { name: 'History and results' }).click();
@@ -116,7 +116,7 @@ test.describe('Candidate booking', () => {
     await shot(page, 'candidate-history-1280');
 
     // Book again, with a topic a spreadsheet would treat as a formula (checked in the CSV export).
-    await page.getByRole('link', { name: 'Book Slot' }).click();
+    await page.getByRole('link', { name: 'Book a slot' }).click();
     await waitForLoaded(page);
     await slot(page, 'Slot 3').getByRole('button', { name: 'Book slot' }).click();
     await book.getByLabel('Optional topic / prep link').fill('=1+2');
@@ -152,7 +152,7 @@ test.describe('Candidate booking', () => {
     const { context, page } = await openAs(browser, 'chen', '/candidate/slots');
     await waitForLoaded(page);
     await slot(page, 'Slot 4').getByRole('button', { name: 'Book slot' }).click();
-    const book = page.getByRole('dialog', { name: 'Confirm Interview Booking' });
+    const book = page.getByRole('dialog', { name: 'Confirm interview booking' });
     await book.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(page.getByText(/^Interview confirmed for Slot 4 · /)).toBeVisible();
 
@@ -182,7 +182,7 @@ test.describe('Candidate booking', () => {
     await expect(page.getByText('Pending', { exact: true })).toBeVisible();
     await shot(page, 'candidate-switch-1280');
 
-    await page.getByRole('link', { name: 'Candidate Home' }).click();
+    await page.getByRole('link', { name: 'Candidate home' }).click();
     await expect(page.getByText('Waitlist and switches').locator('..')).toContainText('0 / 1');
     await context.close();
   });

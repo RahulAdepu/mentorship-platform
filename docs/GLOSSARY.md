@@ -6,8 +6,10 @@ the same change.
 
 ## Writing conventions
 
-- **Sentence case** for headings, card titles, buttons and menu items: "Interview booking history", "Save
-  scorecard". Proper nouns and acronyms keep their capitals (IST, CSV, Google).
+- **Sentence case** for headings, card titles, dialog titles, buttons and menu items: "Interview booking history",
+  "Save scorecard", "Book a Saturday interview", "Users and access", "My profile". Proper nouns, role names
+  (Founder, Co-Founder), product and document names (Tech Ops, Terms of Service, Privacy Policy) and acronyms keep
+  their capitals (IST, CSV, OTP, Google, Saturday).
 - **Statuses are shown as words, never as raw codes.** Show "Confirmed", "Waiting", "Bookings open" rather than
   `CONFIRMED`, `WAITING`, `OPEN`. Use `humanize()` and `statusTone()` from `src/features/shared/format.ts`;
   `humanize()` is the only status-to-word helper, and codes whose glossary word differs from the code (`NO_SHOW` →

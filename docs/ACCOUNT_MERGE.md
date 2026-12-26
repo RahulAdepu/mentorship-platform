@@ -6,9 +6,9 @@ Code: `api/src/services/merge.ts` (plan + execution), `api/src/routes/merge.ts` 
 
 ## Admin guide
 
-Only the **Founder** sees this (Users & RBAC page).
+Only the **Founder** sees this (Users and access page).
 
-1. Open **Users & RBAC** and click **Merge accounts** (toolbar), or open a user's details and click **Merge into…** (that user becomes the duplicate).
+1. Open **Users and access** and click **Merge accounts** (toolbar), or open a user's details and click **Merge into…** (that user becomes the duplicate).
 2. **Choose accounts.** Search for the account to keep (green, labelled _Keep_) and the duplicate to remove (red, labelled _Remove_). Each card shows name, email, role, status, last sign-in, created date and number of bookings. Picked the wrong way round? Click **Swap**. Usually you keep the account the person uses now (most recent sign-in, the address they want).
 3. **Review.** Side by side: what stays and what is suspended, the number of records that move per kind, every clash and how it will be resolved, warnings, and the addresses the person will sign in with afterwards. If both accounts have a profile, choose per field which value to keep (pre-selected by the default rule below). If a red box says the accounts _can't be merged yet_, fix that first (e.g. change one account's role) and come back.
 4. **Confirm.** Type the duplicate's email exactly (case does not matter) and click **Merge accounts**. If someone changed either account in the meantime, the wizard shows the updated review and asks you to confirm again.

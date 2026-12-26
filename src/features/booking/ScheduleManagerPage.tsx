@@ -345,7 +345,7 @@ export function ScheduleManagerPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">Schedule &amp; Slot Controls</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">Schedule and slot controls</h1>
           <p className="mt-1 text-sm text-ink-muted">
             Saturday-only IST scheduling with configurable timing, panel breaks, and open/close switch.
           </p>
@@ -414,7 +414,7 @@ export function ScheduleManagerPage() {
           {/* Default Saturday Template & Panel Breaks */}
           <Card>
             <CardHeader
-              title="Default Saturday Template & Panel Breaks"
+              title="Default Saturday template and panel breaks"
               description="Customize hours (IST), duration, buffers, and default breaks before generating any Saturday."
               className="flex-nowrap"
               action={
@@ -502,7 +502,7 @@ export function ScheduleManagerPage() {
               <div className="rounded-lg border border-border bg-surface-muted/40 p-4">
                 <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-ink">
                   <Coffee className="h-4 w-4 text-amber-600" aria-hidden="true" />
-                  <span>Panel Break Windows (IST)</span>
+                  <span>Panel break windows (IST)</span>
                 </div>
                 {settings.defaultBreaks.length === 0 ? (
                   <p className="mb-3 text-xs text-ink-muted">No breaks configured.</p>
@@ -664,7 +664,7 @@ export function ScheduleManagerPage() {
           {/* Saturday Slot Timeline */}
           <Card>
             <CardHeader
-              title="Saturday Slot Timeline"
+              title="Saturday slot timeline"
               description="Generate a Saturday from the default template, adjust seat capacity, or block/unblock individual slots."
             />
             <div className="mb-4 flex flex-wrap items-end gap-3">

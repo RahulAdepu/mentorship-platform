@@ -111,7 +111,7 @@ export function MyProfilePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="My Profile" description={description} />
+      <PageHeader title="My profile" description={description} />
       {body}
       <Modal
         open={confirmDiscard}

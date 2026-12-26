@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { USERS, expectNoHorizontalOverflow, openAs, shot, waitForLoaded } from './helpers';
 
-test.describe('Users & RBAC', () => {
+test.describe('Users and access', () => {
   test('founder filters users, changes a role, suspends and reactivates an account', async ({ browser }) => {
     const { context, page } = await openAs(browser, 'founder', '/admin/users');
-    await expect(page.getByRole('heading', { name: 'Users & RBAC Management' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Users and access' })).toBeVisible();
     await waitForLoaded(page);
 
     // Everyone from the setup is listed (desktop table).
@@ -22,7 +22,7 @@ test.describe('Users & RBAC', () => {
 
     // Invite a throwaway candidate and exercise role + status changes on them.
     await page.getByRole('button', { name: 'Invite user' }).click();
-    const invite = page.getByRole('dialog', { name: 'Invite User' });
+    const invite = page.getByRole('dialog', { name: 'Invite user' });
     await invite.getByLabel('Full name').fill('Dora Candidate');
     await invite.getByLabel('Email address').fill('dora@e2e.test');
     await invite.getByRole('button', { name: 'Send invite' }).click();
@@ -174,7 +174,7 @@ test.describe('Users & RBAC', () => {
     await expect(page.getByText(/^\w{3}, \w{3} \d{1,2}, \d{1,2}(:\d{2})? [AP]M$/).first()).toBeVisible(); // audit preview times carry the date
     const row = page.getByRole('row').filter({ hasText: USERS.cofounder.email });
     await row.getByRole('button', { name: 'Transfer' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Transfer Primary Ownership' });
+    const dialog = page.getByRole('dialog', { name: 'Transfer primary ownership' });
     await expect(dialog).toContainText(USERS.cofounder.email);
     await dialog.getByLabel('Confirm recipient email').fill('wrong@e2e.test');
     await dialog.getByRole('button', { name: 'Confirm transfer' }).click();
@@ -200,7 +200,7 @@ test.describe('Users & RBAC', () => {
     await expect(page.getByRole('button', { name: 'Transfer' })).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Invite user' }).click();
-    const invite = page.getByRole('dialog', { name: 'Invite User' });
+    const invite = page.getByRole('dialog', { name: 'Invite user' });
     await expect(invite.getByLabel('Role').locator('option')).toHaveText(['Candidate', 'Interviewer', 'Co-Founder']);
     await expect(invite.getByText('Only the primary Founder can invite another Founder.')).toBeVisible();
     await context.close();

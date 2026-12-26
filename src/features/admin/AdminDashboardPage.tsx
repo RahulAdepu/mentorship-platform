@@ -74,7 +74,7 @@ export function AdminDashboardPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Admin & Operations Portal"
+        title="Admin and operations portal"
         description="What needs attention, and who is interviewing next."
         action={
           settings && (
