@@ -14,5 +14,7 @@ export function toUserDTO(u: typeof schema.users.$inferSelect) {
     lastLoginAt: u.lastLoginAt || null,
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
+    // Only on merged-away accounts (docs/ACCOUNT_MERGE.md), so other responses keep their shape.
+    ...(u.mergedIntoId ? { mergedIntoId: u.mergedIntoId, mergedAt: u.mergedAt ?? null } : {}),
   };
 }

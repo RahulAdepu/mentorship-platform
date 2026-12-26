@@ -23,6 +23,8 @@ const PERMISSION_MAP: Record<Permission, Role[]> = {
   'reports.export': ['FOUNDER', 'CO_FOUNDER'],
   'audit.view': ['FOUNDER', 'CO_FOUNDER'],
   'notifications.manage': ['FOUNDER', 'CO_FOUNDER'],
+  // Merging two accounts (docs/ACCOUNT_MERGE.md): Founder only, irreversible.
+  'users.merge': ['FOUNDER'],
 };
 
 export function hasPermission(role: Role, permission: Permission): boolean {

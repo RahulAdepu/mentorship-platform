@@ -13,6 +13,8 @@ import { appendAudit } from '../db/audit';
 import { loadSettings } from '../services/settings';
 import { sendEmail, emailApiUrl } from '../services/email';
 import { getDb } from '../db/drizzle';
+// Sign-in also accepts an alias: the old email of an account merged into this one (docs/ACCOUNT_MERGE.md).
+import { findUserByLoginEmail } from '../services/email-aliases';
 import { proofCookie, sealProof } from '../services/access-requests';
 import * as schema from '../db/schema';
 import {
@@ -229,7 +231,7 @@ export function authRoutes() {
 
     await ensureFounderUser(db, c.env.FOUNDER_EMAIL, email);
 
-    const user = await db.select().from(schema.users).where(eq(schema.users.email, email)).get();
+    const user = await findUserByLoginEmail(db, email);
     if (user && user.status === 'SUSPENDED') return genericOk;
 
     if (!user) {
@@ -347,7 +349,7 @@ export function authRoutes() {
 
     await ensureFounderUser(db, c.env.FOUNDER_EMAIL, email);
 
-    let user = await db.select().from(schema.users).where(eq(schema.users.email, email)).get();
+    let user = await findUserByLoginEmail(db, email);
     if (!user) {
       const settings = await loadSettings(db);
       if (settings.registrationMode === 'OPEN_SELF_SIGNUP') user = await createSelfSignupUser(db, email, '');
@@ -410,7 +412,7 @@ export function authRoutes() {
 
       const db = getDb(c.env.DB);
       await ensureFounderUser(db, c.env.FOUNDER_EMAIL, email);
-      let user = await db.select().from(schema.users).where(eq(schema.users.email, email)).get();
+      let user = await findUserByLoginEmail(db, email);
       if (!user) {
         // Same rule as the email code: unknown addresses get in only when self sign-up is open.
         const settings = await loadSettings(db);

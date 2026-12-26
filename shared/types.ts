@@ -49,7 +49,8 @@ export type Permission =
   | 'ops.demos_manage'
   | 'reports.export'
   | 'audit.view'
-  | 'notifications.manage';
+  | 'notifications.manage'
+  | 'users.merge';
 
 export interface CriterionScore {
   criterionId: string;

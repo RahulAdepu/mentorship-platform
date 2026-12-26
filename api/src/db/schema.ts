@@ -31,6 +31,9 @@ export const users = sqliteTable('users', {
   lastLoginAt: text('last_login_at'),
   createdAt: text('created_at').notNull().$defaultFn(now),
   updatedAt: text('updated_at').notNull().$defaultFn(now),
+  /** Set when this account was merged into another one (migration 0012, docs/ACCOUNT_MERGE.md). */
+  mergedIntoId: text('merged_into_id').references((): AnySQLiteColumn => users.id),
+  mergedAt: text('merged_at'),
 });
 
 export const sessions = sqliteTable(
@@ -358,3 +361,33 @@ export const accessRequestAttempts = sqliteTable(
   },
   (t) => [index('idx_access_request_attempts').on(t.kind, t.keyHash, t.createdAt)],
 );
+
+/** Extra sign-in addresses: the old email of an account merged into this one (migration 0012). */
+export const userEmailAliases = sqliteTable(
+  'user_email_aliases',
+  {
+    email: text('email').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    sourceUserId: text('source_user_id').references(() => users.id),
+    createdBy: text('created_by').notNull(),
+    createdAt: text('created_at').notNull().$defaultFn(now),
+  },
+  (t) => [index('idx_email_aliases_user').on(t.userId)],
+);
+
+/** One row per account merge; its insert is the merge's concurrency guard (migration 0012). */
+export const accountMerges = sqliteTable('account_merges', {
+  id: text('id').primaryKey(),
+  keepId: text('keep_id')
+    .notNull()
+    .references(() => users.id),
+  removeId: text('remove_id')
+    .notNull()
+    .references(() => users.id),
+  actorId: text('actor_id').notNull(),
+  removedEmail: text('removed_email').notNull(),
+  summary: text('summary').notNull().default('{}'),
+  createdAt: text('created_at').notNull().$defaultFn(now),
+});

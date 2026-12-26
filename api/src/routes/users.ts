@@ -17,6 +17,8 @@ import * as schema from '../db/schema';
 import type { Role, UserStatus } from '../../../shared/types';
 import { isSameTimeZone, isValidTimeZone } from '../../../shared/datetime';
 import { BULK_INVITE_MAX, ROLES, validateEmailAddress, validatePersonName } from '../../../shared/identity';
+import { mergeRoutes } from './merge';
+import { aliasOwner, aliasTakenMessage, listAliases } from '../services/email-aliases';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
 type UserRow = typeof schema.users.$inferSelect;
@@ -74,6 +76,7 @@ async function assertCanChange(
   target: UserRow,
   change: { losesFounder?: boolean; selfMessage: string },
 ): Promise<void> {
+  assertNotMerged(target);
   if (target.role === 'FOUNDER' && actor.role !== 'FOUNDER') {
     throw new AppError('FORBIDDEN', 'Only a Founder can change a Founder account.');
   }
@@ -86,6 +89,19 @@ async function assertCanChange(
     }
   }
   if (target.id === actor.id) throw new AppError('FORBIDDEN', change.selfMessage);
+}
+
+/** A merged-away account is history only (docs/ACCOUNT_MERGE.md): no role, status, email or invite changes. */
+function assertNotMerged(target: UserRow): void {
+  if (target.mergedIntoId) {
+    throw new AppError('CONFLICT', 'This account was merged into another account and can no longer be changed.');
+  }
+}
+
+/** 409 when an address is another account's sign-in alias (from a merge). */
+async function assertNotAlias(db: DrizzleDb, email: string): Promise<void> {
+  const owner = await aliasOwner(db, email);
+  if (owner) throw new AppError('CONFLICT', aliasTakenMessage(email, owner));
 }
 
 /** Atomic guard for UPDATEs that could remove the last active Founder (two admins at once). */
@@ -152,11 +168,16 @@ const SORTS: Record<string, SQL[]> = {
   lastLogin: [sql`${schema.users.lastLoginAt} IS NULL`, desc(schema.users.lastLoginAt), asc(schema.users.id)],
 };
 
+const showMerged = (c: { req: { query: (k: string) => string | undefined } }) =>
+  c.req.query('showMerged') === '1' || c.req.query('showMerged') === 'true';
+
 function listConditions(c: { req: { query: (k: string) => string | undefined } }) {
   const role = c.req.query('role') || '';
   const status = c.req.query('status') || '';
   const search = (c.req.query('search') ?? c.req.query('q') ?? '').normalize('NFC').trim().toLowerCase().slice(0, 100);
   const conditions: SQL[] = [];
+  // Merged-away accounts are hidden unless asked for (?showMerged=1; docs/ACCOUNT_MERGE.md).
+  if (!showMerged(c)) conditions.push(sql`${schema.users.mergedIntoId} IS NULL`);
   if (role && role !== 'ALL') {
     if (!isRole(role)) throw new AppError('VALIDATION_ERROR', 'Unknown role filter.');
     conditions.push(eq(schema.users.role, role));
@@ -179,6 +200,8 @@ function listConditions(c: { req: { query: (k: string) => string | undefined } }
 
 export function usersRoutes() {
   const app = new Hono<HonoEnv>();
+
+  app.route('/merge', mergeRoutes());
 
   /** Flat list (newest 500) used by pickers elsewhere in the app. */
   app.get('/', async (c) => {
@@ -222,6 +245,7 @@ export function usersRoutes() {
       db
         .select({ role: schema.users.role, status: schema.users.status, cnt: sql<number>`COUNT(*)` })
         .from(schema.users)
+        .where(showMerged(c) ? undefined : sql`${schema.users.mergedIntoId} IS NULL`)
         .groupBy(schema.users.role, schema.users.status)
         .all(),
     ]);
@@ -266,6 +290,7 @@ export function usersRoutes() {
       throw new AppError('VALIDATION_ERROR', 'Timezone must be a valid IANA zone, e.g. Asia/Kolkata.');
 
     const existing = await findByEmail(db, email.value);
+    if (!existing) await assertNotAlias(db, email.value);
     if (existing) {
       if (existing.status !== 'INVITED') throw new AppError('CONFLICT', existsMessage(existing));
       if (existing.role === 'FOUNDER' && actor.role !== 'FOUNDER')
@@ -375,6 +400,17 @@ export function usersRoutes() {
             userId: existing.id,
           });
         }
+        continue;
+      }
+      const aliasOf = await aliasOwner(db, email.value);
+      if (aliasOf) {
+        results.push({
+          email: email.value,
+          fullName: name.value,
+          outcome: 'EXISTS',
+          message: aliasTakenMessage(email.value, aliasOf),
+          userId: aliasOf.id,
+        });
         continue;
       }
 
@@ -574,6 +610,7 @@ export function usersRoutes() {
     if (target.role === 'FOUNDER' && actor.role !== 'FOUNDER') {
       throw new AppError('FORBIDDEN', 'Only a Founder can change a Founder account.');
     }
+    assertNotMerged(target);
 
     const patch: Partial<typeof schema.users.$inferInsert> = {};
     const before: Record<string, string> = {};
@@ -597,6 +634,11 @@ export function usersRoutes() {
         }
         const taken = await findByEmail(db, email.value);
         if (taken && taken.id !== targetId) throw new AppError('CONFLICT', existsMessage(taken));
+        const aliasOf = await aliasOwner(db, email.value);
+        if (aliasOf && aliasOf.id !== targetId) throw new AppError('CONFLICT', aliasTakenMessage(email.value, aliasOf));
+        if (aliasOf) {
+          throw new AppError('CONFLICT', `${email.value} is already a sign-in address of this account (from a merge).`);
+        }
         patch.email = email.value;
         patch.emailVerified = false;
         before.email = target.email;
@@ -679,7 +721,7 @@ export function usersRoutes() {
     const db = getDb(c.env.DB);
     const target = await findUser(db, c.req.param('id'));
     const now = new Date().toISOString();
-    const [profileRow, upcomingBookings, totals, audit] = await Promise.all([
+    const [profileRow, upcomingBookings, totals, audit, aliases] = await Promise.all([
       loadProfileRow(db, target.id),
       upcomingBookingCount(db, target.id, now),
       db.get<{ bookings: number; evaluations: number }>(sql`
@@ -694,9 +736,11 @@ export function usersRoutes() {
         .orderBy(desc(schema.auditLogs.timestampUtc))
         .limit(50)
         .all(),
+      listAliases(db, target.id),
     ]);
     return ok(c, {
       user: toUserDTO(target),
+      aliases,
       profile: toProfileDTO(target, profileRow, true),
       stats: { bookingsTotal: totals?.bookings ?? 0, upcomingBookings, evaluations: totals?.evaluations ?? 0 },
       audit: audit.map((a) => {

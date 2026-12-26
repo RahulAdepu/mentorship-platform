@@ -27,6 +27,8 @@ export const AUDIT_ACTION_SEVERITY = {
   'users.revokeInvite': 'CRITICAL',
   'ownership.transfer': 'CRITICAL',
   'user.founder_bootstrap': 'CRITICAL',
+  // Two accounts merged into one (docs/ACCOUNT_MERGE.md): irreversible, moves another person's data
+  'users.merge': 'CRITICAL',
   // Platform-wide settings, exports and admin overrides
   'settings.update': 'CRITICAL',
   'reports.export': 'CRITICAL',
