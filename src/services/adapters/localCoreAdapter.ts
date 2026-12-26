@@ -1374,6 +1374,9 @@ export abstract class LocalCoreAdapter {
       ...(patch.defaultCapacityPerSlot !== undefined
         ? { defaultCapacityPerSlot: Math.round(patch.defaultCapacityPerSlot) }
         : {}),
+      ...(patch.foundersCanInterview !== undefined
+        ? { foundersCanInterview: Boolean(patch.foundersCanInterview) }
+        : {}),
       ...(patch.defaultBreaks !== undefined
         ? {
             defaultBreaks: patch.defaultBreaks

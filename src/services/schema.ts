@@ -272,6 +272,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   bookingDeadlineHours: 24,
   maxActiveBookingsPerCandidate: 1,
   defaultCapacityPerSlot: 1,
+  foundersCanInterview: false,
   defaultBreaks: DEFAULT_PANEL_BREAKS.map((b) => ({ ...b })),
   defaultRubric: [
     { id: 'problem_solving', label: 'Problem Solving & Approach', maxScore: 5 },

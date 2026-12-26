@@ -5,6 +5,12 @@ import { createRequestId, isSafeHttpUrl } from '@/lib/validators';
 import { CHANGE_REQUEST_TRANSITIONS, OUTCOME_LABELS, overallScore } from '@/lib/evaluations';
 import { validateMyProfile } from '../../../shared/profile';
 import { BULK_INVITE_MAX, validateEmailAddress, validatePersonName } from '../../../shared/identity';
+import {
+  canInterview,
+  interviewerBusyMessage,
+  notAnInterviewerMessage,
+  rangesOverlap,
+} from '../../../shared/interviewers';
 import { IST_ZONE, isSameTimeZone } from '@/lib/datetime';
 import { LocalCoreAdapter, sanitizeName, type LocalBookingRecord } from './localCoreAdapter';
 import {
@@ -211,14 +217,32 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
       if (booking.status !== 'CONFIRMED') fail('CONFLICT', 'Only confirmed bookings can be assigned.');
       const interviewerId = payload.interviewerId || null;
       if (interviewerId === booking.interviewerId) return this.toBookingDTO(booking, true);
-      const interviewer = interviewerId ? this.activeStaff(interviewerId, 'Choose an active interviewer.') : null;
+      // Only INTERVIEWER accounts, plus founders when foundersCanInterview is on
+      // (shared/interviewers.ts; docs/INTERVIEWER_ASSIGNMENT.md).
+      const founders = this.settings.foundersCanInterview;
+      const interviewer = interviewerId ? this.users.get(interviewerId) : null;
+      if (
+        interviewerId &&
+        (!interviewer || interviewer.status !== 'ACTIVE' || !canInterview(interviewer.role, founders))
+      ) {
+        fail('VALIDATION_ERROR', notAnInterviewerMessage(founders));
+      }
       if (interviewer) {
+        // One interview at a time: any other CONFIRMED booking of theirs that overlaps, including
+        // another seat of the same slot.
         for (const other of this.bookings.values()) {
           if (other.id === booking.id || other.interviewerId !== interviewer.id) continue;
           if (other.status !== 'CONFIRMED') continue;
           const s = this.slots.get(other.slotId);
-          if (s && s.startUtc < slot.endUtc && s.endUtc > slot.startUtc) {
-            fail('CONFLICT', `${interviewer.fullName} already has an interview at this time.`);
+          if (s && rangesOverlap(s.startUtc, s.endUtc, slot.startUtc, slot.endUtc)) {
+            fail(
+              'CONFLICT',
+              interviewerBusyMessage(interviewer.fullName, {
+                startUtc: s.startUtc,
+                endUtc: s.endUtc,
+                candidateName: this.users.get(other.candidateId)?.fullName,
+              }),
+            );
           }
         }
       }

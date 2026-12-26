@@ -11,6 +11,7 @@ import { afterCondition, readPage, toPage, type SortKey } from '../lib/paginatio
 import { appendAudit } from '../db/audit';
 import { authorize } from '../middleware/rbac';
 import { loadSettings } from '../services/settings';
+import { canInterview, interviewerBusyMessage, notAnInterviewerMessage } from '../../../shared/interviewers';
 import { enqueueNotifications, interviewerReleaseItems, notificationsForBooking } from '../services/notifications';
 import { getDb, type DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
@@ -265,23 +266,26 @@ export function adminRoutes() {
     }
 
     if (interviewerId) {
+      // Only INTERVIEWER accounts, plus FOUNDER / CO_FOUNDER when foundersCanInterview is on
+      // (shared/interviewers.ts; docs/INTERVIEWER_ASSIGNMENT.md). An existing assignment to a founder
+      // is left alone above (same id = no-op) and can always be changed to someone allowed.
+      const { foundersCanInterview } = await loadSettings(ddb);
       const interviewer = await ddb
         .select()
         .from(schema.users)
-        .where(
-          and(
-            eq(schema.users.id, interviewerId),
-            eq(schema.users.status, 'ACTIVE'),
-            ne(schema.users.role, 'CANDIDATE'),
-          ),
-        )
+        .where(and(eq(schema.users.id, interviewerId), eq(schema.users.status, 'ACTIVE')))
         .get();
-      if (!interviewer) throw new AppError('VALIDATION_ERROR', 'Choose an active interviewer.');
+      if (!interviewer || !canInterview(interviewer.role, foundersCanInterview)) {
+        throw new AppError('VALIDATION_ERROR', notAnInterviewerMessage(foundersCanInterview));
+      }
 
+      // One interview at a time: any other CONFIRMED booking of theirs whose slot overlaps this one,
+      // including another seat of the same slot (a 2-seat slot needs two different interviewers).
       const clash = await ddb
-        .select({ id: schema.bookings.id })
+        .select({ startUtc: slots.startUtc, endUtc: slots.endUtc, candidateName: candidateUser.fullName })
         .from(schema.bookings)
         .innerJoin(slots, eq(schema.bookings.slotId, slots.id))
+        .leftJoin(candidateUser, eq(schema.bookings.candidateId, candidateUser.id))
         .where(
           and(
             ne(schema.bookings.id, bookingId),
@@ -292,7 +296,7 @@ export function adminRoutes() {
           ),
         )
         .get();
-      if (clash) throw new AppError('CONFLICT', 'This interviewer already has an interview at this time.');
+      if (clash) throw new AppError('CONFLICT', interviewerBusyMessage(interviewer.fullName, clash));
 
       const now = new Date().toISOString();
       await ddb

@@ -81,6 +81,11 @@ export interface PlatformSettings {
   defaultRubric: Array<{ id: string; label: string; maxScore: number }>;
   /** Minutes before an interview to email a reminder (0 = off). Server default 120. */
   reminderLeadMinutes?: number;
+  /**
+   * When true, FOUNDER and CO_FOUNDER accounts can also be assigned as interviewers. Default false:
+   * only INTERVIEWER accounts interview (docs/INTERVIEWER_ASSIGNMENT.md).
+   */
+  foundersCanInterview?: boolean;
 }
 
 export type ApiErrorCode =

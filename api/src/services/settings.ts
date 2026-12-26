@@ -15,6 +15,7 @@ const DEFAULTS: PlatformSettings = {
   maxActiveBookingsPerCandidate: 1,
   defaultCapacityPerSlot: 1,
   reminderLeadMinutes: 120,
+  foundersCanInterview: false,
   defaultBreaks: [
     { id: 'brk_morning', label: 'Morning Tea Break', startMinuteIst: 660, endMinuteIst: 675 },
     { id: 'brk_lunch', label: 'Lunch Break', startMinuteIst: 780, endMinuteIst: 840 },

@@ -269,6 +269,8 @@ export interface PlatformSettings {
   defaultCapacityPerSlot: number;
   defaultBreaks: PanelBreakSetting[];
   defaultRubric: Array<{ id: string; label: string; maxScore: number }>;
+  /** FOUNDER and CO_FOUNDER can also be assigned as interviewers (default false; docs/INTERVIEWER_ASSIGNMENT.md). */
+  foundersCanInterview?: boolean;
 }
 
 /** Staff-only evaluation view. Contains privateNotes: NEVER return to candidates. */

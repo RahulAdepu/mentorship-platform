@@ -77,6 +77,7 @@ const VALIDATORS: { [K in SettingKey]: (v: unknown) => PlatformSettings[K] } = {
   defaultBreaks: breaks,
   defaultRubric: rubric,
   reminderLeadMinutes: (v) => int(v, 'Reminder lead time (minutes)', 0, 1440),
+  foundersCanInterview: (v) => (typeof v === 'boolean' ? v : fail('foundersCanInterview must be true or false.')),
 };
 
 export function settingsRoutes() {
