@@ -18,6 +18,7 @@ import { opsRoutes } from './routes/ops';
 import { notificationsRoutes } from './routes/notifications';
 import { reportsRoutes } from './routes/reports';
 import { settingsRoutes } from './routes/settings';
+import { accessRequestAdminRoutes, accessRequestPublicRoutes } from './routes/access-requests';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo | null } };
 type SqlJsDatabase = InstanceType<Awaited<ReturnType<typeof initSqlJs>>['Database']>;
@@ -177,6 +178,7 @@ export function createTestApp(db: D1Database) {
   app.use('*', errorHandler());
 
   app.route('/health', healthRoutes());
+  app.route('/auth/access-request', accessRequestPublicRoutes());
   app.route('/auth', authRoutes());
 
   app.use('/api/*', authMiddleware());
@@ -190,6 +192,7 @@ export function createTestApp(db: D1Database) {
   app.route('/api/notifications', notificationsRoutes());
   app.route('/api/reports', reportsRoutes());
   app.route('/api/settings', settingsRoutes());
+  app.route('/api/access-requests', accessRequestAdminRoutes());
 
   return app;
 }

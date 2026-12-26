@@ -30,7 +30,15 @@ const CLOCK_SKEW_SECONDS = 300;
 
 /** Error codes the login page understands (`/#/login?error=<code>`). */
 export type GoogleLoginError =
-  'cancelled' | 'expired' | 'not_verified' | 'not_allowed' | 'suspended' | 'unavailable' | 'failed';
+  | 'cancelled'
+  | 'expired'
+  | 'not_verified'
+  | 'not_allowed'
+  /** Verified but unknown in invite-only mode: the login page offers an access request. */
+  | 'not_registered'
+  | 'suspended'
+  | 'unavailable'
+  | 'failed';
 
 export class GoogleLoginFailure extends Error {
   constructor(

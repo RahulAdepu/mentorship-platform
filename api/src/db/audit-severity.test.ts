@@ -13,6 +13,9 @@ import { createTestDb } from '../test-helpers';
 import { getDb } from './drizzle';
 import { appendAudit, auditStatement } from './audit';
 
+/** Actions introduced after migration 0010: no audit rows existed for them, so nothing to backfill. */
+const ADDED_AFTER_0010 = new Set(['request.approved', 'request.denied', 'request.submitted']);
+
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const MIGRATIONS = join(ROOT, 'migrations');
 
@@ -60,14 +63,16 @@ describe('audit severity mapping', () => {
     expect(auditSeverityOf('toString')).toBe('HIGH');
   });
 
-  it('migration 0010 backfills with exactly the same lists', () => {
+  it('migration 0010 backfills with exactly the same lists (actions added later have no old rows)', () => {
+    const mapped = (sev: 'CRITICAL' | 'MEDIUM') =>
+      auditActionsWithSeverity(sev).filter((a) => !ADDED_AFTER_0010.has(a));
     const sqlText = readFileSync(join(MIGRATIONS, '0010_audit_severity.sql'), 'utf8');
     const listFor = (sev: string) => {
       const m = new RegExp(`SET severity = '${sev}' WHERE action IN \\(([^)]*)\\)`).exec(sqlText);
       return [...(m?.[1] ?? '').matchAll(/'([^']+)'/g)].map((x) => x[1]).sort();
     };
-    expect(listFor('CRITICAL')).toEqual(auditActionsWithSeverity('CRITICAL'));
-    expect(listFor('MEDIUM')).toEqual(auditActionsWithSeverity('MEDIUM'));
+    expect(listFor('CRITICAL')).toEqual(mapped('CRITICAL'));
+    expect(listFor('MEDIUM')).toEqual(mapped('MEDIUM'));
   });
 });
 
@@ -81,7 +86,10 @@ describe('migration 0010 on a populated database', () => {
     const before = files.filter((f) => f < '0010');
     for (const f of before) db.run(readFileSync(join(MIGRATIONS, f), 'utf8'));
 
-    const actions = [...Object.keys(AUDIT_ACTION_SEVERITY), 'legacy.unknownAction'];
+    const actions = [
+      ...Object.keys(AUDIT_ACTION_SEVERITY).filter((a) => !ADDED_AFTER_0010.has(a)),
+      'legacy.unknownAction',
+    ];
     actions.forEach((action, i) =>
       db.run(
         `INSERT INTO audit_logs (id, timestamp_utc, actor_id, actor_role, action, entity_type, entity_id, summary)

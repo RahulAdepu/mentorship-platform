@@ -13,6 +13,7 @@ import { appendAudit } from '../db/audit';
 import { loadSettings } from '../services/settings';
 import { sendEmail, emailApiUrl } from '../services/email';
 import { getDb } from '../db/drizzle';
+import { proofCookie, sealProof } from '../services/access-requests';
 import * as schema from '../db/schema';
 import {
   appOrigin,
@@ -247,6 +248,7 @@ export function authRoutes() {
         email,
         codeHash,
         expiresAt,
+        purpose: 'SIGN_IN',
       })
       .run();
 
@@ -283,7 +285,14 @@ export function authRoutes() {
     const challenge = await db
       .select()
       .from(schema.authChallenges)
-      .where(and(eq(schema.authChallenges.email, email), isNull(schema.authChallenges.consumedAt)))
+      .where(
+        and(
+          eq(schema.authChallenges.email, email),
+          // Access-request codes (purpose ACCESS_REQUEST) can never sign anyone in.
+          eq(schema.authChallenges.purpose, 'SIGN_IN'),
+          isNull(schema.authChallenges.consumedAt),
+        ),
+      )
       .orderBy(desc(schema.authChallenges.createdAt))
       .limit(1)
       .get();
@@ -327,7 +336,13 @@ export function authRoutes() {
     await db
       .update(schema.authChallenges)
       .set({ consumedAt })
-      .where(and(eq(schema.authChallenges.email, email), isNull(schema.authChallenges.consumedAt)))
+      .where(
+        and(
+          eq(schema.authChallenges.email, email),
+          eq(schema.authChallenges.purpose, 'SIGN_IN'),
+          isNull(schema.authChallenges.consumedAt),
+        ),
+      )
       .run();
 
     await ensureFounderUser(db, c.env.FOUNDER_EMAIL, email);
@@ -403,7 +418,16 @@ export function authRoutes() {
           user = await createSelfSignupUser(db, email, coercePersonName(identity.name, ''));
         }
       }
-      if (!user) throw new GoogleLoginFailure('not_allowed', 'no account');
+      if (!user) {
+        // Invite-only and unknown, but Google verified the address: let this browser ask for access.
+        // The signed proof cookie (15 min, Path=/auth) is bound to this verified email and Google name.
+        const proof = await sealProof(
+          { e: email, n: coercePersonName(identity.name, ''), s: 'GOOGLE', t: Date.now() },
+          c.env.SESSION_SECRET,
+        );
+        c.header('Set-Cookie', proofCookie(proof), { append: true });
+        return c.redirect(`${origin}/#/login?error=not_registered&request=1`);
+      }
       if (user.status === 'SUSPENDED') throw new GoogleLoginFailure('suspended', 'suspended');
 
       const signedIn = await completeSignIn(db, user, 'Google', c.env.SESSION_SECRET);

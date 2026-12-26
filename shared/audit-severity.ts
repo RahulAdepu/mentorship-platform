@@ -33,6 +33,9 @@ export const AUDIT_ACTION_SEVERITY = {
   'notifications.retry': 'CRITICAL',
   'slots.generateSaturday': 'CRITICAL',
   'slots.update': 'CRITICAL',
+  // Access requests: an approval creates an account (CRITICAL), a denial is a decision about a person
+  'request.approved': 'CRITICAL',
+  'request.denied': 'HIGH',
 
   // Bookings and their decisions
   'bookings.create': 'HIGH',
@@ -64,6 +67,7 @@ export const AUDIT_ACTION_SEVERITY = {
   // Routine
   'auth.login': 'MEDIUM',
   'auth.logout': 'MEDIUM',
+  'request.submitted': 'MEDIUM',
   'profile.timezoneAuto': 'MEDIUM',
   'retention.cleanup': 'MEDIUM',
 } as const satisfies Record<string, AuditSeverity>;

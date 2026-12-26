@@ -85,7 +85,7 @@ export function rateLimit(opts: RateLimitOptions = {}): MiddlewareHandler {
  * callback). `GET /auth/session` and `GET /auth/config` are exempt: page loads
  * call them, and they only read (the global limiter still covers them).
  */
-const AUTH_LIMIT_EXEMPT = new Set(['/auth/session', '/auth/config']);
+const AUTH_LIMIT_EXEMPT = new Set(['/auth/session', '/auth/config', '/auth/access-request/status']);
 
 export function authRateLimit(): MiddlewareHandler {
   return rateLimit({

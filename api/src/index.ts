@@ -20,6 +20,7 @@ import { notificationsRoutes } from './routes/notifications';
 import { scheduled } from './scheduled';
 import { reportsRoutes } from './routes/reports';
 import { settingsRoutes } from './routes/settings';
+import { accessRequestAdminRoutes, accessRequestPublicRoutes } from './routes/access-requests';
 import { instrumentD1, isDbStatsEnabled, statsHeaders } from './lib/db-stats';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: import('./env').ActorInfo | null } };
@@ -85,6 +86,7 @@ app.use('/auth/*', authRateLimit());
 
 // Public routes
 app.route('/health', healthRoutes());
+app.route('/auth/access-request', accessRequestPublicRoutes());
 app.route('/auth', authRoutes());
 
 // Authenticated routes
@@ -99,5 +101,6 @@ app.route('/api/ops', opsRoutes());
 app.route('/api/notifications', notificationsRoutes());
 app.route('/api/reports', reportsRoutes());
 app.route('/api/settings', settingsRoutes());
+app.route('/api/access-requests', accessRequestAdminRoutes());
 
 export default { fetch: app.fetch, scheduled } satisfies ExportedHandler<Env>;

@@ -17,6 +17,7 @@ import {
   type RecipientRole,
 } from '../services/booking-email';
 import { getDb, type DrizzleDb } from '../db/drizzle';
+import { ACCESS_TEMPLATES, renderAccessRequestEmail } from '../services/access-requests';
 import * as schema from '../db/schema';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
@@ -141,7 +142,11 @@ async function renderNotification(
   n: NotificationRow,
   appUrl: string | null,
   nowMs: number,
+  db: DrizzleDb,
 ): Promise<Rendered> {
+  if (ACCESS_TEMPLATES.has(n.template)) {
+    return renderAccessRequestEmail(db, n.template, parsePayload(n).entityId, appUrl);
+  }
   if (BOOKING_TEMPLATES.has(n.template)) {
     const payload = parsePayload(n);
     const ctx = typeof payload.entityId === 'string' ? await getContext(payload.entityId) : null;
@@ -249,7 +254,7 @@ export async function processNotificationQueue(
     processed++;
 
     try {
-      const rendered = await renderNotification(getContext, n, appUrl, Date.now());
+      const rendered = await renderNotification(getContext, n, appUrl, Date.now(), db);
       if ('skip' in rendered) {
         // The schema has no SKIPPED status: close the row as SENT with no sent_at and say why.
         await db

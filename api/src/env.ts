@@ -19,6 +19,12 @@ export interface Env {
   APP_URL?: string;
   GOOGLE_CALENDAR_CREDENTIALS?: string;
   GOOGLE_CALENDAR_ID?: string;
+  /**
+   * Optional Cloudflare Turnstile for the access-request form (docs/ACCESS_REQUESTS.md). Both must be
+   * set to turn it on; without them the form relies on the other bot filters.
+   */
+  TURNSTILE_SECRET?: string;
+  TURNSTILE_SITE_KEY?: string;
   /** Local measurement only (docs/PERFORMANCE.md): '1' adds D1 query stats; ignored outside development/test. */
   DB_STATS?: string;
 }

@@ -11,6 +11,7 @@
 import { sql } from 'drizzle-orm';
 import type { DrizzleDb } from '../db/drizzle';
 import { appendAudit } from '../db/audit';
+import { runAccessRequestRetention, type AccessRetentionResult } from './access-requests';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -162,19 +163,32 @@ export async function runDailyRetention(
   if (!opts.force && !(await claimDailyRetention(db, now))) return null;
   const started = Date.now();
   const result = await runRetention(db, now);
+  // Access requests (docs/ACCESS_REQUESTS.md): expire old PENDING, delete old decisions and counters.
+  let access: AccessRetentionResult = { expired: 0, deletedRequests: 0, deletedAttempts: 0 };
+  try {
+    access = await runAccessRequestRetention(db, now);
+  } catch (err) {
+    console.error(JSON.stringify({ event: 'access_request_retention_failed', error: (err as Error).message }));
+  }
   console.log(
     JSON.stringify({
       event: 'retention_cron',
       ...result.deleted,
+      accessRequests: access,
       total: result.total,
       batches: result.batches,
       capped: result.capped,
       ms: Date.now() - started,
     }),
   );
-  if (result.total > 0) {
-    await appendAudit(db, null, 'retention.cleanup', 'system', 'retention', describe(result), {
+  const accessChanged = access.expired + access.deletedRequests;
+  if (result.total > 0 || accessChanged > 0) {
+    const accessText = accessChanged
+      ? `; access requests: ${access.expired} expired, ${access.deletedRequests} old ones removed`
+      : '';
+    await appendAudit(db, null, 'retention.cleanup', 'system', 'retention', describe(result) + accessText, {
       deleted: result.deleted,
+      accessRequests: access,
       capped: result.capped,
       periodsDays: { ...RETENTION },
     });

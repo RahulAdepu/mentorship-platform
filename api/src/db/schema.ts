@@ -57,6 +57,10 @@ export const authChallenges = sqliteTable(
     attempts: integer('attempts').notNull().default(0),
     consumedAt: text('consumed_at'),
     createdAt: text('created_at').notNull().$defaultFn(now),
+    /** What the code is for (migration 0011): a sign-in code never verifies an access request, and vice versa. */
+    purpose: text('purpose', { enum: ['SIGN_IN', 'ACCESS_REQUEST'] })
+      .notNull()
+      .default('SIGN_IN'),
   },
   (t) => [index('idx_auth_challenges_email').on(t.email, t.consumedAt)],
 );
@@ -309,3 +313,48 @@ export const userProfiles = sqliteTable('user_profiles', {
   createdAt: text('created_at').notNull().$defaultFn(now),
   updatedAt: text('updated_at').notNull().$defaultFn(now),
 });
+
+/** Access requests from people not on the platform (migration 0011, docs/ACCESS_REQUESTS.md). */
+export const accessRequests = sqliteTable(
+  'access_requests',
+  {
+    id: text('id').primaryKey(),
+    email: text('email').notNull(),
+    fullName: text('full_name').notNull(),
+    message: text('message').notNull().default(''),
+    source: text('source', { enum: ['GOOGLE', 'EMAIL_CODE'] }).notNull(),
+    status: text('status', { enum: ['PENDING', 'APPROVED', 'DENIED', 'WITHDRAWN', 'EXPIRED'] })
+      .notNull()
+      .default('PENDING'),
+    requestedRole: text('requested_role', { enum: ['FOUNDER', 'CO_FOUNDER', 'INTERVIEWER', 'CANDIDATE'] })
+      .notNull()
+      .default('CANDIDATE'),
+    grantedRole: text('granted_role', { enum: ['FOUNDER', 'CO_FOUNDER', 'INTERVIEWER', 'CANDIDATE'] }),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    decidedBy: text('decided_by').references(() => users.id, { onDelete: 'set null' }),
+    decidedAt: text('decided_at'),
+    decisionNote: text('decision_note').notNull().default(''),
+    noteShared: integer('note_shared', { mode: 'boolean' }).notNull().default(false),
+    decisionId: text('decision_id'),
+    submitCount: integer('submit_count').notNull().default(1),
+    ipHash: text('ip_hash').notNull().default(''),
+    createdAt: text('created_at').notNull().$defaultFn(now),
+    updatedAt: text('updated_at').notNull().$defaultFn(now),
+  },
+  (t) => [
+    index('idx_access_requests_status').on(t.status, t.createdAt),
+    index('idx_access_requests_email').on(t.email, t.createdAt),
+  ],
+);
+
+/** Durable anti-abuse counters for access requests (key_hash is an HMAC, never a raw email or IP). */
+export const accessRequestAttempts = sqliteTable(
+  'access_request_attempts',
+  {
+    id: text('id').primaryKey(),
+    kind: text('kind').notNull(),
+    keyHash: text('key_hash').notNull(),
+    createdAt: text('created_at').notNull().$defaultFn(now),
+  },
+  (t) => [index('idx_access_request_attempts').on(t.kind, t.keyHash, t.createdAt)],
+);

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 import { Hono } from 'hono';
 import { createTestApp, createTestDb, seedTestData, TEST_IDS } from '../test-helpers';
 import { authRateLimit } from '../middleware/rate-limit';
+import { openProof } from '../services/access-requests';
 import {
   isGoogleEnabled,
   openFlow,
@@ -236,10 +237,23 @@ describe('Google sign-in', () => {
       }
     });
 
-    it('refuses unknown users (invite-only)', async () => {
-      expect(errorOf(await signInAs('stranger@example.com'))).toBe('not_allowed');
+    it('refuses unknown users (invite-only) but lets the verified address request access', async () => {
+      const res = await signInAs('stranger@example.com', { name: 'Str\u202Eanger Person' });
+      expect(errorOf(res)).toBe('not_registered&request=1');
       const row = await db.db.prepare('SELECT id FROM users WHERE email = ?').bind('stranger@example.com').first();
       expect(row).toBeNull();
+      const cookies = res.headers.get('Set-Cookie')!;
+      expect(cookies).not.toMatch(/(^|, )session=/);
+      const proof = /access_proof=([^;]+); HttpOnly; Secure; SameSite=Lax; Path=\/auth; Max-Age=900/.exec(cookies);
+      expect(proof).toBeTruthy();
+      const opened = await openProof(proof![1], SECRET);
+      expect(opened).toMatchObject({ e: 'stranger@example.com', s: 'GOOGLE', n: 'Stranger Person' });
+    });
+
+    it('an unverified Google email gets no access-request proof', async () => {
+      const res = await signInAs('stranger2@example.com', { email_verified: false });
+      expect(errorOf(res)).toBe('not_verified');
+      expect(res.headers.get('Set-Cookie') ?? '').not.toMatch(/access_proof=/);
     });
 
     it('refuses suspended users without creating a session', async () => {
