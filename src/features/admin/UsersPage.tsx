@@ -13,6 +13,7 @@ import { Select } from '@/components/ui/Select';
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from '@/components/ui/Tabs';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
+import { humanize } from '@/features/shared/format';
 import { hasPermission, ROLE_LABELS } from '@/lib/rbac';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { IST_ZONE, formatDateTime } from '@/lib/datetime';
@@ -337,7 +338,7 @@ export function UsersPage() {
         </Badge>
       );
     }
-    return <Badge tone={STATUS_BADGE_TONE[u.status]}>{u.status}</Badge>;
+    return <Badge tone={STATUS_BADGE_TONE[u.status]}>{humanize(u.status)}</Badge>;
   }
 
   const firstShown = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;

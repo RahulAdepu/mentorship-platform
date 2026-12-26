@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/Input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/Modal';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useDisplayZone } from '@/hooks/useDisplayZone';
+import { humanize } from '@/features/shared/format';
 import { formatDateTime } from '@/lib/datetime';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { ROLE_LABELS } from '@/lib/rbac';
@@ -122,7 +123,7 @@ export function UserDetailDrawer({
               <div>
                 <dt className="text-xs text-ink-muted">Status</dt>
                 <dd>
-                  <Badge tone={STATUS_BADGE_TONE[user.status]}>{user.status}</Badge>
+                  <Badge tone={STATUS_BADGE_TONE[user.status]}>{humanize(user.status)}</Badge>
                 </dd>
               </div>
               <div>

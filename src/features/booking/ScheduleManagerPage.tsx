@@ -17,6 +17,7 @@ import {
   validateBreakDraft,
   type BreakDraft,
 } from '@/lib/scheduling';
+import { humanize } from '@/features/shared/format';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { plural } from '@/lib/plural';
 import {
@@ -177,7 +178,7 @@ export function ScheduleManagerPage() {
       {
         onSuccess: (data) => {
           setSettingsDraft(data);
-          setStatusMsg(data.bookingsOpen ? 'Bookings are now OPEN to candidates.' : 'Bookings are now CLOSED.');
+          setStatusMsg(data.bookingsOpen ? 'Bookings are now open to candidates.' : 'Bookings are now closed.');
         },
         onError: (err) => setError(getErrorMessage(err)),
       },
@@ -315,7 +316,7 @@ export function ScheduleManagerPage() {
       { slotId: slot.id, status: nextStatus },
       {
         onSuccess: (data) => {
-          setStatusMsg(`${slot.label} is now ${data.status}.`);
+          setStatusMsg(`${slot.label} is now ${humanize(data.status).toLowerCase()}.`);
         },
         onError: (err) => setError(getErrorMessage(err)),
       },
@@ -728,7 +729,7 @@ export function ScheduleManagerPage() {
                                         : 'neutral'
                                 }
                               >
-                                {isBreak ? 'PANEL BREAK' : slot.status}
+                                {isBreak ? 'Panel break' : humanize(slot.status)}
                               </Badge>
                             </div>
                             <p className="mt-0.5 text-xs text-ink-muted">

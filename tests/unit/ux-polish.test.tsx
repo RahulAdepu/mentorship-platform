@@ -213,7 +213,7 @@ describe('users page', () => {
     const dialog = await screen.findByRole('dialog', { name: /^Suspend .*\?$/ });
     expect(dialog).toHaveTextContent('interviewer@example.com will be signed out everywhere');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Go back' }));
-    expect(within(otherRow).getByText('ACTIVE')).toBeInTheDocument();
+    expect(within(otherRow).getByText('Active')).toBeInTheDocument();
 
     fireEvent.click(within(otherRow).getByRole('button', { name: 'Suspend' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Suspend user' }));
@@ -256,16 +256,16 @@ describe('schedule page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close bookings' }));
     const close = await screen.findByRole('dialog', { name: 'Close bookings?' });
     fireEvent.click(within(close).getByRole('button', { name: 'Close bookings' }));
-    expect(await screen.findByText('Bookings are now CLOSED.')).toBeInTheDocument();
+    expect(await screen.findByText('Bookings are now closed.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open bookings' })); // opening needs no confirmation
-    expect(await screen.findByText('Bookings are now OPEN to candidates.')).toBeInTheDocument();
+    expect(await screen.findByText('Bookings are now open to candidates.')).toBeInTheDocument();
   });
 });
 
 describe('candidate waiting list', () => {
   it('asks before leaving a waiting list', async () => {
     await signIn('candidate@example.com');
-    go(/history & results/i);
+    go(/history and results/i);
     fireEvent.click(await screen.findByRole('tab', { name: /waiting list/i }));
     fireEvent.click(await screen.findByRole('button', { name: 'Join waiting list' }));
     expect(await screen.findByText(/^Joined waitlist for/)).toBeInTheDocument();

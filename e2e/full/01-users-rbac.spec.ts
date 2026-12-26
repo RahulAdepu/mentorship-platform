@@ -49,7 +49,7 @@ test.describe('Users & RBAC', () => {
     await invite.getByRole('button', { name: 'Cancel' }).click();
 
     const doraRow = page.getByRole('row').filter({ hasText: 'dora@e2e.test' });
-    await expect(doraRow.getByText('INVITED')).toBeVisible();
+    await expect(doraRow.getByText('Invited')).toBeVisible();
     // Role changes ask first; going back keeps the old role.
     await page.getByLabel('Role for dora@e2e.test', { exact: true }).selectOption('INTERVIEWER');
     const roleDialog = page.getByRole('dialog', { name: 'Change Dora Candidate to Interviewer?' });
@@ -73,11 +73,11 @@ test.describe('Users & RBAC', () => {
     await expect(confirm).toContainText('dora@e2e.test');
     await confirm.getByRole('button', { name: 'Go back' }).click();
     await expect(confirm).toBeHidden();
-    await expect(doraRow.getByText('INVITED')).toBeVisible();
+    await expect(doraRow.getByText('Invited')).toBeVisible();
     await doraRow.getByRole('button', { name: 'Suspend' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Suspend user' }).click();
     await expect(page.getByText('Suspended dora@e2e.test and revoked active sessions.')).toBeVisible();
-    await expect(doraRow.getByText('SUSPENDED')).toBeVisible();
+    await expect(doraRow.getByText('Suspended')).toBeVisible();
     await doraRow.getByRole('button', { name: 'Reactivate' }).click();
     await page
       .getByRole('dialog', { name: /Reactivate .*\?/ })
@@ -87,7 +87,7 @@ test.describe('Users & RBAC', () => {
     await expect(
       page.getByText('Reactivated dora@e2e.test. They have never signed in, so they are back to Invited.'),
     ).toBeVisible();
-    await expect(doraRow.getByText('INVITED')).toBeVisible();
+    await expect(doraRow.getByText('Invited')).toBeVisible();
 
     // Detail drawer: profile, counts and history.
     await doraRow.getByRole('button', { name: 'Details' }).click();
@@ -152,7 +152,7 @@ test.describe('Users & RBAC', () => {
     await page.getByLabel('Search').fill('e2e.test');
     for (const email of ['nguyen@e2e.test', 'obrien@e2e.test']) {
       const row = page.getByRole('row').filter({ hasText: email });
-      await expect(row.getByText('INVITED')).toBeVisible();
+      await expect(row.getByText('Invited')).toBeVisible();
       await row.getByRole('button', { name: 'Details' }).click();
       await page.getByRole('dialog').getByRole('button', { name: 'Revoke invite' }).click();
       await page

@@ -10,6 +10,7 @@ import { LoadingState } from '@/components/feedback/States';
 import { useDisplayZone } from '@/hooks/useDisplayZone';
 import { useUserDetail, useUserSearch } from '@/hooks/useUsers';
 import { MergeApiError, mergePreviewKey, useMergeAccounts, useMergePreview } from '@/hooks/useAccountMerge';
+import { humanize } from '@/features/shared/format';
 import { formatDateTime } from '@/lib/datetime';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { ROLE_LABELS } from '@/lib/rbac';
@@ -31,7 +32,6 @@ const STEPS: Array<{ id: Exclude<Step, 'done'>; label: string }> = [
   { id: 'preview', label: 'Review' },
   { id: 'confirm', label: 'Confirm' },
 ];
-const STATUS_TEXT = { ACTIVE: 'Active', INVITED: 'Invited', SUSPENDED: 'Suspended' } as const;
 
 /**
  * "Merge accounts" wizard (docs/ACCOUNT_MERGE.md): pick the account to keep and the duplicate,
@@ -442,7 +442,7 @@ function AccountPicker({
                   >
                     <span className="block truncate text-sm font-medium text-ink">{u.fullName}</span>
                     <span className="block truncate text-xs text-ink-muted">
-                      {u.email} · {ROLE_LABELS[u.role]} · {STATUS_TEXT[u.status]}
+                      {u.email} · {ROLE_LABELS[u.role]} · {humanize(u.status)}
                     </span>
                   </button>
                 </li>
@@ -464,7 +464,7 @@ function AccountFacts({ user, bookings, zone }: { user: UserDTO; bookings?: numb
       <p className="break-all text-ink-muted">{user.email}</p>
       <div className="flex flex-wrap gap-1.5">
         <Badge tone="brand">{ROLE_LABELS[user.role]}</Badge>
-        <Badge tone={STATUS_BADGE_TONE[user.status]}>{STATUS_TEXT[user.status]}</Badge>
+        <Badge tone={STATUS_BADGE_TONE[user.status]}>{humanize(user.status)}</Badge>
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
         <dt className="text-ink-muted">Last sign-in</dt>

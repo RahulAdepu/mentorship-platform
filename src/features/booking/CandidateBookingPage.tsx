@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
-import { isUpcoming } from '@/features/shared/format';
+import { humanize, isUpcoming } from '@/features/shared/format';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { getUpcomingSaturdaysIst } from '@/lib/scheduling';
 import {
@@ -322,7 +322,7 @@ export function CandidateBookingPage() {
                                 ? 'Available'
                                 : slot.status === 'FULL'
                                   ? 'Full'
-                                  : slot.status}
+                                  : humanize(slot.status)}
                           </Badge>
                         </div>
                         <p className="mt-1 text-base font-semibold text-ink" data-testid="slot-time">

@@ -10,7 +10,8 @@ import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
-import { isUpcoming } from '@/features/shared/format';
+import { humanize, isUpcoming } from '@/features/shared/format';
+import { OUTCOME_LABELS } from '@/lib/evaluations';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { getUpcomingSaturdaysIst } from '@/lib/scheduling';
 import { formatDate, formatSlot } from '@/lib/datetime';
@@ -149,7 +150,7 @@ export function CandidateHistoryPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">History, Results &amp; Requests</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">History, results and requests</h1>
           <p className="mt-1 text-sm text-ink-muted">
             View past interviews, published scorecards, slot-switch requests, and waiting lists.
           </p>
@@ -171,9 +172,9 @@ export function CandidateHistoryPage() {
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Candidate history sections">
         {(
           [
-            { key: 'history', label: 'History & Results', icon: Award },
-            { key: 'switch', label: 'Slot Switches', icon: Repeat2 },
-            { key: 'waitlist', label: 'Waiting List', icon: ListOrdered },
+            { key: 'history', label: 'History and results', icon: Award },
+            { key: 'switch', label: 'Slot switches', icon: Repeat2 },
+            { key: 'waitlist', label: 'Waiting list', icon: ListOrdered },
           ] as const
         ).map(({ key, label, icon: Icon }) => (
           <button
@@ -221,7 +222,7 @@ export function CandidateHistoryPage() {
                       </div>
                       <div className="flex items-center gap-2">
                         <Badge tone="brand">Overall: {r.overallScore.toFixed(1)} / 5</Badge>
-                        <Badge tone="success">{r.outcome.replace('_', ' ')}</Badge>
+                        <Badge tone="success">{OUTCOME_LABELS[r.outcome]}</Badge>
                       </div>
                     </div>
                     <div className="grid gap-2 sm:grid-cols-2">
@@ -277,9 +278,9 @@ export function CandidateHistoryPage() {
                                 : 'neutral'
                           }
                         >
-                          {b.status}
+                          {humanize(b.status)}
                         </Badge>
-                        {b.attendance !== 'PENDING' && <Badge tone="neutral">{b.attendance}</Badge>}
+                        {b.attendance !== 'PENDING' && <Badge tone="neutral">{humanize(b.attendance)}</Badge>}
                       </div>
                     </li>
                   );
@@ -292,7 +293,7 @@ export function CandidateHistoryPage() {
         <div className="space-y-6">
           <Card>
             <CardHeader
-              title="Request a Slot Switch"
+              title="Request a slot switch"
               description="Submit a preferred Saturday slot if you need to swap your confirmed booking."
             />
             {!activeBooking ? (
@@ -313,7 +314,7 @@ export function CandidateHistoryPage() {
                     { value: '', label: 'Select a slot...' },
                     ...switchCandidateSlots.map((s) => ({
                       value: s.id,
-                      label: `${s.label} · ${formatSlot(s.startUtc, s.endUtc, zone)} (${s.status})`,
+                      label: `${s.label} · ${formatSlot(s.startUtc, s.endUtc, zone)} (${s.status === 'OPEN' ? 'Available' : humanize(s.status)})`,
                     })),
                   ]}
                   required
@@ -358,7 +359,7 @@ export function CandidateHistoryPage() {
                               : 'warning'
                         }
                       >
-                        {req.status}
+                        {humanize(req.status)}
                       </Badge>
                       {(req.status === 'PENDING' || req.status === 'COUNTERPARTY_ACCEPTED') && (
                         <Button
@@ -422,7 +423,7 @@ export function CandidateHistoryPage() {
                               : 'warning'
                         }
                       >
-                        {w.status}
+                        {humanize(w.status)}
                       </Badge>
                       {(w.status === 'WAITING' || w.status === 'OFFERED') && (
                         <Button

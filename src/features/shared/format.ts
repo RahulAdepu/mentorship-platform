@@ -1,8 +1,21 @@
 import type { BadgeTone } from '@/components/ui/Badge';
 import type { BookingDTO, UserDTO } from '@/types/domain';
 
-/** "IN_PROGRESS" → "In progress" */
+/** Codes whose glossary word is not just the code in sentence case (docs/GLOSSARY.md). */
+const WORDS: Record<string, string> = {
+  NO_SHOW: 'No-show',
+  COUNTERPARTY_ACCEPTED: 'Accepted by other candidate',
+  NEEDS_FOLLOWUP: 'Needs follow-up',
+  CO_FOUNDER: 'Co-Founder',
+};
+
+/**
+ * The one way to show a status or other enum code as a word: "IN_PROGRESS" → "In progress",
+ * "NO_SHOW" → "No-show". Never render the raw code in the UI.
+ */
 export function humanize(value: string): string {
+  const word = WORDS[value];
+  if (word) return word;
   const text = value.replace(/_/g, ' ').toLowerCase();
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

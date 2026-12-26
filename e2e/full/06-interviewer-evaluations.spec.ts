@@ -99,7 +99,7 @@ test.describe('Interviewer schedule and scorecards', () => {
     await expect(asha.page.getByText(FEEDBACK)).toBeVisible();
     await expect(asha.page.getByText('Overall: 4.0 / 5')).toBeVisible();
     await expect(asha.page.getByText(/PRIVATE-NOTE/)).toHaveCount(0);
-    await expect(asha.page.getByText('PRESENT', { exact: true })).toBeVisible();
+    await expect(asha.page.getByText('Present', { exact: true })).toBeVisible();
     await shot(asha.page, 'candidate-results-1280');
     await asha.page.getByRole('link', { name: 'Candidate Home' }).click();
     await expect(asha.page.getByText('Latest published feedback')).toBeVisible();

@@ -117,14 +117,14 @@ test.describe('Schedule & slots', () => {
     await page.getByRole('button', { name: 'Increase capacity for Slot 5' }).click();
     await expect(slot5Card).toContainText('0/2 booked');
     await page.getByRole('button', { name: 'Block Slot 2' }).click();
-    await expect(page.getByText('Slot 2 is now BLOCKED.')).toBeVisible();
+    await expect(page.getByText('Slot 2 is now blocked.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Unblock Slot 2' })).toBeVisible();
 
     // Block and unblock Slot 5 to check the round trip.
     await page.getByRole('button', { name: 'Block Slot 5' }).click();
-    await expect(page.getByText('Slot 5 is now BLOCKED.')).toBeVisible();
+    await expect(page.getByText('Slot 5 is now blocked.')).toBeVisible();
     await page.getByRole('button', { name: 'Unblock Slot 5' }).click();
-    await expect(page.getByText('Slot 5 is now OPEN.')).toBeVisible();
+    await expect(page.getByText('Slot 5 is now open.')).toBeVisible();
 
     await expectNoHorizontalOverflow(page, 'schedule');
     await shot(page, 'schedule-1280');

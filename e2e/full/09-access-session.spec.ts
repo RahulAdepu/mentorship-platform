@@ -39,7 +39,7 @@ test.describe('Access control and sessions', () => {
     const { context, page } = await openAs(browser, 'bilal', '/candidate/history');
     await page.reload();
     await expect(signOutButton(page)).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'History, Results & Requests' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'History, results and requests' })).toBeVisible();
 
     const secondTab = await context.newPage();
     await secondTab.goto('/#/candidate');
@@ -55,8 +55,8 @@ test.describe('Access control and sessions', () => {
     const context = await newUserContext(browser);
     const page = await context.newPage();
     await signIn(page, USERS.chen.email);
-    await page.getByRole('link', { name: 'History & Results' }).click();
-    await page.getByRole('tab', { name: 'Slot Switches' }).click();
+    await page.getByRole('link', { name: 'History and results' }).click();
+    await page.getByRole('tab', { name: 'Slot switches' }).click();
     await expect(page.getByText('Reason: Exam clash, any later slot works')).toBeVisible();
 
     await signOutButton(page).click();
@@ -67,9 +67,9 @@ test.describe('Access control and sessions', () => {
 
     await signIn(page, USERS.bilal.email);
     await expect(page.getByText(USERS.bilal.email).first()).toBeAttached();
-    await page.getByRole('link', { name: 'History & Results' }).click();
+    await page.getByRole('link', { name: 'History and results' }).click();
     await waitForLoaded(page);
-    await page.getByRole('tab', { name: 'Slot Switches' }).click();
+    await page.getByRole('tab', { name: 'Slot switches' }).click();
     await expect(page.getByText('No slot-switch requests submitted.')).toBeVisible();
     const html = await page.content();
     expect(html).not.toContain(USERS.chen.email);

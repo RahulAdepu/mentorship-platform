@@ -9,6 +9,7 @@ import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
 import { isUpcoming } from '@/features/shared/format';
 import { downloadIcs } from '@/lib/ics';
+import { OUTCOME_LABELS } from '@/lib/evaluations';
 import { dayDifferenceHint, formatSlot, zoneAbbr } from '@/lib/datetime';
 import { useDisplayZone } from '@/hooks/useDisplayZone';
 import { useSettings } from '@/hooks/useSettings';
@@ -94,7 +95,7 @@ export function CandidateDashboardPage() {
           <p className="mt-1 text-2xl font-bold text-brand-600 dark:text-brand-400">{results.length}</p>
         </Card>
         <Card className="p-4">
-          <p className="text-xs font-medium text-ink-muted">Waitlist / Switches</p>
+          <p className="text-xs font-medium text-ink-muted">Waitlist and switches</p>
           <p className="mt-1 text-2xl font-bold text-ink">
             {activeWaitlists.length} / {pendingSwitches.length}
           </p>
@@ -105,7 +106,7 @@ export function CandidateDashboardPage() {
       {activeBooking ? (
         <Card className="border-brand-200 bg-brand-50/40 dark:border-brand-800 dark:bg-brand-950/30">
           <CardHeader
-            title="Upcoming Confirmed Interview"
+            title="Upcoming confirmed interview"
             description={`${activeBooking.slotLabel} · ${activeBooking.slotDurationMin} min`}
             action={<CalendarCheck2 className="h-5 w-5 text-brand-600" aria-hidden="true" />}
           />
@@ -192,7 +193,7 @@ export function CandidateDashboardPage() {
                 {results[0]!.slotDateIst} · {results[0]!.slotLabel}
               </span>
               <Badge tone="brand">Score: {results[0]!.overallScore.toFixed(1)} / 5</Badge>
-              <Badge tone="success">{results[0]!.outcome.replace('_', ' ')}</Badge>
+              <Badge tone="success">{OUTCOME_LABELS[results[0]!.outcome]}</Badge>
             </div>
             <p className="text-ink-muted">{results[0]!.candidateFeedback}</p>
           </div>

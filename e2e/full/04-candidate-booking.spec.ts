@@ -51,7 +51,7 @@ test.describe('Candidate booking', () => {
     await shot(page, 'candidate-booked-1280');
 
     await page.getByRole('link', { name: 'Candidate Home' }).click();
-    await expect(page.getByText('Upcoming Confirmed Interview')).toBeVisible();
+    await expect(page.getByText('Upcoming confirmed interview')).toBeVisible();
     await expect(page.getByText('Slot 1 · 60 min')).toBeVisible();
     await expect(page.getByText(slotText(SATURDAY, '09:00'))).toBeVisible();
 
@@ -108,11 +108,11 @@ test.describe('Candidate booking', () => {
     await expect(page.getByText('Your Confirmed Interview')).toHaveCount(0);
 
     // History shows both changes.
-    await page.getByRole('link', { name: 'History & Results' }).click();
+    await page.getByRole('link', { name: 'History and results' }).click();
     await waitForLoaded(page);
     await expect(page.getByText('Reason: Schedule conflict')).toBeVisible();
-    await expect(page.getByText('CANCELLED', { exact: true })).toBeVisible();
-    await expect(page.getByText('RESCHEDULED', { exact: true })).toBeVisible();
+    await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
+    await expect(page.getByText('Rescheduled', { exact: true })).toBeVisible();
     await shot(page, 'candidate-history-1280');
 
     // Book again, with a topic a spreadsheet would treat as a formula (checked in the CSV export).
@@ -124,8 +124,8 @@ test.describe('Candidate booking', () => {
     await expect(page.getByText(/^Interview confirmed for Slot 3 · /)).toBeVisible();
 
     // Waiting list: join, leave, join again.
-    await page.getByRole('link', { name: 'History & Results' }).click();
-    await page.getByRole('tab', { name: 'Waiting List' }).click();
+    await page.getByRole('link', { name: 'History and results' }).click();
+    await page.getByRole('tab', { name: 'Waiting list' }).click();
     await expect(page.getByText('You are not on any waiting list.')).toBeVisible();
     await page.getByLabel('Target Saturday (IST)').selectOption(SATURDAY);
     await page.getByRole('button', { name: 'Join waiting list' }).click();
@@ -139,7 +139,7 @@ test.describe('Candidate booking', () => {
       .getByRole('button', { name: 'Leave waiting list' })
       .click();
     await expect(page.getByText('Removed from waiting list.')).toBeVisible();
-    await expect(page.getByText('CANCELLED', { exact: true })).toBeVisible();
+    await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Join waiting list' }).click();
     await expect(page.getByText(new RegExp(`Joined waitlist for ${SATURDAY} at position #\\d+\\.`))).toBeVisible();
     await expect(page.getByRole('button', { name: 'Leave' })).toBeVisible();
@@ -156,34 +156,34 @@ test.describe('Candidate booking', () => {
     await book.getByRole('button', { name: 'Confirm booking' }).click();
     await expect(page.getByText(/^Interview confirmed for Slot 4 · /)).toBeVisible();
 
-    await page.getByRole('link', { name: 'History & Results' }).click();
-    await page.getByRole('tab', { name: 'Slot Switches' }).click();
+    await page.getByRole('link', { name: 'History and results' }).click();
+    await page.getByRole('tab', { name: 'Slot switches' }).click();
     await expect(page.getByText(/^Slot 4 · \w{3}, \w{3} \d{1,2} · /)).toBeVisible();
 
     await page.getByLabel('Reason').fill('Exam clash in the morning');
-    await selectOptionContaining(page.getByLabel('Preferred target slot'), 'Slot 5 · ', '(OPEN)');
+    await selectOptionContaining(page.getByLabel('Preferred target slot'), 'Slot 5 · ', '(Available)');
     await page.getByRole('button', { name: 'Submit switch request' }).click();
     await expect(page.getByText('Slot-switch request submitted for review.')).toBeVisible();
     await expect(page.getByText(`${SATURDAY} · Slot 4 → ${SATURDAY} · Slot 5`)).toBeVisible();
-    await expect(page.getByText('PENDING', { exact: true })).toBeVisible();
+    await expect(page.getByText('Pending', { exact: true })).toBeVisible();
 
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     const withdraw = page.getByRole('dialog', { name: 'Withdraw this switch request?' });
     await expect(withdraw).toContainText('Your current booking stays as it is.');
     await withdraw.getByRole('button', { name: 'Withdraw request' }).click();
     await expect(page.getByText('Slot-switch request cancelled.')).toBeVisible();
-    await expect(page.getByText('CANCELLED', { exact: true })).toBeVisible();
+    await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
 
     // A second request stays pending for the admin to review.
-    await selectOptionContaining(page.getByLabel('Preferred target slot'), 'Slot 5 · ', '(OPEN)');
+    await selectOptionContaining(page.getByLabel('Preferred target slot'), 'Slot 5 · ', '(Available)');
     await page.getByLabel('Reason').fill('Exam clash in the morning');
     await page.getByRole('button', { name: 'Submit switch request' }).click();
     await expect(page.getByText('Slot-switch request submitted for review.')).toBeVisible();
-    await expect(page.getByText('PENDING', { exact: true })).toBeVisible();
+    await expect(page.getByText('Pending', { exact: true })).toBeVisible();
     await shot(page, 'candidate-switch-1280');
 
     await page.getByRole('link', { name: 'Candidate Home' }).click();
-    await expect(page.getByText('Waitlist / Switches').locator('..')).toContainText('0 / 1');
+    await expect(page.getByText('Waitlist and switches').locator('..')).toContainText('0 / 1');
     await context.close();
   });
 });

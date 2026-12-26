@@ -110,9 +110,9 @@ test.describe('Admin bookings', () => {
 
     // Chen sees the rejection and asks again.
     const chen = await openAs(browser, 'chen', '/candidate/history');
-    await chen.page.getByRole('tab', { name: 'Slot Switches' }).click();
-    await expect(chen.page.getByText('REJECTED', { exact: true })).toBeVisible();
-    await selectOptionContaining(chen.page.getByLabel('Preferred target slot'), 'Slot 5 · ', '(OPEN)');
+    await chen.page.getByRole('tab', { name: 'Slot switches' }).click();
+    await expect(chen.page.getByText('Rejected', { exact: true })).toBeVisible();
+    await selectOptionContaining(chen.page.getByLabel('Preferred target slot'), 'Slot 5 · ', '(Available)');
     await chen.page.getByLabel('Reason').fill('Exam clash, any later slot works');
     await chen.page.getByRole('button', { name: 'Submit switch request' }).click();
     await expect(chen.page.getByText('Slot-switch request submitted for review.')).toBeVisible();

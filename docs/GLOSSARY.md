@@ -9,7 +9,10 @@ the same change.
 - **Sentence case** for headings, card titles, buttons and menu items: "Interview booking history", "Save
   scorecard". Proper nouns and acronyms keep their capitals (IST, CSV, Google).
 - **Statuses are shown as words, never as raw codes.** Show "Confirmed", "Waiting", "Bookings open" rather than
-  `CONFIRMED`, `WAITING`, `OPEN`. Use `humanize()` and `statusTone()` from `src/features/shared/format.ts`.
+  `CONFIRMED`, `WAITING`, `OPEN`. Use `humanize()` and `statusTone()` from `src/features/shared/format.ts`;
+  `humanize()` is the only status-to-word helper, and codes whose glossary word differs from the code (`NO_SHOW` →
+  "No-show", `COUNTERPARTY_ACCEPTED` → "Accepted by other candidate") are listed in it. Candidates see a slot's
+  `OPEN` as "Available". Outcomes use `OUTCOME_LABELS` (`src/lib/evaluations.ts`).
 - **Times always carry their zone**: "11:00 AM IST" or the viewer's local zone label. Never show `GMT+5:30`.
 - **Plain, polite and specific errors**: say what happened and what to do next ("Ivy Iyer already has an interview
   10–11 AM IST (with Asha Rao). Choose another interviewer or time."). No error codes or stack traces in the UI.
