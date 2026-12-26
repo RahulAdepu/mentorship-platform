@@ -39,10 +39,19 @@ function actionLabel(action: string): string {
   return humanize(verb.replace(/([a-z])([A-Z])/g, '$1_$2'));
 }
 
-/** Area prefixes ("users.") followed by each action, from the one severity map. */
-const ACTION_OPTIONS = (() => {
+/** True when an action is one of the patterns: an exact action or an area prefix ending in '.'. */
+function inScope(action: string, scope: readonly string[]): boolean {
+  return scope.some((p) => (p.endsWith('.') ? action.startsWith(p) : action === p));
+}
+
+/**
+ * Area prefixes ("users.") followed by each action, from the one severity map; with a scope, only
+ * the actions inside it ("All actions" then means the whole scope).
+ */
+function buildActionOptions(scope?: readonly string[]) {
   const byArea = new Map<string, string[]>();
   for (const action of Object.keys(AUDIT_ACTION_SEVERITY).sort()) {
+    if (scope && !inScope(action, scope)) continue;
     const area = action.split('.')[0]!;
     byArea.set(area, [...(byArea.get(area) ?? []), action]);
   }
@@ -53,7 +62,8 @@ const ACTION_OPTIONS = (() => {
     for (const a of actions) options.push({ value: a, label: `${name}: ${actionLabel(a).toLowerCase()}` });
   }
   return options;
-})();
+}
+const ACTION_OPTIONS = buildActionOptions();
 
 const ENTITY_OPTIONS = [
   { value: '', label: 'Any record' },
@@ -82,17 +92,36 @@ type SeverityFilter = 'ALL' | AuditSeverity;
  * The audit trail with its importance levels: filter chips (no counts: counting the whole log on
  * every view would read every row), action / record / date filters and keyset pages (Newer / Older).
  * Times use the viewer's display zone.
+ *
+ * `actionScope` narrows the whole panel to some actions or area prefixes (the Users page Identity
+ * audit tab passes users., auth., profile. ...): the API gets them as one comma list, and the
+ * Action filter only offers actions inside the scope.
  */
 export function AuditLogPanel({
   token,
   zone,
   names,
+  actionScope,
+  showRecordFilter = true,
+  caption = 'Most recent changes, newest first',
 }: {
   token: string | null;
   zone: string;
   /** userId -> name, for the "by" line; falls back to the actor's role. */
   names: ReadonlyMap<string, string>;
+  /** Exact actions or prefixes ending in '.'; every query stays inside them. */
+  actionScope?: readonly string[];
+  /** The Record filter (hidden where the scope already fixes what records appear). */
+  showRecordFilter?: boolean;
+  /** Screen-reader caption of the table. */
+  caption?: string;
 }) {
+  const scopeKey = actionScope?.join(',') ?? '';
+  // Keyed on the joined list, so a new array with the same actions does not rebuild the options.
+  const actionOptions = useMemo(
+    () => (scopeKey ? buildActionOptions(scopeKey.split(',')) : ACTION_OPTIONS),
+    [scopeKey],
+  );
   const [severity, setSeverity] = useState<SeverityFilter>('ALL');
   const [action, setAction] = useState('');
   const [entityType, setEntityType] = useState('');
@@ -106,14 +135,14 @@ export function AuditLogPanel({
   const query = useMemo<AuditQuery>(
     () => ({
       severity: severity === 'ALL' ? undefined : [severity],
-      action: action || undefined,
+      action: action || scopeKey || undefined,
       entityType: entityType || undefined,
       from: rangeError ? undefined : from || undefined,
       to: rangeError ? undefined : to || undefined,
       limit: PAGE_SIZE,
       cursor,
     }),
-    [severity, action, entityType, from, to, rangeError, cursor],
+    [severity, action, scopeKey, entityType, from, to, rangeError, cursor],
   );
   const audit = useAuditSearch(token, query);
   const items = audit.data?.items ?? [];
@@ -160,19 +189,23 @@ export function AuditLogPanel({
         })}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div
+        className={cn('grid grid-cols-1 gap-3 sm:grid-cols-2', showRecordFilter ? 'lg:grid-cols-4' : 'lg:grid-cols-3')}
+      >
         <Select
           label="Action"
           value={action}
-          options={ACTION_OPTIONS}
+          options={actionOptions}
           onChange={(e) => change(setAction)(e.target.value)}
         />
-        <Select
-          label="Record"
-          value={entityType}
-          options={ENTITY_OPTIONS}
-          onChange={(e) => change(setEntityType)(e.target.value)}
-        />
+        {showRecordFilter && (
+          <Select
+            label="Record"
+            value={entityType}
+            options={ENTITY_OPTIONS}
+            onChange={(e) => change(setEntityType)(e.target.value)}
+          />
+        )}
         <Input
           label="From (UTC day)"
           type="date"
@@ -218,7 +251,7 @@ export function AuditLogPanel({
       ) : (
         // A table from 640px up; below that each row stacks: level + action, details, then when and who.
         <table className="block w-full text-left text-sm sm:table" aria-busy={audit.isFetching}>
-          <caption className="sr-only">Most recent changes, newest first</caption>
+          <caption className="sr-only">{caption}</caption>
           <thead className="hidden border-b border-border text-xs text-ink-muted sm:table-header-group">
             <tr>
               {['Level', 'When', 'Who', 'Action', 'Details'].map((h) => (

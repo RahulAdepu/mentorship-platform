@@ -1274,11 +1274,15 @@ export abstract class LocalCoreAdapter {
     if (!all.ok) return all;
     const from = query.from ? `${query.from}T00:00:00.000Z` : null;
     const to = query.to ? `${query.to}T23:59:59.999Z` : null;
-    const action = query.action?.trim();
+    // One action, a prefix ending in '.', or a comma list of either (matches any).
+    const actions = (query.action ?? '')
+      .split(',')
+      .map((a) => a.trim())
+      .filter(Boolean);
     const matches = all.data.filter(
       (e) =>
         (!query.severity?.length || query.severity.includes(e.severity ?? auditSeverityOf(e.action))) &&
-        (!action || (action.endsWith('.') ? e.action.startsWith(action) : e.action === action)) &&
+        (!actions.length || actions.some((a) => (a.endsWith('.') ? e.action.startsWith(a) : e.action === a))) &&
         (!query.actorId || e.actorId === query.actorId) &&
         (!query.entityType || e.entityType === query.entityType) &&
         (!from || e.timestampUtc >= from) &&

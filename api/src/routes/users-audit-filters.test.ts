@@ -82,6 +82,18 @@ describe('GET /api/users/audit filters', () => {
     expect(ids((await get('?entityType=user&severity=HIGH')).body.data)).toEqual(['aud_06']);
   });
 
+  it('a comma list of actions and prefixes matches any of them (the Identity audit tab)', async () => {
+    expect(ids((await get('?action=users.,user.,auth.')).body.data)).toEqual(['aud_07', 'aud_06', 'aud_04', 'aud_01']);
+    expect(ids((await get('?action=settings.update,auth.login')).body.data)).toEqual(['aud_04', 'aud_02']);
+    // Spaces and duplicates are ignored; the list combines with the other filters.
+    expect(ids((await get('?action=users.,%20users.,auth.&severity=MEDIUM')).body.data)).toEqual(['aud_04']);
+    const first = await get('?action=users.,user.,auth.&limit=2');
+    expect(ids(first.body.data)).toEqual(['aud_07', 'aud_06']);
+    const second = await get(`?action=users.,user.,auth.&limit=2&cursor=${first.body.nextCursor}`);
+    expect(ids(second.body.data)).toEqual(['aud_04', 'aud_01']);
+    expect(second.body.nextCursor).toBeNull();
+  });
+
   it('date range is inclusive UTC days', async () => {
     expect(ids((await get('?from=2026-12-01&to=2026-12-05')).body.data)).toEqual([
       'aud_06',
@@ -116,6 +128,9 @@ describe('GET /api/users/audit filters', () => {
     ['?severity=HIGH,LOW', /severity/],
     ['?action=users.%27%3B--', /action/],
     ['?action=..', /action/],
+    ['?action=users.,', /action/],
+    ['?action=users.,bookings.%27%3B--', /action/],
+    [`?action=${Array.from({ length: 11 }, (_, i) => `a${'b'.repeat(i)}.`).join(',')}`, /up to 10/],
     ['?actorId=a%20b', /actorId/],
     ['?entityType=User', /entityType/],
     ['?from=2026-13-01', /from/],

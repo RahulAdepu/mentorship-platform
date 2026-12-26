@@ -232,7 +232,7 @@ export interface UserStatusChangeDTO extends UserDTO {
 /** Filters for the audit log; every field optional. Dates are UTC days (YYYY-MM-DD), inclusive. */
 export interface AuditQuery {
   severity?: AuditSeverity[];
-  /** Exact action, or a prefix ending in '.' (e.g. 'users.'). */
+  /** Exact action, or a prefix ending in '.' (e.g. 'users.'); a comma list matches any of them. */
   action?: string;
   actorId?: string;
   entityType?: string;

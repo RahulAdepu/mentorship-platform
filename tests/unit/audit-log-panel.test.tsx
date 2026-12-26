@@ -121,6 +121,33 @@ describe('AuditLogPanel', () => {
     );
   });
 
+  it('an action scope keeps every query inside it and hides the Record filter when asked', async () => {
+    const spy = vi.spyOn(apiClient, 'searchAudit').mockResolvedValue(ok({ items: [], nextCursor: null }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <AuditLogPanel
+          token="t"
+          zone="UTC"
+          names={new Map()}
+          actionScope={['users.', 'auth.']}
+          showRecordFilter={false}
+        />
+      </QueryClientProvider>,
+    );
+    await screen.findByText('No audit entries yet');
+    expect(spy).toHaveBeenLastCalledWith('t', expect.objectContaining({ action: 'users.,auth.' }));
+    expect(screen.queryByLabelText('Record')).not.toBeInTheDocument();
+    const values = [...(screen.getByLabelText('Action') as HTMLSelectElement).options].map((o) => o.value);
+    expect(values).toEqual(expect.arrayContaining(['', 'users.', 'users.merge', 'auth.login']));
+    expect(values.some((v) => v.startsWith('bookings.') || v.startsWith('request.'))).toBe(false);
+    // Picking one action narrows to it; clearing goes back to the whole scope.
+    fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'auth.login' } });
+    await waitFor(() => expect(spy).toHaveBeenLastCalledWith('t', expect.objectContaining({ action: 'auth.login' })));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]!);
+    await waitFor(() => expect(spy).toHaveBeenLastCalledWith('t', expect.objectContaining({ action: 'users.,auth.' })));
+  });
+
   it('shows an error with Retry', async () => {
     const spy = vi
       .spyOn(apiClient, 'searchAudit')
@@ -176,6 +203,11 @@ describe('searchAudit adapters', () => {
     expect(medium.ok && medium.data.items.every((e) => e.severity === 'MEDIUM')).toBe(true);
     const logins = await adapter.searchAudit(session.data.token, { action: 'auth.', limit: 1 });
     expect(logins.ok && logins.data.items[0]?.action).toBe('auth.login');
+    const scoped = await adapter.searchAudit(session.data.token, { action: 'auth., users.,bookings.create' });
+    expect(scoped.ok && scoped.data.items.length).toBeGreaterThan(0);
+    expect(
+      scoped.ok && scoped.data.items.every((e) => /^(auth|users)\./.test(e.action) || e.action === 'bookings.create'),
+    ).toBe(true);
     const none = await adapter.searchAudit(session.data.token, { severity: ['CRITICAL'], to: '2000-01-01' });
     expect(none.ok && none.data.items).toEqual([]);
   });

@@ -80,7 +80,7 @@ Error:
 `GET /api/users/audit` (`audit.view`: Founder, Co-Founder) returns the newest entries first; `data` is still the array and each item now carries `severity` (`CRITICAL` | `HIGH` | `MEDIUM`, from the action: `shared/audit-severity.ts`). Optional query parameters, combinable:
 
 - `severity`: one level or a comma list (`CRITICAL,HIGH`), case-insensitive
-- `action`: an exact action (`users.updateRole`) or a prefix ending in a dot (`users.`)
+- `action`: an exact action (`users.updateRole`) or a prefix ending in a dot (`users.`), or a comma list of up to 10 of them that matches any (`auth.,users.,profile.`; used by the Users page Identity audit tab, [USERS_ADMIN.md](USERS_ADMIN.md))
 - `actorId`, `entityType` (lowercase, e.g. `user`, `bookings`)
 - `from`, `to`: UTC days `YYYY-MM-DD`, both inclusive; `from` must not be after `to`
 - `limit` (default 200, max 1000) and `cursor` (the envelope's `nextCursor`, null on the last page)

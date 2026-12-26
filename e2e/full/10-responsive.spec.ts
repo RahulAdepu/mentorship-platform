@@ -39,6 +39,7 @@ const PAGES: Array<{ user: UserKey; routes: string[] }> = [
       '/admin/bookings?tab=switches',
       '/admin/schedule',
       '/admin/users',
+      '/admin/users?tab=audit',
       '/admin/settings',
       '/interviewer/evaluations',
       '/ops',

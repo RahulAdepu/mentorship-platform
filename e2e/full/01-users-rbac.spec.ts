@@ -100,12 +100,27 @@ test.describe('Users & RBAC', () => {
     await page.keyboard.press('Escape');
     await expect(drawer).toBeHidden();
 
-    // Audit preview picks up the changes.
-    await expect(page.getByRole('heading', { name: 'Recent Identity Audit Events' })).toBeVisible();
-    await expect(page.getByText(/dora@e2e\.test/).last()).toBeVisible();
-
+    // The old bottom preview card is gone; identity events live on their own tab.
+    await expect(page.getByText('Recent Identity Audit Events')).toHaveCount(0);
     await expectNoHorizontalOverflow(page, 'users');
     await shot(page, 'users-1280');
+
+    await page.getByRole('tab', { name: 'Identity audit' }).click();
+    await expect(page).toHaveURL(/[?&]tab=audit/);
+    await expect(page.getByRole('heading', { name: 'Identity audit' })).toBeVisible();
+    const identity = page.getByRole('table', { name: 'Identity events, newest first' });
+    await expect(identity.getByText(/Changed dora@e2e\.test status to INVITED/).first()).toBeVisible();
+    await expect(identity.getByText(/^(bookings|evaluations|settings|slots)\./)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Critical' }).click();
+    await expect(identity.getByText('Medium')).toHaveCount(0);
+    await expectNoHorizontalOverflow(page, 'users identity audit');
+    await shot(page, 'users-identity-audit-1280');
+    // Survives a reload, and the Users tab drops the parameter again.
+    await page.reload();
+    await expect(page.getByRole('tab', { name: 'Identity audit' })).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('tab', { name: 'Users' }).click();
+    await expect(page).not.toHaveURL(/tab=audit/);
+    await expect(page.getByRole('navigation', { name: 'Pagination' })).toBeVisible();
     await context.close();
   });
 

@@ -29,3 +29,17 @@ export function useDebounced<T>(value: T, ms = 300): T {
   }, [value, ms]);
   return debounced;
 }
+
+/**
+ * Audit areas that are about people and access (docs/USERS_ADMIN.md): sign-ins and sign-outs,
+ * invites, role / status / name / email changes, merges, ownership, profile edits and access
+ * request decisions. Bookings, evaluations, settings and the rest stay on Operations > Audit.
+ */
+export const IDENTITY_AUDIT_SCOPE: readonly string[] = [
+  'auth.',
+  'users.',
+  'user.',
+  'ownership.',
+  'profile.',
+  'request.',
+];

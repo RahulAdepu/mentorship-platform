@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { App } from '@/app/App';
 import { queryClient } from '@/lib/queryClient';
@@ -70,6 +70,59 @@ afterEach(() => {
 });
 
 describe('Users page', () => {
+  it('has Users and Identity audit tabs; the tab is in the URL and the audit shows identity events only', async () => {
+    const spy = vi.spyOn(apiClient, 'searchAudit');
+    await openUsersPage();
+    const tablist = screen.getByRole('tablist', { name: 'Users page sections' });
+    const usersTab = within(tablist).getByRole('tab', { name: 'Users' });
+    const auditTab = within(tablist).getByRole('tab', { name: 'Identity audit' });
+    expect(usersTab).toHaveAttribute('aria-selected', 'true');
+    // The old bottom preview card is gone from the Users tab.
+    expect(screen.queryByText('Recent Identity Audit Events')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Identity audit' })).not.toBeInTheDocument();
+
+    // Radix tabs activate on mousedown.
+    fireEvent.mouseDown(auditTab, { button: 0 });
+    expect(await screen.findByRole('heading', { name: 'Identity audit' })).toBeInTheDocument();
+    expect(window.location.hash).toMatch(/[?&]tab=audit\b/);
+    expect(auditTab).toHaveAttribute('aria-selected', 'true');
+    // The list and its actions belong to the Users tab only.
+    expect(screen.queryByRole('navigation', { name: 'Pagination' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Invite user' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Record')).not.toBeInTheDocument();
+
+    const table = await screen.findByRole('table', { name: 'Identity events, newest first' });
+    await waitFor(() =>
+      expect(spy).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.objectContaining({ action: 'auth.,users.,user.,ownership.,profile.,request.' }),
+      ),
+    );
+    const actions = within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .map((r) => r.querySelectorAll('td')[3]!.textContent!);
+    expect(actions.length).toBeGreaterThan(0);
+    expect(actions.every((a) => /^(auth|users|user|ownership|profile|request)\./.test(a))).toBe(true);
+    // The Action filter only offers identity actions.
+    const options = [...(screen.getByLabelText('Action') as HTMLSelectElement).options].map((o) => o.value);
+    expect(options).toContain('users.merge');
+    expect(options).not.toContain('bookings.create');
+
+    // Survives a reload: a fresh render on the same URL opens the audit tab.
+    cleanup();
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Identity audit' }, { timeout: 5000 })).toBeInTheDocument();
+
+    // Keyboard: arrow back to Users and the list returns, and the URL drops the param.
+    const tabs = screen.getByRole('tablist', { name: 'Users page sections' });
+    act(() => within(tabs).getByRole('tab', { name: 'Identity audit' }).focus());
+    fireEvent.keyDown(within(tabs).getByRole('tab', { name: 'Identity audit' }), { key: 'ArrowLeft' });
+    await screen.findByRole('navigation', { name: 'Pagination' }, { timeout: 5000 });
+    expect(window.location.hash).not.toMatch(/tab=audit/);
+    spy.mockRestore();
+  });
+
   it('shows counts per status and role; chips, search and sort narrow the list', async () => {
     await openUsersPage();
     await screen.findByLabelText('Role for interviewer@example.com');

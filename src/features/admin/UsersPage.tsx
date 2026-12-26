@@ -1,24 +1,16 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import {
-  ChevronLeft,
-  ChevronRight,
-  Crown,
-  GitMerge,
-  ListPlus,
-  RefreshCw,
-  Search,
-  ShieldCheck,
-  UserPlus,
-} from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { ChevronLeft, ChevronRight, Crown, GitMerge, ListPlus, RefreshCw, Search, UserPlus } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card, CardHeader } from '@/components/ui/Card';
+import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Modal } from '@/components/ui/Modal';
 import { Select } from '@/components/ui/Select';
+import { TabsContent, TabsList, TabsRoot, TabsTrigger } from '@/components/ui/Tabs';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
 import { hasPermission, ROLE_LABELS } from '@/lib/rbac';
@@ -26,7 +18,6 @@ import { getErrorMessage } from '@/lib/errorMessages';
 import { IST_ZONE, formatDateTime } from '@/lib/datetime';
 import { useDisplayZone } from '@/hooks/useDisplayZone';
 import {
-  useAuditLog,
   useInviteUser,
   useResendInvite,
   useTransferOwnership,
@@ -39,6 +30,7 @@ import type { UserSort } from '@/services/contract';
 import type { Role, UserDTO, UserStatus } from '@/types/domain';
 import { validateEmailAddress, validatePersonName } from '../../../shared/identity';
 import { BulkInviteDialog } from './users/BulkInviteDialog';
+import { IdentityAuditTab } from './users/IdentityAuditTab';
 import { UserDetailDrawer } from './users/UserDetailDrawer';
 import { MergeAccountsDialog } from './users/MergeAccountsDialog';
 import { ROLE_OPTIONS, STATUS_BADGE_TONE, STATUS_OPTIONS, useDebounced } from './users/userUi';
@@ -52,9 +44,18 @@ const SORT_OPTIONS: ReadonlyArray<{ value: UserSort; label: string }> = [
   { value: 'lastLogin', label: 'Last sign-in' },
 ];
 
+/** Page sections; the choice lives in ?tab= so it can be linked and survives a reload. */
+type UsersTab = 'users' | 'audit';
+
 export function UsersPage() {
   const { zone } = useDisplayZone();
   const { user: actor, token, refreshSession } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const canViewAudit = actor ? hasPermission(actor.role, 'audit.view') : false;
+  const tab: UsersTab = params.get('tab') === 'audit' && canViewAudit ? 'audit' : 'users';
+  function selectTab(next: string) {
+    setParams(next === 'audit' ? { tab: 'audit' } : {}, { replace: true });
+  }
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
@@ -104,8 +105,6 @@ export function UsersPage() {
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const counts = data?.counts;
 
-  const { data: auditAll = [] } = useAuditLog(token);
-  const auditEvents = useMemo(() => auditAll.slice(0, 8), [auditAll]);
   // Upcoming bookings for the suspend warning.
   const { data: statusTargetDetail } = useUserDetail(
     token,
@@ -355,312 +354,302 @@ export function UsersPage() {
             Invite verified accounts, enforce role boundaries, and protect primary ownership.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => void refetch()}
-            isLoading={isFetching && !loading}
-            leftIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
-          >
-            Refresh
-          </Button>
-          {canMergeAccounts && (
+        {tab === 'users' && (
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => openMerge()}
-              leftIcon={<GitMerge className="h-4 w-4" aria-hidden="true" />}
+              onClick={() => void refetch()}
+              isLoading={isFetching && !loading}
+              leftIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
             >
-              Merge accounts
+              Refresh
             </Button>
-          )}
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setBulkOpen(true)}
-            leftIcon={<ListPlus className="h-4 w-4" aria-hidden="true" />}
-          >
-            Bulk invite
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => {
-              setInviteError(null);
-              setInviteFieldErrors({});
-              setInviteOpen(true);
-            }}
-            leftIcon={<UserPlus className="h-4 w-4" aria-hidden="true" />}
-          >
-            Invite user
-          </Button>
-        </div>
+            {canMergeAccounts && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => openMerge()}
+                leftIcon={<GitMerge className="h-4 w-4" aria-hidden="true" />}
+              >
+                Merge accounts
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setBulkOpen(true)}
+              leftIcon={<ListPlus className="h-4 w-4" aria-hidden="true" />}
+            >
+              Bulk invite
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setInviteError(null);
+                setInviteFieldErrors({});
+                setInviteOpen(true);
+              }}
+              leftIcon={<UserPlus className="h-4 w-4" aria-hidden="true" />}
+            >
+              Invite user
+            </Button>
+          </div>
+        )}
       </div>
 
       {actionError && <Alert tone="error">{actionError}</Alert>}
       {actionSuccess && <Alert tone="success">{actionSuccess}</Alert>}
 
-      {/* Counts per status and role (all users); a chip filters the list. */}
-      <Card className="space-y-3 p-4">
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
-          {countChip('all', 'All users', counts?.total, statusFilter === 'ALL' && roleFilter === 'ALL', () => {
-            setStatusAndReset('ALL');
-            setRoleFilter('ALL');
-          })}
-          {STATUS_OPTIONS.map((s) =>
-            countChip(s.value, s.label, counts?.byStatus[s.value], statusFilter === s.value, () =>
-              setStatusAndReset(statusFilter === s.value ? 'ALL' : s.value),
-            ),
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by role">
-          {ROLE_OPTIONS.map((r) =>
-            countChip(r.value, r.label, counts?.byRole[r.value], roleFilter === r.value, () =>
-              setRoleAndReset(roleFilter === r.value ? 'ALL' : r.value),
-            ),
-          )}
-        </div>
-      </Card>
+      <TabsRoot value={tab} onValueChange={selectTab} className="space-y-6">
+        <TabsList aria-label="Users page sections" className="w-full justify-start">
+          <TabsTrigger value="users">Users</TabsTrigger>
+          {canViewAudit && <TabsTrigger value="audit">Identity audit</TabsTrigger>}
+        </TabsList>
 
-      {/* Filters */}
-      <Card>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Input
-            label="Search"
-            type="search"
-            placeholder="Name or email..."
-            value={search}
-            maxLength={100}
-            onChange={(e) => setSearchAndReset(e.target.value)}
-          />
-          <Select
-            label="Role"
-            value={roleFilter}
-            onChange={(e) => setRoleAndReset(e.target.value as Role | 'ALL')}
-            options={[{ value: 'ALL', label: 'All roles' }, ...ROLE_OPTIONS]}
-          />
-          <Select
-            label="Status"
-            value={statusFilter}
-            onChange={(e) => setStatusAndReset(e.target.value as UserStatus | 'ALL')}
-            options={[{ value: 'ALL', label: 'All statuses' }, ...STATUS_OPTIONS]}
-          />
-          <Select
-            label="Sort"
-            value={sort}
-            onChange={(e) => resetPageAnd(setSort)(e.target.value as UserSort)}
-            options={SORT_OPTIONS}
-          />
-        </div>
-        <label className="mt-3 flex w-fit cursor-pointer items-center gap-2 text-sm text-ink-muted">
-          <input
-            type="checkbox"
-            checked={showMerged}
-            onChange={(e) => resetPageAnd(setShowMerged)(e.target.checked)}
-            className="h-4 w-4 rounded border-border"
-          />
-          Show merged accounts
-        </label>
-      </Card>
-
-      {/* Users List */}
-      {loading ? (
-        <LoadingState label="Loading users..." />
-      ) : loadError && !data ? (
-        <ErrorState title="Couldn't load users" error={loadError} onRetry={() => void refetch()} />
-      ) : users.length === 0 ? (
-        <EmptyState
-          icon={<Search className="h-6 w-6" aria-hidden="true" />}
-          title="No matching users"
-          description="Try clearing your filters or invite a new team member or candidate."
-        />
-      ) : (
-        <Card className="overflow-hidden p-0">
-          {loadError && (
-            <div className="p-3">
-              <ErrorState title="Couldn't refresh users" error={loadError} onRetry={() => void refetch()} />
+        <TabsContent value="users" className="mt-0 space-y-6">
+          {/* Counts per status and role (all users); a chip filters the list. */}
+          <Card className="space-y-3 p-4">
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
+              {countChip('all', 'All users', counts?.total, statusFilter === 'ALL' && roleFilter === 'ALL', () => {
+                setStatusAndReset('ALL');
+                setRoleFilter('ALL');
+              })}
+              {STATUS_OPTIONS.map((s) =>
+                countChip(s.value, s.label, counts?.byStatus[s.value], statusFilter === s.value, () =>
+                  setStatusAndReset(statusFilter === s.value ? 'ALL' : s.value),
+                ),
+              )}
             </div>
-          )}
-          {/* Desktop table */}
-          <div className="hidden overflow-x-auto md:block">
-            <table className="w-full table-fixed text-left text-sm">
-              <caption className="sr-only">
-                Users, page {page} of {pageCount}
-              </caption>
-              <thead className="border-b border-border bg-surface-muted/70 text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                <tr>
-                  <th scope="col" className="w-[34%] px-4 py-3">
-                    User
-                  </th>
-                  <th scope="col" className="w-[15%] px-4 py-3">
-                    Role
-                  </th>
-                  <th scope="col" className="w-[12%] px-4 py-3">
-                    Status
-                  </th>
-                  <th scope="col" className="w-[14%] px-4 py-3">
-                    Last sign-in
-                  </th>
-                  <th scope="col" className="w-[25%] px-4 py-3 text-right">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by role">
+              {ROLE_OPTIONS.map((r) =>
+                countChip(r.value, r.label, counts?.byRole[r.value], roleFilter === r.value, () =>
+                  setRoleAndReset(roleFilter === r.value ? 'ALL' : r.value),
+                ),
+              )}
+            </div>
+          </Card>
+
+          {/* Filters */}
+          <Card>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Input
+                label="Search"
+                type="search"
+                placeholder="Name or email..."
+                value={search}
+                maxLength={100}
+                onChange={(e) => setSearchAndReset(e.target.value)}
+              />
+              <Select
+                label="Role"
+                value={roleFilter}
+                onChange={(e) => setRoleAndReset(e.target.value as Role | 'ALL')}
+                options={[{ value: 'ALL', label: 'All roles' }, ...ROLE_OPTIONS]}
+              />
+              <Select
+                label="Status"
+                value={statusFilter}
+                onChange={(e) => setStatusAndReset(e.target.value as UserStatus | 'ALL')}
+                options={[{ value: 'ALL', label: 'All statuses' }, ...STATUS_OPTIONS]}
+              />
+              <Select
+                label="Sort"
+                value={sort}
+                onChange={(e) => resetPageAnd(setSort)(e.target.value as UserSort)}
+                options={SORT_OPTIONS}
+              />
+            </div>
+            <label className="mt-3 flex w-fit cursor-pointer items-center gap-2 text-sm text-ink-muted">
+              <input
+                type="checkbox"
+                checked={showMerged}
+                onChange={(e) => resetPageAnd(setShowMerged)(e.target.checked)}
+                className="h-4 w-4 rounded border-border"
+              />
+              Show merged accounts
+            </label>
+          </Card>
+
+          {/* Users List */}
+          {loading ? (
+            <LoadingState label="Loading users..." />
+          ) : loadError && !data ? (
+            <ErrorState title="Couldn't load users" error={loadError} onRetry={() => void refetch()} />
+          ) : users.length === 0 ? (
+            <EmptyState
+              icon={<Search className="h-6 w-6" aria-hidden="true" />}
+              title="No matching users"
+              description="Try clearing your filters or invite a new team member or candidate."
+            />
+          ) : (
+            <Card className="overflow-hidden p-0">
+              {loadError && (
+                <div className="p-3">
+                  <ErrorState title="Couldn't refresh users" error={loadError} onRetry={() => void refetch()} />
+                </div>
+              )}
+              {/* Desktop table */}
+              <div className="hidden overflow-x-auto md:block">
+                <table className="w-full table-fixed text-left text-sm">
+                  <caption className="sr-only">
+                    Users, page {page} of {pageCount}
+                  </caption>
+                  <thead className="border-b border-border bg-surface-muted/70 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                    <tr>
+                      <th scope="col" className="w-[34%] px-4 py-3">
+                        User
+                      </th>
+                      <th scope="col" className="w-[15%] px-4 py-3">
+                        Role
+                      </th>
+                      <th scope="col" className="w-[12%] px-4 py-3">
+                        Status
+                      </th>
+                      <th scope="col" className="w-[14%] px-4 py-3">
+                        Last sign-in
+                      </th>
+                      <th scope="col" className="w-[25%] px-4 py-3 text-right">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {users.map((u) => (
+                      <tr key={u.id} className="hover:bg-surface-muted/40">
+                        <td className="px-4 py-3">
+                          <p className="flex min-w-0 items-baseline gap-1 font-medium text-ink">
+                            <span className="truncate" title={u.fullName}>
+                              {u.fullName}
+                            </span>
+                            {u.id === actor?.id && <span className="shrink-0 text-xs text-ink-muted">(you)</span>}
+                          </p>
+                          <p className="truncate text-xs text-ink-muted" title={u.email}>
+                            {u.email}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3">{roleSelect(u)}</td>
+                        <td className="px-4 py-3">{statusBadge(u)}</td>
+                        <td className="truncate px-4 py-3 text-xs text-ink-muted">
+                          {u.lastLoginAt ? formatDateTime(u.lastLoginAt, zone) : 'Never'}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap items-center justify-end gap-2">
+                            <Button variant="ghost" size="sm" onClick={() => setDetailUserId(u.id)}>
+                              Details
+                            </Button>
+                            {u.status === 'INVITED' && canEditTarget(u) && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={busyUserId === u.id}
+                                onClick={() => resendInvite(u)}
+                              >
+                                Resend
+                              </Button>
+                            )}
+                            {showTransfer(u) && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => openTransfer(u)}
+                                leftIcon={<Crown className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />}
+                              >
+                                Transfer
+                              </Button>
+                            )}
+                            <Button {...statusButtonProps(u)} />
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile cards */}
+              <ul className="divide-y divide-border md:hidden" aria-label="Users">
                 {users.map((u) => (
-                  <tr key={u.id} className="hover:bg-surface-muted/40">
-                    <td className="px-4 py-3">
-                      <p className="flex min-w-0 items-baseline gap-1 font-medium text-ink">
-                        <span className="truncate" title={u.fullName}>
+                  <li key={u.id} className="space-y-3 p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-ink" title={u.fullName}>
                           {u.fullName}
-                        </span>
-                        {u.id === actor?.id && <span className="shrink-0 text-xs text-ink-muted">(you)</span>}
-                      </p>
-                      <p className="truncate text-xs text-ink-muted" title={u.email}>
-                        {u.email}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3">{roleSelect(u)}</td>
-                    <td className="px-4 py-3">{statusBadge(u)}</td>
-                    <td className="truncate px-4 py-3 text-xs text-ink-muted">
-                      {u.lastLoginAt ? formatDateTime(u.lastLoginAt, zone) : 'Never'}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap items-center justify-end gap-2">
-                        <Button variant="ghost" size="sm" onClick={() => setDetailUserId(u.id)}>
-                          Details
-                        </Button>
-                        {u.status === 'INVITED' && canEditTarget(u) && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            disabled={busyUserId === u.id}
-                            onClick={() => resendInvite(u)}
-                          >
-                            Resend
-                          </Button>
-                        )}
-                        {showTransfer(u) && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => openTransfer(u)}
-                            leftIcon={<Crown className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />}
-                          >
-                            Transfer
-                          </Button>
-                        )}
-                        <Button {...statusButtonProps(u)} />
+                        </p>
+                        <p className="truncate text-xs text-ink-muted" title={u.email}>
+                          {u.email}
+                        </p>
                       </div>
-                    </td>
-                  </tr>
+                      {statusBadge(u)}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      {roleSelect(u, true)}
+                      <span className="text-xs text-ink-muted">
+                        {u.lastLoginAt ? `Signed in ${formatDateTime(u.lastLoginAt, zone)}` : 'Never signed in'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="secondary" size="sm" onClick={() => setDetailUserId(u.id)}>
+                        Details
+                      </Button>
+                      {u.status === 'INVITED' && canEditTarget(u) && (
+                        <Button variant="secondary" size="sm" onClick={() => resendInvite(u)}>
+                          Resend invite
+                        </Button>
+                      )}
+                      <Button className="flex-1" {...statusButtonProps(u)} />
+                      {showTransfer(u) && (
+                        <Button variant="secondary" size="sm" onClick={() => openTransfer(u)}>
+                          Transfer ownership
+                        </Button>
+                      )}
+                    </div>
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </ul>
 
-          {/* Mobile cards */}
-          <ul className="divide-y divide-border md:hidden" aria-label="Users">
-            {users.map((u) => (
-              <li key={u.id} className="space-y-3 p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold text-ink" title={u.fullName}>
-                      {u.fullName}
-                    </p>
-                    <p className="truncate text-xs text-ink-muted" title={u.email}>
-                      {u.email}
-                    </p>
-                  </div>
-                  {statusBadge(u)}
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  {roleSelect(u, true)}
-                  <span className="text-xs text-ink-muted">
-                    {u.lastLoginAt ? `Signed in ${formatDateTime(u.lastLoginAt, zone)}` : 'Never signed in'}
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="secondary" size="sm" onClick={() => setDetailUserId(u.id)}>
-                    Details
+              <nav
+                aria-label="Pagination"
+                className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-sm"
+              >
+                <p className="text-ink-muted" aria-live="polite">
+                  Showing {firstShown}–{lastShown} of {total}
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    leftIcon={<ChevronLeft className="h-4 w-4" aria-hidden="true" />}
+                  >
+                    Previous
                   </Button>
-                  {u.status === 'INVITED' && canEditTarget(u) && (
-                    <Button variant="secondary" size="sm" onClick={() => resendInvite(u)}>
-                      Resend invite
-                    </Button>
-                  )}
-                  <Button className="flex-1" {...statusButtonProps(u)} />
-                  {showTransfer(u) && (
-                    <Button variant="secondary" size="sm" onClick={() => openTransfer(u)}>
-                      Transfer ownership
-                    </Button>
-                  )}
+                  <span className="tabular-nums text-ink-muted">
+                    Page {page} of {pageCount}
+                  </span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={page >= pageCount}
+                    onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+                  >
+                    Next
+                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                  </Button>
                 </div>
-              </li>
-            ))}
-          </ul>
+              </nav>
+            </Card>
+          )}
+        </TabsContent>
 
-          <nav
-            aria-label="Pagination"
-            className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-sm"
-          >
-            <p className="text-ink-muted" aria-live="polite">
-              Showing {firstShown}–{lastShown} of {total}
-            </p>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                leftIcon={<ChevronLeft className="h-4 w-4" aria-hidden="true" />}
-              >
-                Previous
-              </Button>
-              <span className="tabular-nums text-ink-muted">
-                Page {page} of {pageCount}
-              </span>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={page >= pageCount}
-                onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-              >
-                Next
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            </div>
-          </nav>
-        </Card>
-      )}
-
-      {/* Recent Identity Audit Preview */}
-      <Card>
-        <CardHeader
-          title="Recent Identity Audit Events"
-          description="Sanitized log of logins, invites, role changes, suspensions, and ownership transfers."
-          action={<ShieldCheck className="h-5 w-5 text-brand-600" aria-hidden="true" />}
-        />
-        {auditEvents.length === 0 ? (
-          <p className="text-sm text-ink-muted">No identity events recorded yet in this session.</p>
-        ) : (
-          <ul className="divide-y divide-border text-sm">
-            {auditEvents.map((ev) => (
-              <li key={ev.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                <div className="min-w-0">
-                  <p className="break-words font-medium text-ink">{ev.summary}</p>
-                  <p className="text-xs text-ink-muted">
-                    {ev.action} · by {ROLE_LABELS[ev.actorRole]}
-                  </p>
-                </div>
-                <span className="text-xs text-ink-muted">{formatDateTime(ev.timestampUtc, zone)}</span>
-              </li>
-            ))}
-          </ul>
+        {canViewAudit && (
+          <TabsContent value="audit" className="mt-0">
+            <IdentityAuditTab token={token} zone={zone} />
+          </TabsContent>
         )}
-      </Card>
-
+      </TabsRoot>
       {/* Invite User Modal */}
       <Modal
         open={inviteOpen}

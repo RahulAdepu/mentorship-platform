@@ -123,6 +123,7 @@ See [docs/DATA_MIGRATION.md](docs/DATA_MIGRATION.md) for full instructions.
 | [Deployment](docs/DEPLOYMENT.md)                         | Vercel + Cloudflare Workers deployment                       |
 | [Schedule](docs/SCHEDULE_SETTINGS.md)                    | Seats per slot, panel breaks, 12h/24h times                  |
 | [Account merge](docs/ACCOUNT_MERGE.md)                   | Merging duplicate accounts, rules, recovery                  |
+| [Users page](docs/USERS_ADMIN.md)                        | Users and Identity audit tabs, audit scope and filters       |
 | [Interviewer assignment](docs/INTERVIEWER_ASSIGNMENT.md) | Who can interview, one interview at a time, founders setting |
 | [Legal](docs/LEGAL.md)                                   | License, policies, footer, how to update them                |
 | [Security](docs/SECURITY.md)                             | Reporting vulnerabilities, scope, safe harbour               |

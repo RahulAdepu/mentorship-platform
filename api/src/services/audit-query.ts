@@ -3,6 +3,8 @@
  *
  *   ?severity=CRITICAL or CRITICAL,HIGH   importance (shared/audit-severity.ts)
  *   ?action=users.updateRole              one action; a trailing dot is a prefix: ?action=users.
+ *   ?action=users.,auth.,profile.          a comma list (up to 10) matches any of them (the Users page
+ *                                         Identity audit tab, docs/USERS_ADMIN.md)
  *   ?actorId=usr_...                      who did it ('system' for scheduled jobs)
  *   ?entityType=user                      what it was done to
  *   ?from=2026-12-01&to=2026-12-31        UTC calendar days, both inclusive
@@ -13,7 +15,7 @@
  * a range scan, not a sort of the whole log.
  */
 import type { Context } from 'hono';
-import { and, desc, eq, gte, inArray, lt, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt, or, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { AUDIT_SEVERITIES } from '../../../shared/audit-severity';
 import type { DrizzleDb } from '../db/drizzle';
@@ -42,6 +44,11 @@ const day = (label: string) =>
     .refine(isRealDay, { error: `${label} must be a date like 2026-12-31.` })
     .optional();
 
+const MAX_ACTIONS = 10;
+const ACTION = /^[A-Za-z_]+(\.[A-Za-z_]+)*\.?$/;
+/** One action ('users.updateRole') or an area prefix ending in a dot ('users.'). */
+const isActionPattern = (v: string) => v.length > 0 && v.length <= 80 && ACTION.test(v);
+
 const severityList = z
   .string()
   .transform((v) => [...new Set(v.split(',').map((s) => s.trim().toUpperCase()))])
@@ -55,8 +62,11 @@ export const auditFilterSchema = z
     severity: severityList.optional(),
     action: z
       .string()
-      .max(80)
-      .regex(/^[A-Za-z_]+(\.[A-Za-z_]+)*\.?$/, { error: 'action must look like users.updateRole (or users. for all).' })
+      .max(400)
+      .transform((v) => [...new Set(v.split(',').map((s) => s.trim()))])
+      .refine((list) => list.length > 0 && list.length <= MAX_ACTIONS && list.every(isActionPattern), {
+        error: `action must look like users.updateRole (or users. for all), or a comma list of up to ${MAX_ACTIONS}.`,
+      })
       .optional(),
     actorId: z
       .string()
@@ -98,8 +108,9 @@ export function auditFilterConditions(f: AuditFilters): SQL[] {
     where.push(f.severity.length === 1 ? eq(t.severity, f.severity[0]!) : inArray(t.severity, f.severity));
   if (f.action) {
     // Prefix as a range ('users.' <= action < 'users/'), so idx_audit_action still applies.
-    if (f.action.endsWith('.')) where.push(gte(t.action, f.action), lt(t.action, `${f.action.slice(0, -1)}/`));
-    else where.push(eq(t.action, f.action));
+    const one = (a: string): SQL =>
+      a.endsWith('.') ? and(gte(t.action, a), lt(t.action, `${a.slice(0, -1)}/`))! : eq(t.action, a);
+    where.push(f.action.length === 1 ? one(f.action[0]!) : or(...f.action.map(one))!);
   }
   if (f.actorId) where.push(eq(t.actorId, f.actorId));
   if (f.entityType) where.push(eq(t.entityType, f.entityType));
