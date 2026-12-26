@@ -1,6 +1,6 @@
 # Operations Runbook
 
-> **Production is not deployed yet** (it needs the owner's explicit approval); the live system is staging, behind `https://mentorship-platform-gilt.vercel.app`. Until then, run these with `--env staging` and `mentorship-staging`.
+> **Production is live** (since 2026-12-26): Worker `mentorship-platform-api`, database `mentorship-prod`, behind `https://mentorship-platform-gilt.vercel.app`. Production commands use the top-level config (no `--env`); use `--env staging` for staging.
 
 Commands below target **production** (the top-level config in `wrangler.toml`, database `mentorship-prod`). For staging add `--env staging` and use `mentorship-staging`; the staging Worker is `https://mentorship-api-staging.adepurahul04.workers.dev`. `wrangler d1 execute` defaults to the local database, so remote commands need `--remote`.
 

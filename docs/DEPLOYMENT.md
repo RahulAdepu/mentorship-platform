@@ -9,7 +9,7 @@ The frontend is a static Vite build on Vercel; the API is a Cloudflare Worker wi
 | API      | Production Worker `mentorship-platform-api`                        | `.github/workflows/deploy-production.yml` (manual, type `DEPLOY`)      |
 | Database | D1 `mentorship-staging` / `mentorship-prod`                        | Migrations applied by the same workflows before `wrangler deploy`      |
 
-> `vercel.json` currently rewrites to the **staging** Worker, and the Vercel site is the only frontend. Production (Worker `mentorship-platform-api`, database `mentorship-prod`) is **not deployed yet** and needs the owner's explicit approval; then point the rewrites at the production Worker.
+> `vercel.json` rewrites `/api`, `/auth` and `/health` to the **production** Worker `mentorship-platform-api` (database `mentorship-prod`), live since 2026-12-26. The staging Worker `mentorship-api-staging` still runs but has no frontend; test it directly or temporarily point a Vercel preview at it.
 
 **Why same-origin:** the session is an HttpOnly `SameSite=Lax` cookie. If the browser called the `workers.dev` host directly, the cookie would be cross-site and not sent on API calls. Through the rewrites the browser only ever talks to the Vercel origin, and the Worker's CSRF check accepts mutations only with `Origin: https://mentorship-platform-gilt.vercel.app` (`CORS_ORIGIN`).
 

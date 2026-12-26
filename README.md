@@ -83,7 +83,7 @@ See [docs/TEST_PLAN.md](docs/TEST_PLAN.md) for what each suite covers.
 
 - **Frontend:** Vercel's GitHub integration builds `main` using `vercel.json`. Vercel env: `VITE_API_MODE=d1`; leave `VITE_API_URL` unset so the app calls the same origin and the rewrites forward to the Worker (the `SameSite=Lax` session cookie only works same-origin; an invalid value is ignored and falls back to same-origin).
 - **API (staging):** `.github/workflows/deploy-staging.yml` applies D1 migrations and deploys the staging Worker on every push to `main`.
-- **API (production):** not deployed yet, and only with the owner's approval. `.github/workflows/deploy-production.yml`, run manually (type `DEPLOY`); it runs `wrangler d1 migrations apply mentorship-prod --remote` and `wrangler deploy`.
+- **API (production):** live since 2026-12-26 as Worker `mentorship-platform-api` with database `mentorship-prod`; the Vercel site proxies to it. Redeploy only with the owner's approval: `.github/workflows/deploy-production.yml` (run manually, type `DEPLOY`) applies migrations to `mentorship-prod` and deploys.
 - **CI:** `.github/workflows/ci.yml` runs lint, format, typechecks, Vitest and the Playwright smoke tests on pushes and PRs to `main`.
 
 GitHub secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. Worker secrets are set with `wrangler secret put` (pipe the value in; never print it). Email goes through Resend from `noreply@mail.arvostra.com`; the `mail.arvostra.com` domain is verified in Resend (DKIM/SPF/MX records in Cloudflare DNS).

@@ -42,7 +42,7 @@ npx wrangler d1 migrations apply mentorship-staging --env staging --remote
 
 Before risky staging changes take a backup: `npx wrangler d1 export mentorship-staging --env staging --remote --output backup.sql` (Time Travel restore is in `docs/RUNBOOK.md`).
 
-**Production** (`mentorship-prod`, top-level config, no `--env`) is not deployed yet: never apply migrations there without the owner's explicit approval.
+**Production** (`mentorship-prod`, top-level config, no `--env`) is live with real data: apply migrations there only with the owner's explicit approval, after they pass on staging, and export a backup first.
 
 ## Document
 
