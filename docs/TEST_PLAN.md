@@ -1,21 +1,110 @@
-# Test Plan & Verification Log
+# Test plan and verification log
 
-## Test Suites
+Every change runs the checks below before it is committed. Counts are from 26 December 2026; they grow with each
+feature, so treat them as a floor, not an exact target.
 
-Run from the repo root (on Windows, from PowerShell).
+## Where to run
 
-| Command                                                    | What it covers                                                                                                                                                               |
-| :--------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npx vitest run` (`npm test`)                              | `web` project: UI and the in-browser `LocalDevAdapter` (`tests/`, incl. `contract.test.ts`); `api` project: Worker routes on an in-memory SQLite D1 (`api/src/**/*.test.ts`) |
-| `npm run test:e2e`                                         | Playwright smoke tests (`e2e/smoke.spec.ts`) against a production build in `local` mode; no network needed                                                                   |
-| `npm run test:e2e:full`                                    | Playwright full suite (`e2e/full/`): Chromium → Vite (d1 mode, proxying like Vercel) → `wrangler dev` Worker on a fresh local D1, with a local mail sink                     |
-| `powershell -ExecutionPolicy Bypass -File api-e2e/run.ps1` | HTTP-level API suite (`api-e2e/`) against `wrangler dev` on a fresh local D1 and a local mail sink                                                                           |
+Run everything from the repo root in **PowerShell**, using the drive letter in upper case
+(`R:\Website\mentorship-platform`). From Git Bash the path comes through as lower-case `r:`, and Vitest then loads
+some modules twice and fails in confusing ways.
 
-Static checks (also in CI, `.github/workflows/ci.yml`): `npm run lint`, `npm run format:check`, `npx tsc --noEmit`, `npx tsc -p api/tsconfig.json --noEmit`. `npm run knip` reports unused files, exports and dependencies (not in CI).
+None of the suites talk to Resend, Google or remote D1. Real email delivery is checked with the smoke checks in
+[DEPLOYMENT.md](DEPLOYMENT.md).
 
-None of these suites talk to Resend, Google or remote D1. Real email delivery is checked with the smoke checks in DEPLOYMENT.md.
+## Suites
 
-## Phase History
+| Suite                  | Command                                                    | What it covers                                                                                                                                         | Size         |
+| :--------------------- | :--------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------- | :----------- |
+| Unit and integration   | `npm test` (`vitest run`)                                  | Two Vitest projects (`vitest.workspace.ts`), below                                                                                                     | 61 files     |
+| - `web` project        | `npx vitest run --project web`                             | `tests/unit/` (UI in jsdom, helpers such as `humanize()`) and `tests/integration/` (the in-browser `LocalDevAdapter`, incl. `contract.test.ts`)        | 27 files/337 |
+| - `api` project        | `npx vitest run --project api`                             | `api/src/**/*.test.ts`: Hono Worker routes and services on an in-memory SQLite D1                                                                      | 34 files/393 |
+| Smoke (Playwright)     | `npm run test:e2e`                                         | `e2e/smoke.spec.ts` against a production build in `local` mode on port 4321; no network needed. Also runs in CI                                        | 7 tests      |
+| Full e2e (Playwright)  | `npm run test:e2e:full`                                    | `e2e/full/`: Chromium → Vite (d1 mode, proxying like Vercel) → `wrangler dev` Worker on a fresh local D1, with a local mail sink. One worker, in order | 47 tests     |
+| API e2e (HTTP)         | `powershell -ExecutionPolicy Bypass -File api-e2e/run.ps1` | `api-e2e/*.e2e.test.ts` against `wrangler dev --test-scheduled` on a fresh local D1 and a local mail sink                                              | 6 files/157  |
+| Performance (optional) | `node api-e2e/perf/measure.mjs --runs 30`                  | Request timings and D1 query counts; see [PERFORMANCE.md](PERFORMANCE.md)                                                                              | -            |
+
+### Full e2e specs (`e2e/full/`)
+
+`auth.setup.ts` signs every seeded user in once and saves their sessions; the specs then run in this order:
+
+| Spec                                 | Area                                                                                               |
+| :----------------------------------- | :------------------------------------------------------------------------------------------------- |
+| `01-users-rbac.spec.ts`              | Users and roles: filters, role change, suspend, bulk invite, ownership transfer, co-founder limits |
+| `02-settings.spec.ts`                | Registration mode, rubric, "Founders can interview", closing bookings                              |
+| `03-schedule.spec.ts`                | Template validation, generating a Saturday, capacity, block and unblock                            |
+| `04-candidate-booking.spec.ts`       | Candidate booking, full slots, reschedule, cancel, waiting list, switch requests                   |
+| `05-admin-bookings.spec.ts`          | Interviewer assignment, manual booking, waiting list offers, switch approvals, dashboard           |
+| `06-interviewer-evaluations.spec.ts` | Interviewer schedule, attendance, scorecards, publishing to the candidate                          |
+| `07-ops.spec.ts`                     | Tech Ops: change requests, demos, "Deliver now" notifications, audit trail                         |
+| `08-reports.spec.ts`                 | Date-range report and formula-safe CSV exports                                                     |
+| `09-access-session.spec.ts`          | Access control, sessions across reloads and tabs, sign-out, dark mode                              |
+| `10-responsive.spec.ts`              | Every page at desktop and 390 px phone width                                                       |
+| `11-profile.spec.ts`                 | My Profile                                                                                         |
+| `12-access-requests.spec.ts`         | Access requests from the login page and the admin review screen                                    |
+| `13-account-merge.spec.ts`           | Merging two accounts; the old email then signs in to the kept account                              |
+
+### API e2e suites (`api-e2e/`)
+
+| File                          | Covers                                                         |
+| :---------------------------- | :------------------------------------------------------------- |
+| `api.e2e.test.ts`             | The main HTTP contract: auth, RBAC, bookings, evaluations, ops |
+| `profile.e2e.test.ts`         | My Profile and time zone endpoints                             |
+| `access-requests.e2e.test.ts` | Access requests, limits and decisions                          |
+| `merge.e2e.test.ts`           | Account merge                                                  |
+| `audit-retention.e2e.test.ts` | Audit log retention (scheduled job)                            |
+| `perf.e2e.test.ts`            | Query-count and pagination budgets                             |
+
+### Ports
+
+The local servers use fixed ports and refuse to start if a port is taken. Before a run, check nothing is listening
+(`Get-NetTCPConnection -State Listen -LocalPort 5173,8793,8794,8791,8792`); if another run is using them, wait for it
+to finish instead of stopping it.
+
+| Suite    | Ports                                        |
+| :------- | :------------------------------------------- |
+| Smoke    | 4321 (Vite preview of `dist-e2e/`)           |
+| Full e2e | 5173 (Vite), 8793 (Worker), 8794 (mail sink) |
+| API e2e  | 8791 (Worker), 8792 (mail sink)              |
+
+## Static checks
+
+Run in CI (`.github/workflows/ci.yml`) together with `npm test` and the smoke suite:
+
+- `npm run lint` (ESLint; the four fast-refresh warnings in `src/components/ui` and `AuthContext.tsx` are known)
+- `npm run format:check` (run `npm run format` first to fix)
+- `npx tsc --noEmit` (web) and `npx tsc -p api/tsconfig.json --noEmit` (Worker)
+- `npm run build`
+
+Not in CI: `npm run knip` reports unused files, exports and dependencies (`knip.json`). Keep it clean: remove dead
+code rather than adding ignores, unless the file is a documented script.
+
+## Full verification before a commit
+
+```powershell
+npm run lint; npm run format; npm run format:check
+npx tsc --noEmit; npx tsc -p api/tsconfig.json --noEmit
+npm test
+npm run test:e2e
+npm run test:e2e:full
+powershell -ExecutionPolicy Bypass -File api-e2e/run.ps1
+npm run build
+npm run knip
+```
+
+## Where each feature's tests are listed
+
+Feature docs name the tests that cover them, so a change to a feature shows which tests to update:
+
+- [USERS_ADMIN.md](USERS_ADMIN.md) and [INTERVIEWER_ASSIGNMENT.md](INTERVIEWER_ASSIGNMENT.md): a **Tests** section.
+- [ACCOUNT_MERGE.md](ACCOUNT_MERGE.md), [USER_VALIDATION.md](USER_VALIDATION.md), [LEGAL.md](LEGAL.md) and
+  [PERFORMANCE.md](PERFORMANCE.md): test files named next to the rules they check.
+- Wording rules (for example, statuses shown as words via `humanize()`) are in [GLOSSARY.md](GLOSSARY.md) and
+  checked by `tests/unit/status-words.test.ts` and the e2e specs that assert on visible text.
+
+When you add a feature doc, end it with a **Tests** section listing its unit, e2e and API e2e tests.
+
+## Phase history
 
 The log below was written while the app ran on Google Sheets + Apps Script; the GAS backend and its tests have since been removed (see the `sheets-rollback` tag).
 
