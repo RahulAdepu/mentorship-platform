@@ -112,6 +112,10 @@ test.describe('Schedule & slots', () => {
     await expect(slot1Card).toContainText('0/2 booked');
     await page.getByRole('button', { name: 'Decrease capacity for Slot 1' }).click();
     await expect(slot1Card).toContainText('0/1 booked');
+    // Slot 5 takes two: the admin books Dora into it later and Chen's approved switch also lands there.
+    const slot5Card = page.getByRole('button', { name: 'Increase capacity for Slot 5' }).locator('..');
+    await page.getByRole('button', { name: 'Increase capacity for Slot 5' }).click();
+    await expect(slot5Card).toContainText('0/2 booked');
     await page.getByRole('button', { name: 'Block Slot 2' }).click();
     await expect(page.getByText('Slot 2 is now BLOCKED.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Unblock Slot 2' })).toBeVisible();
