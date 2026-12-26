@@ -42,7 +42,16 @@ export function MyProfilePage() {
     setServerError(null);
     updateMutation.mutate(toPayload(form), {
       onSuccess: (saved) => {
-        if (user) updateLocalUser({ ...user, fullName: saved.fullName, timezone: saved.timezone });
+        if (user) {
+          // Picking a different zone makes it a manual choice (the server records the same).
+          const manual = saved.timezone !== user.timezone;
+          updateLocalUser({
+            ...user,
+            fullName: saved.fullName,
+            timezone: saved.timezone,
+            timezoneSource: manual ? 'manual' : user.timezoneSource,
+          });
+        }
         setEditing(false);
         setToast('Profile saved.');
       },

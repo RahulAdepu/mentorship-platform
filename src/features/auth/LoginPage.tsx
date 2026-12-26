@@ -11,7 +11,7 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { getHomeRouteForRole, ROLE_LABELS } from '@/lib/rbac';
 import { friendlyMessage } from '@/lib/errorMessages';
 import { isValidEmail, isValidOtp } from '@/lib/validators';
-import { detectUserTimezone } from '@/lib/timezone';
+import { useDisplayZone } from '@/hooks/useDisplayZone';
 import { isLocalDevAdapter } from '@/services/apiClient';
 import { DEMO_ACCOUNTS } from '@/services/adapters/localDevAdapter';
 import { googleErrorMessage, useGoogleEnabled } from '@/features/auth/googleSignIn';
@@ -33,7 +33,7 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(() => googleErrorMessage(searchParams.get('error')));
   const [submitting, setSubmitting] = useState(false);
 
-  const detectedTz = detectUserTimezone();
+  const { label: zoneLabel, showIst } = useDisplayZone();
 
   // Drop ?error= from the address bar once shown, so a reload does not repeat it.
   useEffect(() => {
@@ -94,7 +94,8 @@ export function LoginPage() {
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-ink">Mentorship Interview Platform</h1>
           <p className="mt-1 text-sm text-ink-muted">
-            Saturday interviews · 9 AM–8 PM IST · Your timezone: {detectedTz}
+            Saturday interviews · 9 AM–8 PM IST
+            {!showIst && <> · Times shown in {zoneLabel}</>}
           </p>
         </div>
 

@@ -4,8 +4,10 @@ import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { Badge } from '@/components/ui/Badge';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Stat } from '@/components/ui/Stat';
+import { formatSlot } from '@/lib/datetime';
+import { useDisplayZone } from '@/hooks/useDisplayZone';
 import { useAuth } from '@/features/auth/AuthContext';
-import { formatIst, hasStarted, isUpcoming } from '@/features/shared/format';
+import { hasStarted, isUpcoming } from '@/features/shared/format';
 import { PageHeader } from '@/features/shared/PageHeader';
 import { plural } from '@/lib/plural';
 import { useSettings } from '@/hooks/useSettings';
@@ -16,6 +18,7 @@ import { useEvaluations } from '@/hooks/useEvaluations';
 import { useNotifications } from '@/hooks/useNotifications';
 
 export function AdminDashboardPage() {
+  const { zone } = useDisplayZone();
   const { token } = useAuth();
   const { data: settings, error: settingsErr, refetch: refetchSettings } = useSettings(token);
   const { data: bookings = [], error: bookingsErr, refetch: refetchBookings } = useAllBookings(token);
@@ -129,7 +132,7 @@ export function AdminDashboardPage() {
                   >
                     <span className="font-medium text-ink">{b.candidateName}</span>
                     <span className="text-ink-muted">
-                      {formatIst(b.slotStartUtc)} · {b.interviewerName ?? 'No interviewer yet'}
+                      {formatSlot(b.slotStartUtc, b.slotEndUtc, zone)} · {b.interviewerName ?? 'No interviewer yet'}
                     </span>
                   </li>
                 ))}

@@ -182,6 +182,17 @@ export interface UpdateSelfProfilePayload {
   timezone: string;
 }
 
+/** The browser's zone, sent on sign-in / session load (PATCH /api/me/timezone). */
+export interface SyncTimezonePayload {
+  timezone: string;
+}
+
+/** applied is false when the stored zone was kept (a manual choice, or already the same zone). */
+export interface TimezoneSyncDTO {
+  user: UserDTO;
+  applied: boolean;
+}
+
 export interface GenerateSaturdaySlotsPayload {
   dateIst: string;
   replaceOpenUnbooked?: boolean;
@@ -312,7 +323,7 @@ export interface ApiAdapter {
   getSession(token: string): Promise<ApiResult<UserDTO>>;
   logout(token: string): Promise<ApiResult<{ revoked: boolean }>>;
 
-  // Phase 2 — Identity & RBAC
+  // Phase 2 â€” Identity & RBAC
   listUsers(token: string, filters?: ListUsersFilters): Promise<ApiResult<UserDTO[]>>;
   searchUsers(token: string, query: SearchUsersQuery): Promise<ApiResult<UserPageDTO>>;
   inviteUser(token: string, payload: InviteUserPayload): Promise<ApiResult<InviteUserResultDTO>>;
@@ -329,6 +340,8 @@ export interface ApiAdapter {
     payload: TransferOwnershipPayload,
   ): Promise<ApiResult<{ previousOwner: UserDTO; newOwner: UserDTO }>>;
   updateSelfProfile(token: string, payload: UpdateSelfProfilePayload): Promise<ApiResult<UserDTO>>;
+  /** Adopt the browser's zone unless the user chose one in My Profile (timezoneSource 'manual'). */
+  syncTimezone(token: string, payload: SyncTimezonePayload): Promise<ApiResult<TimezoneSyncDTO>>;
   listIdentityAudit(token: string): Promise<ApiResult<AuditEventDTO[]>>;
 
   // My Profile (self-service details / skills)
@@ -337,7 +350,7 @@ export interface ApiAdapter {
   /** Read-only: admins any user, interviewers assigned candidates, candidates only themselves. */
   getUserProfile(token: string, userId: string): Promise<ApiResult<UserProfileDTO>>;
 
-  // Phase 4 — Interview Booking & Schedule Controls
+  // Phase 4 â€” Interview Booking & Schedule Controls
   getSettings(token: string): Promise<ApiResult<PlatformSettings>>;
   updateSettings(token: string, patch: Partial<PlatformSettings>): Promise<ApiResult<PlatformSettings>>;
   listSlots(token: string, dateIst?: string): Promise<ApiResult<SlotDTO[]>>;
@@ -349,7 +362,7 @@ export interface ApiAdapter {
   listMyBookings(token: string): Promise<ApiResult<BookingDTO[]>>;
   listAllBookings(token: string, dateIst?: string): Promise<ApiResult<BookingDTO[]>>;
 
-  // Phase 5 — Candidate Portal (published results, waitlist, slot-switch requests)
+  // Phase 5 â€” Candidate Portal (published results, waitlist, slot-switch requests)
   listMyPublishedResults(token: string): Promise<ApiResult<PublishedEvaluationDTO[]>>;
   listMyWaitlists(token: string): Promise<ApiResult<WaitlistDTO[]>>;
   joinWaitlist(token: string, payload: JoinWaitlistPayload): Promise<ApiResult<WaitlistDTO>>;
@@ -358,7 +371,7 @@ export interface ApiAdapter {
   createSwitchRequest(token: string, payload: CreateSwitchRequestPayload): Promise<ApiResult<SlotSwitchRequestDTO>>;
   cancelSwitchRequest(token: string, requestId: string): Promise<ApiResult<SlotSwitchRequestDTO>>;
 
-  // Phase 6 — Admin Portal controls
+  // Phase 6 â€” Admin Portal controls
   createManualBooking(token: string, payload: ManualBookingPayload): Promise<ApiResult<BookingDTO>>;
   assignInterviewer(token: string, payload: AssignInterviewerPayload): Promise<ApiResult<BookingDTO>>;
   listAllWaitlists(token: string): Promise<ApiResult<WaitlistDTO[]>>;
@@ -366,14 +379,14 @@ export interface ApiAdapter {
   listAllSwitchRequests(token: string): Promise<ApiResult<SlotSwitchRequestDTO[]>>;
   reviewSwitchRequest(token: string, payload: ReviewSwitchRequestPayload): Promise<ApiResult<SlotSwitchRequestDTO>>;
 
-  // Phase 7 — Interviewer Portal
+  // Phase 7 â€” Interviewer Portal
   listAssignedBookings(token: string): Promise<ApiResult<BookingDTO[]>>;
   markAttendance(token: string, payload: MarkAttendancePayload): Promise<ApiResult<BookingDTO>>;
   listEvaluations(token: string): Promise<ApiResult<EvaluationDTO[]>>;
   saveEvaluation(token: string, payload: SaveEvaluationPayload): Promise<ApiResult<EvaluationDTO>>;
   publishEvaluation(token: string, payload: PublishEvaluationPayload): Promise<ApiResult<EvaluationDTO>>;
 
-  // Phase 8 — Technical Operations
+  // Phase 8 â€” Technical Operations
   listChangeRequests(token: string): Promise<ApiResult<ChangeRequestDTO[]>>;
   createChangeRequest(token: string, payload: CreateChangeRequestPayload): Promise<ApiResult<ChangeRequestDTO>>;
   updateChangeRequest(token: string, payload: UpdateChangeRequestPayload): Promise<ApiResult<ChangeRequestDTO>>;
@@ -381,12 +394,12 @@ export interface ApiAdapter {
   createDemo(token: string, payload: CreateDemoPayload): Promise<ApiResult<TechnicalDemoDTO>>;
   updateDemo(token: string, payload: UpdateDemoPayload): Promise<ApiResult<TechnicalDemoDTO>>;
 
-  // Phase 9 — Integrations
+  // Phase 9 â€” Integrations
   listNotifications(token: string): Promise<ApiResult<NotificationDTO[]>>;
   retryNotification(token: string, notificationId: string): Promise<ApiResult<NotificationDTO>>;
   processNotifications(token: string): Promise<ApiResult<{ sent: number; failed: number }>>;
 
-  // Phase 10 — Reporting
+  // Phase 10 â€” Reporting
   getReport(token: string, payload: ReportRangePayload): Promise<ApiResult<ReportDTO>>;
   exportReport(token: string, payload: ExportReportPayload): Promise<ApiResult<ExportDTO>>;
 }

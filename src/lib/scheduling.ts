@@ -27,21 +27,6 @@ export const DEFAULT_PANEL_BREAKS: readonly BreakWindow[] = [
   { id: 'brk_evening', label: 'Evening Break', startMinuteIst: 17 * 60, endMinuteIst: 17 * 60 + 15 },
 ];
 
-export function formatMinutesAsClock(totalMinutes: number): string {
-  const clamped = Math.max(0, Math.min(24 * 60, Math.round(totalMinutes)));
-  const h24 = Math.floor(clamped / 60);
-  const m = clamped % 60;
-  const suffix = h24 >= 12 ? 'PM' : 'AM';
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return `${h12}:${String(m).padStart(2, '0')} ${suffix}`;
-}
-
-export function formatMinutesAsHHMM(totalMinutes: number): string {
-  const h = Math.floor(totalMinutes / 60);
-  const m = totalMinutes % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-}
-
 export function parseHHMMToMinutes(hhmm: string): number | null {
   const match = /^(\d{2}):(\d{2})$/.exec(hhmm.trim());
   if (!match) return null;

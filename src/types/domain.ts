@@ -1,3 +1,5 @@
+import type { TimezoneSource } from '../../shared/types';
+
 export type Role = 'FOUNDER' | 'CO_FOUNDER' | 'INTERVIEWER' | 'CANDIDATE';
 
 export type UserStatus = 'ACTIVE' | 'SUSPENDED' | 'INVITED';
@@ -31,6 +33,8 @@ export type CalendarSyncStatus = 'NOT_STARTED' | 'PENDING' | 'SYNCED' | 'FAILED'
 
 export type RegistrationMode = 'INVITE_ONLY' | 'OPEN_SELF_SIGNUP';
 
+export type { TimezoneSource };
+
 export interface BaseRecord {
   id: string;
   createdAt: string;
@@ -46,6 +50,8 @@ export interface UserDTO {
   emailVerified: boolean;
   status: UserStatus;
   timezone: string;
+  /** 'default' | 'auto' | 'manual' (see shared/types.ts). Older responses may omit it. */
+  timezoneSource?: TimezoneSource;
   lastLoginAt: string | null;
   /** Returned by the Worker; the demo backend sets it for accounts it creates. */
   createdAt?: string;

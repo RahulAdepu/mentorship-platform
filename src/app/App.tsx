@@ -4,6 +4,7 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ErrorBoundary } from '@/components/feedback/ErrorBoundary';
 import { LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
+import { DisplayZoneProvider } from '@/components/layout/DisplayZoneProvider';
 import { queryClient } from '@/lib/queryClient';
 import { AuthProvider, useAuth } from '@/features/auth/AuthContext';
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute';
@@ -48,34 +49,36 @@ export function App() {
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <HashRouter>
-            <Routes>
-              <Route path="/" element={<HomeRedirect />} />
-              <Route
-                path="/login"
-                element={
-                  <Suspense fallback={<PageFallback />}>
-                    <pages.LoginPage />
-                  </Suspense>
-                }
-              />
-              {PAGES.map(({ path, element, roles }) => (
+          <DisplayZoneProvider>
+            <HashRouter>
+              <Routes>
+                <Route path="/" element={<HomeRedirect />} />
                 <Route
-                  key={path}
-                  path={path}
+                  path="/login"
                   element={
-                    <ProtectedRoute allowedRoles={roles}>
-                      {/* The shell (navigation) stays on screen while the page chunk loads. */}
-                      <AppShell>
-                        <Suspense fallback={<PageFallback />}>{element}</Suspense>
-                      </AppShell>
-                    </ProtectedRoute>
+                    <Suspense fallback={<PageFallback />}>
+                      <pages.LoginPage />
+                    </Suspense>
                   }
                 />
-              ))}
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </HashRouter>
+                {PAGES.map(({ path, element, roles }) => (
+                  <Route
+                    key={path}
+                    path={path}
+                    element={
+                      <ProtectedRoute allowedRoles={roles}>
+                        {/* The shell (navigation) stays on screen while the page chunk loads. */}
+                        <AppShell>
+                          <Suspense fallback={<PageFallback />}>{element}</Suspense>
+                        </AppShell>
+                      </ProtectedRoute>
+                    }
+                  />
+                ))}
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </HashRouter>
+          </DisplayZoneProvider>
         </AuthProvider>
       </QueryClientProvider>
     </ErrorBoundary>

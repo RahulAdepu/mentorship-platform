@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { CalendarCog, Coffee, Lock, Plus, RefreshCw, Trash2, Unlock } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
@@ -10,27 +10,28 @@ import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
-import { formatMinutesAsClock, getUpcomingSaturdaysIst, isSaturdayIst, parseHHMMToMinutes } from '@/lib/scheduling';
+import { getUpcomingSaturdaysIst, isSaturdayIst, parseHHMMToMinutes } from '@/lib/scheduling';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { plural } from '@/lib/plural';
-import { CANONICAL_TIMEZONE } from '@/lib/timezone';
+import {
+  IST_ZONE,
+  dayDifferenceHint,
+  formatDay,
+  formatIstMinutesRange,
+  formatTimeRange,
+  groupByDay,
+} from '@/lib/datetime';
+import { useDisplayZone } from '@/hooks/useDisplayZone';
 import { useSettings, useUpdateSettings } from '@/hooks/useSettings';
 import { useSlots, useGenerateSlots, useUpdateSlot } from '@/hooks/useSlots';
 import type { PanelBreakSetting, PlatformSettings } from '@/types/domain';
 
-function formatIstRange(startUtc: string, endUtc: string): string {
-  const fmt = new Intl.DateTimeFormat('en-US', {
-    timeZone: CANONICAL_TIMEZONE,
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  });
-  return `${fmt.format(new Date(startUtc))} – ${fmt.format(new Date(endUtc))} IST`;
-}
+const saturdayLabel = (dateIst: string) => formatDay(`${dateIst}T12:00:00+05:30`, IST_ZONE, 'long');
 
 export function ScheduleManagerPage() {
   const { token } = useAuth();
-  const saturdays = getUpcomingSaturdaysIst(6);
+  const { zone } = useDisplayZone();
+  const saturdays = useMemo(() => getUpcomingSaturdaysIst(6), []);
 
   const [selectedDate, setSelectedDate] = useState<string>(saturdays[1] ?? saturdays[0] ?? '');
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +61,7 @@ export function ScheduleManagerPage() {
 
   // Use draft if the user has edited locally; otherwise use server data
   const settings = settingsDraft ?? serverSettings ?? null;
+  const slotDays = useMemo(() => groupByDay(slots, (s) => s.startUtc, zone), [slots, zone]);
 
   const loading = settingsLoading || slotsLoading;
   const loadError = settingsError ?? slotsError;
@@ -68,11 +70,6 @@ export function ScheduleManagerPage() {
   const generateSlotsMutation = useGenerateSlots(token);
   const updateSlotMutation = useUpdateSlot(token);
   const saving = updateSettingsMutation.isPending || generateSlotsMutation.isPending || updateSlotMutation.isPending;
-
-  // Sync draft when server settings arrive for the first time
-  if (serverSettings && !settingsDraft) {
-    // Will be set on next render via the fallback above
-  }
 
   function editSettings(patch: Partial<PlatformSettings>) {
     if (!settings) return;
@@ -381,7 +378,7 @@ export function ScheduleManagerPage() {
                         <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-baseline sm:gap-2">
                           <span className="break-words font-medium text-ink">{brk.label}</span>
                           <span className="whitespace-nowrap text-xs text-ink-muted">
-                            {formatMinutesAsClock(brk.startMinuteIst)} – {formatMinutesAsClock(brk.endMinuteIst)} IST
+                            {formatIstMinutesRange(brk.startMinuteIst, brk.endMinuteIst)}
                           </span>
                         </div>
                         <Button
@@ -449,7 +446,7 @@ export function ScheduleManagerPage() {
                   label="Select Saturday (IST)"
                   value={selectedDate}
                   onChange={(e) => setSelectedDate(e.target.value)}
-                  options={saturdays.map((d) => ({ value: d, label: `Saturday, ${d}` }))}
+                  options={saturdays.map((d) => ({ value: d, label: saturdayLabel(d) }))}
                 />
               </div>
               <Button
@@ -467,80 +464,93 @@ export function ScheduleManagerPage() {
                 description="Click 'Generate from template' above to create interview slots and built-in panel breaks automatically."
               />
             ) : (
-              <div className="space-y-2">
-                {slots.map((slot) => {
-                  const isBreak = slot.slotType === 'BREAK';
-                  return (
-                    <div
-                      key={slot.id}
-                      className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 ${
-                        isBreak
-                          ? 'border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30'
-                          : slot.status === 'BLOCKED'
-                            ? 'border-border bg-surface-muted/70 opacity-80'
-                            : 'border-border bg-surface-elevated'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {isBreak && <Coffee className="h-4 w-4 text-amber-600" aria-hidden="true" />}
-                          <span className="text-sm font-semibold text-ink">{slot.label}</span>
-                          <Badge
-                            tone={
-                              isBreak
-                                ? 'warning'
-                                : slot.status === 'OPEN'
-                                  ? 'success'
-                                  : slot.status === 'FULL'
-                                    ? 'brand'
-                                    : 'neutral'
-                            }
-                          >
-                            {isBreak ? 'PANEL BREAK' : slot.status}
-                          </Badge>
-                        </div>
-                        <p className="mt-0.5 text-xs text-ink-muted">
-                          {formatIstRange(slot.startUtc, slot.endUtc)}
-                          {!isBreak && ` · ${slot.durationMin}m (+${slot.bufferMin}m buffer)`}
-                        </p>
-                      </div>
-
-                      {!isBreak && (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <div className="flex items-center gap-1 rounded-lg border border-border bg-surface px-2 py-1 text-xs">
-                            <span className="text-ink-muted">
-                              {slot.bookedCount}/{slot.capacity} booked
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`Decrease capacity for ${slot.label}`}
-                              onClick={() => void handleCapacityDelta(slot, -1)}
-                              className="ml-1 flex h-8 w-8 items-center justify-center rounded font-bold hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              −
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Increase capacity for ${slot.label}`}
-                              onClick={() => void handleCapacityDelta(slot, 1)}
-                              className="flex h-8 w-8 items-center justify-center rounded font-bold hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              +
-                            </button>
+              <div className="space-y-4">
+                {slotDays.map((day) => (
+                  <section key={day.key} aria-label={day.label} className="space-y-2">
+                    <h3 className="text-sm font-semibold text-ink" data-testid="slot-day">
+                      {day.label}
+                      {(() => {
+                        const hint = dayDifferenceHint(day.items[0]!.startUtc, zone);
+                        return hint && <span className="ml-2 text-xs font-normal text-ink-muted">{hint}</span>;
+                      })()}
+                    </h3>
+                    {day.items.map((slot) => {
+                      const isBreak = slot.slotType === 'BREAK';
+                      return (
+                        <div
+                          key={slot.id}
+                          className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 ${
+                            isBreak
+                              ? 'border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30'
+                              : slot.status === 'BLOCKED'
+                                ? 'border-border bg-surface-muted/70 opacity-80'
+                                : 'border-border bg-surface-elevated'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              {isBreak && <Coffee className="h-4 w-4 text-amber-600" aria-hidden="true" />}
+                              <span className="text-sm font-semibold text-ink">{slot.label}</span>
+                              <Badge
+                                tone={
+                                  isBreak
+                                    ? 'warning'
+                                    : slot.status === 'OPEN'
+                                      ? 'success'
+                                      : slot.status === 'FULL'
+                                        ? 'brand'
+                                        : 'neutral'
+                                }
+                              >
+                                {isBreak ? 'PANEL BREAK' : slot.status}
+                              </Badge>
+                            </div>
+                            <p className="mt-0.5 text-xs text-ink-muted">
+                              <span className="font-medium text-ink" data-testid="slot-time">
+                                {formatTimeRange(slot.startUtc, slot.endUtc, zone)}
+                              </span>
+                              {!isBreak && ` · ${slot.durationMin}m (+${slot.bufferMin}m buffer)`}
+                            </p>
                           </div>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            aria-label={`${slot.status === 'BLOCKED' ? 'Unblock' : 'Block'} ${slot.label}`}
-                            onClick={() => void handleToggleBlock(slot)}
-                          >
-                            {slot.status === 'BLOCKED' ? 'Unblock' : 'Block slot'}
-                          </Button>
+
+                          {!isBreak && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <div className="flex items-center gap-1 rounded-lg border border-border bg-surface px-2 py-1 text-xs">
+                                <span className="text-ink-muted">
+                                  {slot.bookedCount}/{slot.capacity} booked
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label={`Decrease capacity for ${slot.label}`}
+                                  onClick={() => void handleCapacityDelta(slot, -1)}
+                                  className="ml-1 flex h-8 w-8 items-center justify-center rounded font-bold hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  −
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Increase capacity for ${slot.label}`}
+                                  onClick={() => void handleCapacityDelta(slot, 1)}
+                                  className="flex h-8 w-8 items-center justify-center rounded font-bold hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  +
+                                </button>
+                              </div>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                aria-label={`${slot.status === 'BLOCKED' ? 'Unblock' : 'Block'} ${slot.label}`}
+                                onClick={() => void handleToggleBlock(slot)}
+                              >
+                                {slot.status === 'BLOCKED' ? 'Unblock' : 'Block slot'}
+                              </Button>
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-                  );
-                })}
+                      );
+                    })}
+                  </section>
+                ))}
               </div>
             )}
           </Card>

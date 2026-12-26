@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { CalendarCheck2, CalendarClock, Coffee, RefreshCw } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
@@ -12,7 +12,16 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { isUpcoming } from '@/features/shared/format';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { getUpcomingSaturdaysIst } from '@/lib/scheduling';
-import { detectUserTimezone, formatDualTime } from '@/lib/timezone';
+import {
+  IST_ZONE,
+  dayDifferenceHint,
+  formatDay,
+  formatSlot,
+  formatTimeRange,
+  groupByDay,
+  zoneAbbr,
+} from '@/lib/datetime';
+import { useDisplayZone } from '@/hooks/useDisplayZone';
 import { createRequestId } from '@/lib/validators';
 import { useSettings } from '@/hooks/useSettings';
 import { useSlots } from '@/hooks/useSlots';
@@ -20,9 +29,9 @@ import { useMyBookings, useCreateBooking, useCancelBooking, useRescheduleBooking
 import type { BookingDTO, SlotDTO } from '@/types/domain';
 
 export function CandidateBookingPage() {
-  const { token, user } = useAuth();
-  const saturdays = getUpcomingSaturdaysIst(4);
-  const userTz = user?.timezone || detectUserTimezone();
+  const { token } = useAuth();
+  const { zone } = useDisplayZone();
+  const saturdays = useMemo(() => getUpcomingSaturdaysIst(4), []);
 
   const [selectedDate, setSelectedDate] = useState<string>(saturdays[1] ?? saturdays[0] ?? '');
   const { data: settings } = useSettings(token);
@@ -34,6 +43,8 @@ export function CandidateBookingPage() {
   } = useSlots(token, selectedDate);
   const { data: myBookings = [], refetch: refetchBookings } = useMyBookings(token);
 
+  // One Saturday in India can be two days elsewhere (Fri evening + Sat morning in Toronto).
+  const dayGroups = useMemo(() => groupByDay(slots, (s) => s.startUtc, zone), [slots, zone]);
   const loading = slotsLoading;
   const loadError = slotsError;
 
@@ -89,7 +100,7 @@ export function CandidateBookingPage() {
         setBookTarget(null);
         setRescheduleBooking(null);
         setRescheduleReason('');
-        setActionSuccess(`Rescheduled to ${data.slotDateIst} (${data.slotLabel}).`);
+        setActionSuccess(`Rescheduled to ${data.slotLabel} · ${formatSlot(data.slotStartUtc, data.slotEndUtc, zone)}.`);
       } else {
         const data = await createBookingMut.mutateAsync({
           slotId: bookTarget.id,
@@ -97,7 +108,7 @@ export function CandidateBookingPage() {
           idempotencyKey,
         });
         setBookTarget(null);
-        setActionSuccess(`Interview confirmed for ${data.slotDateIst} (${data.slotLabel}).`);
+        setActionSuccess(`Interview confirmed for ${data.slotLabel} · ${formatSlot(data.slotStartUtc, data.slotEndUtc, zone)}.`);
       }
     } catch (err) {
       setActionError(getErrorMessage(err));
@@ -131,7 +142,7 @@ export function CandidateBookingPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-ink">Book Saturday Interview</h1>
-          <p className="mt-1 text-sm text-ink-muted">Times displayed in IST and your local timezone ({userTz}).</p>
+          <p className="mt-1 text-sm text-ink-muted">Interviews run on Saturdays, India time.</p>
         </div>
         <Button
           variant="secondary"
@@ -156,10 +167,7 @@ export function CandidateBookingPage() {
       {rescheduleBooking && (
         <Alert tone="info" title="Rescheduling mode active">
           Pick a new open slot below to move your booking from{' '}
-          <strong>
-            {rescheduleBooking.slotDateIst} · {rescheduleBooking.slotLabel}
-          </strong>
-          .{' '}
+          <strong>{formatSlot(rescheduleBooking.slotStartUtc, rescheduleBooking.slotEndUtc, zone)}</strong>.{' '}
           <button type="button" className="underline font-semibold" onClick={() => setRescheduleBooking(null)}>
             Cancel rescheduling
           </button>
@@ -174,18 +182,17 @@ export function CandidateBookingPage() {
             action={<CalendarCheck2 className="h-5 w-5 text-brand-600" aria-hidden="true" />}
           />
           {(() => {
-            const dual = formatDualTime(activeBooking.slotStartUtc, userTz);
+            const hint = dayDifferenceHint(activeBooking.slotStartUtc, zone);
             return (
               <div className="space-y-2 text-sm">
-                <p className="font-semibold text-ink">
-                  {activeBooking.slotLabel} · {activeBooking.slotDurationMin} min
+                <p className="font-semibold text-ink" data-testid="active-booking-time">
+                  {formatSlot(activeBooking.slotStartUtc, activeBooking.slotEndUtc, zone)}{' '}
+                  {zoneAbbr(zone, activeBooking.slotStartUtc)}
                 </p>
-                <p className="text-ink">IST: {dual.ist}</p>
-                {!dual.sameAsIst && (
-                  <p className="text-ink-muted">
-                    Local ({userTz}): {dual.local}
-                  </p>
-                )}
+                <p className="text-ink-muted">
+                  {activeBooking.slotLabel} · {activeBooking.slotDurationMin} min
+                  {hint && <> · {hint}</>}
+                </p>
                 {activeBooking.topicNote && <p className="text-xs text-ink-muted">Topic: {activeBooking.topicNote}</p>}
                 <div className="flex flex-wrap gap-2 pt-2">
                   <Button
@@ -233,7 +240,7 @@ export function CandidateBookingPage() {
                   : 'border-border bg-surface-elevated text-ink hover:bg-surface-muted'
               }`}
             >
-              Sat, {sat}
+              {formatDay(`${sat}T12:00:00+05:30`, IST_ZONE)}
             </button>
           );
         })}
@@ -250,81 +257,99 @@ export function CandidateBookingPage() {
           description="Slots for this Saturday have not been published by the mentorship team yet."
         />
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {slots.map((slot) => {
-            const dual = formatDualTime(slot.startUtc, userTz);
-            const isBreak = slot.slotType === 'BREAK';
-            const deadlinePassed = Date.now() > new Date(slot.bookingDeadlineUtc).getTime();
-            const canBook =
-              !isBreak &&
-              slot.status === 'OPEN' &&
-              slot.availableSeats > 0 &&
-              !deadlinePassed &&
-              Boolean(settings?.bookingsOpen) &&
-              (!activeBooking || Boolean(rescheduleBooking && rescheduleBooking.slotId !== slot.id));
+        <div className="space-y-5">
+          {dayGroups.map((group) => (
+            <section key={group.key} aria-label={group.label} className="space-y-2">
+              <h2 className="text-sm font-semibold text-ink" data-testid="slot-day">
+                {group.label}
+                {(() => {
+                  const hint = dayDifferenceHint(group.items[0]!.startUtc, zone);
+                  return hint && <span className="ml-2 text-xs font-normal text-ink-muted">{hint}</span>;
+                })()}
+              </h2>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {group.items.map((slot) => {
+                  const range = formatTimeRange(slot.startUtc, slot.endUtc, zone);
+                  const isBreak = slot.slotType === 'BREAK';
+                  const deadlinePassed = Date.now() > new Date(slot.bookingDeadlineUtc).getTime();
+                  const canBook =
+                    !isBreak &&
+                    slot.status === 'OPEN' &&
+                    slot.availableSeats > 0 &&
+                    !deadlinePassed &&
+                    Boolean(settings?.bookingsOpen) &&
+                    (!activeBooking || Boolean(rescheduleBooking && rescheduleBooking.slotId !== slot.id));
 
-            if (isBreak) {
-              return (
-                <div
-                  key={slot.id}
-                  className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-sm dark:border-amber-900 dark:bg-amber-950/30"
-                >
-                  <Coffee className="h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
-                  <div>
-                    <p className="font-semibold text-ink">{slot.label}</p>
-                    <p className="text-xs text-ink-muted">Panel break · {dual.ist}</p>
-                  </div>
-                </div>
-              );
-            }
+                  if (isBreak) {
+                    return (
+                      <div
+                        key={slot.id}
+                        className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-sm dark:border-amber-900 dark:bg-amber-950/30"
+                      >
+                        <Coffee className="h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
+                        <div>
+                          <p className="font-semibold text-ink">{slot.label}</p>
+                          <p className="text-xs text-ink-muted">Panel break · {range}</p>
+                        </div>
+                      </div>
+                    );
+                  }
 
-            return (
-              <Card
-                key={slot.id}
-                role="group"
-                aria-label={slot.label}
-                className="flex flex-col justify-between gap-3 p-4"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold text-ink">{slot.label}</span>
-                    <Badge
-                      tone={
-                        slot.status === 'OPEN' && !deadlinePassed
-                          ? 'success'
-                          : slot.status === 'FULL'
-                            ? 'brand'
-                            : 'neutral'
-                      }
+                  return (
+                    <Card
+                      key={slot.id}
+                      role="group"
+                      aria-label={slot.label}
+                      className="flex flex-col justify-between gap-3 p-4"
                     >
-                      {deadlinePassed ? 'CLOSED' : slot.status === 'OPEN' ? `${slot.availableSeats} left` : slot.status}
-                    </Badge>
-                  </div>
-                  <p className="mt-1 text-sm font-medium text-ink">{dual.ist}</p>
-                  {!dual.sameAsIst && <p className="text-xs text-ink-muted">Local: {dual.local}</p>}
-                  <p className="mt-1 text-xs text-ink-muted">{slot.durationMin} minutes</p>
-                </div>
-                <Button
-                  variant={canBook ? 'primary' : 'secondary'}
-                  size="sm"
-                  disabled={!canBook}
-                  onClick={() => openBookModal(slot)}
-                >
-                  {rescheduleBooking
-                    ? rescheduleBooking.slotId === slot.id
-                      ? 'Current slot'
-                      : canBook
-                        ? 'Move here'
-                        : 'Unavailable'
-                    : canBook
-                      ? 'Book slot'
-                      : slot.status === 'FULL'
-                        ? 'Full'
-                        : 'Unavailable'}
-                </Button>
-              </Card>
-            );
-          })}
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-semibold text-ink">{slot.label}</span>
+                          <Badge
+                            tone={
+                              slot.status === 'OPEN' && !deadlinePassed
+                                ? 'success'
+                                : slot.status === 'FULL'
+                                  ? 'brand'
+                                  : 'neutral'
+                            }
+                          >
+                            {deadlinePassed
+                              ? 'CLOSED'
+                              : slot.status === 'OPEN'
+                                ? `${slot.availableSeats} left`
+                                : slot.status}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-base font-semibold text-ink" data-testid="slot-time">
+                          {range}
+                        </p>
+                        <p className="text-xs text-ink-muted">{slot.durationMin} minutes</p>
+                      </div>
+                      <Button
+                        variant={canBook ? 'primary' : 'secondary'}
+                        size="sm"
+                        disabled={!canBook}
+                        onClick={() => openBookModal(slot)}
+                      >
+                        {rescheduleBooking
+                          ? rescheduleBooking.slotId === slot.id
+                            ? 'Current slot'
+                            : canBook
+                              ? 'Move here'
+                              : 'Unavailable'
+                          : canBook
+                            ? 'Book slot'
+                            : slot.status === 'FULL'
+                              ? 'Full'
+                              : 'Unavailable'}
+                      </Button>
+                    </Card>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
         </div>
       )}
 
@@ -332,17 +357,25 @@ export function CandidateBookingPage() {
       <Modal
         open={Boolean(bookTarget)}
         title={rescheduleBooking ? 'Confirm Reschedule' : 'Confirm Interview Booking'}
-        description={bookTarget ? `${bookTarget.dateIst} · ${bookTarget.label}` : undefined}
+        description={bookTarget ? `${bookTarget.label} · ${bookTarget.durationMin} minutes` : undefined}
         onClose={() => setBookTarget(null)}
       >
         {bookTarget && (
           <form onSubmit={handleConfirmBooking} className="space-y-4">
             <Alert tone="info">
-              {formatDualTime(bookTarget.startUtc, userTz).ist}
-              {!formatDualTime(bookTarget.startUtc, userTz).sameAsIst && (
+              <span className="font-semibold" data-testid="confirm-time">
+                {formatSlot(bookTarget.startUtc, bookTarget.endUtc, zone)} {zoneAbbr(zone, bookTarget.startUtc)}
+              </span>
+              {zone !== IST_ZONE && (
                 <>
                   <br />
-                  Local: {formatDualTime(bookTarget.startUtc, userTz).local}
+                  India: {formatSlot(bookTarget.startUtc, bookTarget.endUtc, IST_ZONE)} IST
+                </>
+              )}
+              {dayDifferenceHint(bookTarget.startUtc, zone) && (
+                <>
+                  <br />
+                  <span className="text-xs">{dayDifferenceHint(bookTarget.startUtc, zone)}</span>
                 </>
               )}
             </Alert>

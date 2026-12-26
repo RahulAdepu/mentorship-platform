@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getHomeRouteForRole, hasPermission } from '@/lib/rbac';
-import { formatDualTime } from '@/lib/timezone';
+import { formatTimeRange } from '@/lib/datetime';
 import { isSafeHttpUrl, isValidEmail, isValidOtp } from '@/lib/validators';
 import { LocalDevAdapter } from '@/services/adapters/localDevAdapter';
 
@@ -52,15 +52,14 @@ describe('Phase 1 — RBAC UX Mirror', () => {
 describe('Phase 1 — Timezone Formatting', () => {
   it('formats canonical IST and remote DST timezones accurately', () => {
     // 2026-07-04 is Saturday in July (EDT = UTC-4, IST = UTC+5:30)
-    const summer = formatDualTime('2026-07-04T04:30:00.000Z', 'America/New_York');
-    expect(summer.sameAsIst).toBe(false);
-    expect(summer.ist).toContain('10:00 AM');
-    expect(summer.local).toContain('12:30 AM');
+    const [s1, e1] = ['2026-07-04T04:30:00.000Z', '2026-07-04T05:30:00.000Z'];
+    expect(formatTimeRange(s1, e1, 'Asia/Kolkata')).toBe('10–11 AM');
+    expect(formatTimeRange(s1, e1, 'America/New_York')).toBe('12:30–1:30 AM');
 
     // 2026-12-19 is Saturday in December (EST = UTC-5, IST = UTC+5:30)
-    const winter = formatDualTime('2026-12-19T09:30:00.000Z', 'America/New_York');
-    expect(winter.ist).toContain('3:00 PM');
-    expect(winter.local).toContain('4:30 AM');
+    const [s2, e2] = ['2026-12-19T09:30:00.000Z', '2026-12-19T10:30:00.000Z'];
+    expect(formatTimeRange(s2, e2, 'Asia/Kolkata')).toBe('3–4 PM');
+    expect(formatTimeRange(s2, e2, 'America/New_York')).toBe('4:30–5:30 AM');
   });
 });
 

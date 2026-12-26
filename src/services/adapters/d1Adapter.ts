@@ -52,6 +52,8 @@ import type {
   UpdateChangeRequestPayload,
   UpdateDemoPayload,
   UpdateSelfProfilePayload,
+  SyncTimezonePayload,
+  TimezoneSyncDTO,
   UpdateMyProfilePayload,
   UpdateSlotPayload,
   UpdateUserRolePayload,
@@ -65,7 +67,7 @@ let warnedInvalidBaseUrl = false;
 
 /**
  * Returns VITE_API_URL only when it is an absolute http(s) URL (without a trailing slash).
- * Anything else — empty, or junk such as the literal "unset" — means same origin (''), where
+ * Anything else â€” empty, or junk such as the literal "unset" â€” means same origin (''), where
  * Vercel rewrites /api, /auth and /health to the Worker. Invalid values are warned about once.
  */
 export function resolveApiBaseUrl(raw: unknown): string {
@@ -156,7 +158,7 @@ export class D1ApiAdapter implements ApiAdapter {
     return '?' + new URLSearchParams(entries).toString();
   }
 
-  // ── Auth ──────────────────────────────────────────────
+  // â”€â”€ Auth â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   health() {
     return this.get<HealthDTO>('/health');
   }
@@ -173,7 +175,7 @@ export class D1ApiAdapter implements ApiAdapter {
     return this.post<{ revoked: boolean }>('/auth/logout');
   }
 
-  // ── Users ─────────────────────────────────────────────
+  // â”€â”€ Users â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   listUsers(_token: string, filters?: ListUsersFilters) {
     return this.get<UserDTO[]>(
       '/api/users' + this.qs({ role: filters?.role, status: filters?.status, search: filters?.search }),
@@ -222,11 +224,14 @@ export class D1ApiAdapter implements ApiAdapter {
   updateSelfProfile(_token: string, payload: UpdateSelfProfilePayload) {
     return this.patch<UserDTO>('/api/users/profile', payload);
   }
+  syncTimezone(_token: string, payload: SyncTimezonePayload) {
+    return this.patch<TimezoneSyncDTO>('/api/me/timezone', payload);
+  }
   listIdentityAudit(_token: string) {
     return this.get<AuditEventDTO[]>('/api/users/audit');
   }
 
-  // ── My Profile ────────────────────────────────────────
+  // â”€â”€ My Profile â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   getMyProfile(_token: string) {
     return this.get<UserProfileDTO>('/api/me/profile');
   }
@@ -237,7 +242,7 @@ export class D1ApiAdapter implements ApiAdapter {
     return this.get<UserProfileDTO>(`/api/users/${encodeURIComponent(userId)}/profile`);
   }
 
-  // ── Settings & Slots ──────────────────────────────────
+  // â”€â”€ Settings & Slots â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   getSettings(_token: string) {
     return this.get<PlatformSettings>('/api/settings');
   }
@@ -254,7 +259,7 @@ export class D1ApiAdapter implements ApiAdapter {
     return this.patch<SlotDTO>(`/api/slots/${payload.slotId}`, payload);
   }
 
-  // ── Bookings ──────────────────────────────────────────
+  // â”€â”€ Bookings â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   createBooking(_token: string, payload: CreateBookingPayload) {
     return this.post<BookingDTO>('/api/bookings', payload);
   }
@@ -271,7 +276,7 @@ export class D1ApiAdapter implements ApiAdapter {
     return this.get<BookingDTO[]>('/api/bookings' + this.qs({ dateIst }));
   }
 
-  // ── Candidate: results, waitlist, switch requests ─────
+  // â”€â”€ Candidate: results, waitlist, switch requests â”€â”€â”€â”€â”€
   listMyPublishedResults(_token: string) {
     return this.get<PublishedEvaluationDTO[]>('/api/bookings/results');
   }
@@ -294,7 +299,7 @@ export class D1ApiAdapter implements ApiAdapter {
     return this.del<SlotSwitchRequestDTO>(`/api/bookings/switch-requests/${requestId}`);
   }
 
-  // ── Admin ─────────────────────────────────────────────
+  // â”€â”€ Admin â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   createManualBooking(_token: string, payload: ManualBookingPayload) {
     return this.post<BookingDTO>('/api/admin/bookings', payload);
   }
@@ -314,7 +319,7 @@ export class D1ApiAdapter implements ApiAdapter {
     return this.post<SlotSwitchRequestDTO>(`/api/admin/switch-requests/${payload.switchRequestId}/review`, payload);
   }
 
-  // ── Evaluations (Interviewer) ─────────────────────────
+  // â”€â”€ Evaluations (Interviewer) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   listAssignedBookings(_token: string) {
     return this.get<BookingDTO[]>('/api/evaluations/assigned');
   }
@@ -331,7 +336,7 @@ export class D1ApiAdapter implements ApiAdapter {
     return this.post<EvaluationDTO>(`/api/evaluations/${payload.evaluationId}/publish`, payload);
   }
 
-  // ── Ops ───────────────────────────────────────────────
+  // â”€â”€ Ops â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   listChangeRequests(_token: string) {
     return this.get<ChangeRequestDTO[]>('/api/ops/change-requests');
   }
@@ -351,7 +356,7 @@ export class D1ApiAdapter implements ApiAdapter {
     return this.patch<TechnicalDemoDTO>(`/api/ops/demos/${payload.demoId}`, payload);
   }
 
-  // ── Notifications ─────────────────────────────────────
+  // â”€â”€ Notifications â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   listNotifications(_token: string) {
     return this.get<NotificationDTO[]>('/api/notifications');
   }
@@ -362,7 +367,7 @@ export class D1ApiAdapter implements ApiAdapter {
     return this.post<{ sent: number; failed: number }>('/api/notifications/process');
   }
 
-  // ── Reports ───────────────────────────────────────────
+  // â”€â”€ Reports â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   getReport(_token: string, payload: ReportRangePayload) {
     return this.post<ReportDTO>('/api/reports', payload);
   }

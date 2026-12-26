@@ -13,8 +13,8 @@ import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
 import { hasPermission, ROLE_LABELS } from '@/lib/rbac';
 import { getErrorMessage } from '@/lib/errorMessages';
-import { CANONICAL_TIMEZONE } from '@/lib/timezone';
-import { formatIst } from '@/features/shared/format';
+import { IST_ZONE, formatDateTime } from '@/lib/datetime';
+import { useDisplayZone } from '@/hooks/useDisplayZone';
 import {
   useAuditLog,
   useInviteUser,
@@ -42,6 +42,7 @@ const SORT_OPTIONS: ReadonlyArray<{ value: UserSort; label: string }> = [
 ];
 
 export function UsersPage() {
+  const { zone } = useDisplayZone();
   const { user: actor, token, refreshSession } = useAuth();
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
@@ -152,7 +153,7 @@ export function UsersPage() {
     if (!name.ok || !email.ok) return;
 
     inviteMutation.mutate(
-      { email: email.value, fullName: name.value, role: inviteRole, timezone: CANONICAL_TIMEZONE },
+      { email: email.value, fullName: name.value, role: inviteRole, timezone: IST_ZONE },
       {
         onSuccess: (result) => {
           setInviteOpen(false);
@@ -466,7 +467,7 @@ export function UsersPage() {
                       <Badge tone={STATUS_BADGE_TONE[u.status]}>{u.status}</Badge>
                     </td>
                     <td className="truncate px-4 py-3 text-xs text-ink-muted">
-                      {u.lastLoginAt ? formatIst(u.lastLoginAt) : 'Never'}
+                      {u.lastLoginAt ? formatDateTime(u.lastLoginAt, zone) : 'Never'}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap items-center justify-end gap-2">
@@ -520,7 +521,7 @@ export function UsersPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   {roleSelect(u, true)}
                   <span className="text-xs text-ink-muted">
-                    {u.lastLoginAt ? `Signed in ${formatIst(u.lastLoginAt)}` : 'Never signed in'}
+                    {u.lastLoginAt ? `Signed in ${formatDateTime(u.lastLoginAt, zone)}` : 'Never signed in'}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -596,7 +597,7 @@ export function UsersPage() {
                     {ev.action} · by {ROLE_LABELS[ev.actorRole]}
                   </p>
                 </div>
-                <span className="text-xs text-ink-muted">{formatIst(ev.timestampUtc)}</span>
+                <span className="text-xs text-ink-muted">{formatDateTime(ev.timestampUtc, zone)}</span>
               </li>
             ))}
           </ul>

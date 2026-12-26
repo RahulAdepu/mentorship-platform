@@ -9,8 +9,10 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Modal } from '@/components/ui/Modal';
 import { Select } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
+import { formatSlot } from '@/lib/datetime';
+import { useDisplayZone } from '@/hooks/useDisplayZone';
 import { useAuth } from '@/features/auth/AuthContext';
-import { formatIst, hasStarted, statusTone } from '@/features/shared/format';
+import { hasStarted, statusTone } from '@/features/shared/format';
 import { PageHeader } from '@/features/shared/PageHeader';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { OUTCOME_LABELS } from '@/lib/evaluations';
@@ -29,6 +31,7 @@ interface Draft {
 }
 
 export function EvaluationsPage() {
+  const { zone } = useDisplayZone();
   const { user, token } = useAuth();
   const bookingsQuery = useAssignedBookings(token);
   const evaluationsQuery = useEvaluations(token);
@@ -140,7 +143,7 @@ export function EvaluationsPage() {
                   <div>
                     <p className="font-semibold text-ink">{b.candidateName}</p>
                     <p className="text-ink-muted">
-                      {formatIst(b.slotStartUtc)}
+                      {formatSlot(b.slotStartUtc, b.slotEndUtc, zone)}
                       {canPublish && ` · ${b.interviewerName ?? 'No interviewer'}`}
                     </p>
                   </div>

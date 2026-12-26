@@ -6,7 +6,8 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/Input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/Modal';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
-import { formatIst } from '@/features/shared/format';
+import { useDisplayZone } from '@/hooks/useDisplayZone';
+import { formatDateTime } from '@/lib/datetime';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { ROLE_LABELS } from '@/lib/rbac';
 import { useResendInvite, useRevokeInvite, useUpdateUserDetails, useUserDetail } from '@/hooks/useUsers';
@@ -31,6 +32,7 @@ export function UserDetailDrawer({
   onClose: () => void;
   onMessage: (message: string) => void;
 }) {
+  const { zone } = useDisplayZone();
   const { data, isLoading, error, refetch } = useUserDetail(token, userId);
   const resend = useResendInvite(token);
   const revoke = useRevokeInvite(token);
@@ -121,7 +123,7 @@ export function UserDetailDrawer({
               </div>
               <div>
                 <dt className="text-xs text-ink-muted">Last sign-in</dt>
-                <dd className="text-ink">{user.lastLoginAt ? formatIst(user.lastLoginAt) : 'Never'}</dd>
+                <dd className="text-ink">{user.lastLoginAt ? formatDateTime(user.lastLoginAt, zone) : 'Never'}</dd>
               </div>
               <div>
                 <dt className="text-xs text-ink-muted">Email verified</dt>
@@ -242,7 +244,7 @@ export function UserDetailDrawer({
                     <li key={a.id} className="py-2">
                       <p className="break-words text-ink">{a.summary}</p>
                       <p className="text-xs text-ink-muted">
-                        {formatIst(a.timestampUtc)} · by {ROLE_LABELS[a.actorRole] ?? a.actorRole}
+                        {formatDateTime(a.timestampUtc, zone)} · by {ROLE_LABELS[a.actorRole] ?? a.actorRole}
                       </p>
                     </li>
                   ))}

@@ -1,7 +1,6 @@
 import { createRequestId, isValidEmail, isValidOtp, normalizeEmail } from '@/lib/validators';
 import { validateEmailAddress, validatePersonName } from '../../../shared/identity';
-import { isValidTimeZone } from '../../../shared/profile';
-import { CANONICAL_TIMEZONE, detectUserTimezone } from '@/lib/timezone';
+import { IST_ZONE, isSameTimeZone, isValidTimeZone, shouldAutoUpdateTimezone } from '@/lib/datetime';
 import { hasPermission, isAdminRole } from '@/lib/rbac';
 import { plural } from '@/lib/plural';
 import {
@@ -49,6 +48,8 @@ import type {
   RescheduleBookingPayload,
   TransferOwnershipPayload,
   UpdateSelfProfilePayload,
+  SyncTimezonePayload,
+  TimezoneSyncDTO,
   UpdateSlotPayload,
   UpdateUserRolePayload,
   UpdateUserStatusPayload,
@@ -83,6 +84,7 @@ const SEED_USERS: UserDTO[] = [
     emailVerified: true,
     status: 'ACTIVE',
     timezone: 'Asia/Kolkata',
+    timezoneSource: 'default',
     lastLoginAt: null,
   },
   {
@@ -93,6 +95,7 @@ const SEED_USERS: UserDTO[] = [
     emailVerified: true,
     status: 'ACTIVE',
     timezone: 'Asia/Kolkata',
+    timezoneSource: 'default',
     lastLoginAt: null,
   },
   {
@@ -103,6 +106,7 @@ const SEED_USERS: UserDTO[] = [
     emailVerified: true,
     status: 'ACTIVE',
     timezone: 'Asia/Kolkata',
+    timezoneSource: 'default',
     lastLoginAt: null,
   },
   {
@@ -113,6 +117,7 @@ const SEED_USERS: UserDTO[] = [
     emailVerified: true,
     status: 'ACTIVE',
     timezone: 'America/New_York',
+    timezoneSource: 'manual',
     lastLoginAt: null,
   },
   {
@@ -123,6 +128,7 @@ const SEED_USERS: UserDTO[] = [
     emailVerified: false,
     status: 'INVITED',
     timezone: 'Europe/London',
+    timezoneSource: 'manual',
     lastLoginAt: null,
   },
 ];
@@ -494,7 +500,7 @@ export abstract class LocalCoreAdapter {
       ...(includeCandidateName && user ? { candidateName: user.fullName } : {}),
       targetDateIst: w.targetDateIst,
       preferredSlotId: w.preferredSlotId,
-      preferredSlotLabel: slot ? `${slot.dateIst} · ${slot.label}` : null,
+      preferredSlotLabel: slot ? `${slot.dateIst} Ã‚Â· ${slot.label}` : null,
       status: this.waitlistStatus(w),
       position: this.waitlistPosition(w),
       offerExpiresAt: w.offerExpiresAt,
@@ -512,9 +518,9 @@ export abstract class LocalCoreAdapter {
       requesterBookingId: r.requesterBookingId,
       requesterId: r.requesterId,
       ...(includeRequesterName && user ? { requesterName: user.fullName } : {}),
-      currentSlotLabel: curSlot ? `${curSlot.dateIst} · ${curSlot.label}` : r.requesterBookingId,
+      currentSlotLabel: curSlot ? `${curSlot.dateIst} Ã‚Â· ${curSlot.label}` : r.requesterBookingId,
       targetSlotId: r.targetSlotId,
-      targetSlotLabel: targetSlot ? `${targetSlot.dateIst} · ${targetSlot.label}` : null,
+      targetSlotLabel: targetSlot ? `${targetSlot.dateIst} Ã‚Â· ${targetSlot.label}` : null,
       reason: r.reason,
       status: r.status,
       reviewNote: r.reviewNote,
@@ -755,6 +761,7 @@ export abstract class LocalCoreAdapter {
       emailVerified: false,
       status: 'INVITED',
       timezone,
+      timezoneSource: 'default',
       lastLoginAt: null,
       createdAt: new Date().toISOString(),
     };
@@ -902,7 +909,8 @@ export abstract class LocalCoreAdapter {
             role: 'CANDIDATE',
             emailVerified: true,
             status: 'ACTIVE',
-            timezone: CANONICAL_TIMEZONE,
+            timezone: IST_ZONE,
+            timezoneSource: 'default',
             lastLoginAt: null,
           }
         : undefined);
@@ -920,7 +928,7 @@ export abstract class LocalCoreAdapter {
       ...user,
       emailVerified: true,
       status: 'ACTIVE',
-      timezone: payload.timezone || detectUserTimezone(),
+      // Like the Worker, sign-in never changes the zone; the app syncs it afterwards (syncTimezone).
       lastLoginAt: new Date().toISOString(),
     };
     this.users.set(updatedUser.id, updatedUser);
@@ -1020,7 +1028,7 @@ export abstract class LocalCoreAdapter {
     if (actor.role === 'CO_FOUNDER' && payload.role === 'FOUNDER') {
       return failWith('FORBIDDEN', 'Only a Founder can invite another Founder.');
     }
-    const timezone = payload.timezone || CANONICAL_TIMEZONE;
+    const timezone = payload.timezone || IST_ZONE;
     if (!isValidTimeZone(timezone)) {
       return failWith('VALIDATION_ERROR', 'Timezone must be a valid IANA zone, e.g. Asia/Kolkata.');
     }
@@ -1196,11 +1204,14 @@ export abstract class LocalCoreAdapter {
       };
     }
 
-    // Explicitly allowlist editable fields ONLY — blocks mass-assignment of role/status/id/emailVerified.
+    // Explicitly allowlist editable fields ONLY Ã¢â‚¬â€ blocks mass-assignment of role/status/id/emailVerified.
+    // A zone the person picks (different from the stored one) is theirs: never auto-replaced afterwards.
+    const changedZone = Boolean(timezone) && !isSameTimeZone(timezone, actor.timezone);
     const updated: UserDTO = {
       ...actor,
       fullName: name.value,
       timezone: timezone || actor.timezone,
+      ...(changedZone ? { timezoneSource: 'manual' as const } : {}),
     };
     this.users.set(updated.id, updated);
     this.recordAudit(actor, 'profile.updateSelf', 'user', actor.id, 'Updated own profile details', {
@@ -1209,6 +1220,32 @@ export abstract class LocalCoreAdapter {
     });
 
     return { ok: true, requestId, data: { ...updated } };
+  }
+
+  async syncTimezone(token: string, payload: SyncTimezonePayload): Promise<ApiResult<TimezoneSyncDTO>> {
+    const requestId = createRequestId();
+    const actor = this.resolveActor(token);
+    if (!actor) {
+      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
+    }
+    const timezone = typeof payload?.timezone === 'string' ? payload.timezone.trim() : '';
+    if (!isValidTimeZone(timezone)) {
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'VALIDATION_ERROR', message: 'Timezone must be a valid IANA zone, e.g. Asia/Kolkata.' },
+      };
+    }
+    if (!shouldAutoUpdateTimezone(actor.timezoneSource, actor.timezone, timezone)) {
+      return { ok: true, requestId, data: { user: { ...actor }, applied: false } };
+    }
+    const updated: UserDTO = { ...actor, timezone, timezoneSource: 'auto' };
+    this.users.set(updated.id, updated);
+    this.recordAudit(actor, 'profile.timezoneAuto', 'user', actor.id, 'Time zone set from the browser', {
+      before: { timezone: actor.timezone },
+      after: { timezone },
+    });
+    return { ok: true, requestId, data: { user: { ...updated }, applied: true } };
   }
 
   async listIdentityAudit(token: string): Promise<ApiResult<AuditEventDTO[]>> {
@@ -1260,7 +1297,7 @@ export abstract class LocalCoreAdapter {
       return {
         ok: false,
         requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'End hour must be greater than start hour (0–24 IST).' },
+        error: { code: 'VALIDATION_ERROR', message: 'End hour must be greater than start hour (0Ã¢â‚¬â€œ24 IST).' },
       };
     }
     if (patch.defaultDurationMin !== undefined && patch.defaultDurationMin !== 45 && patch.defaultDurationMin !== 60) {

@@ -13,8 +13,10 @@ import { Modal } from '@/components/ui/Modal';
 import { Select } from '@/components/ui/Select';
 import { Tabs } from '@/components/ui/Tabs';
 import { Textarea } from '@/components/ui/Textarea';
+import { formatDateTime, formatSlot } from '@/lib/datetime';
+import { useDisplayZone } from '@/hooks/useDisplayZone';
 import { useAuth } from '@/features/auth/AuthContext';
-import { activeStaff, formatIst, humanize, statusTone } from '@/features/shared/format';
+import { activeStaff, humanize, statusTone } from '@/features/shared/format';
 import { PageHeader } from '@/features/shared/PageHeader';
 import {
   useChangeRequests,
@@ -55,6 +57,7 @@ const DIALOG_TITLES: Record<Dialog['kind'], string> = {
 };
 
 export function OpsPage() {
+  const { zone } = useDisplayZone();
   const { token } = useAuth();
   const [params, setParams] = useSearchParams();
   const tab = TABS.find((t) => t === params.get('tab')) ?? 'changes';
@@ -301,7 +304,7 @@ export function OpsPage() {
                       <Badge tone={statusTone(d.status)}>{humanize(d.status)}</Badge>
                     </div>
                     <p className="text-ink-muted">
-                      {formatIst(d.startUtc)} · {d.presenterName}
+                      {formatSlot(d.startUtc, d.endUtc, zone)} · {d.presenterName}
                       {d.attendeeNames.length > 0 && ` with ${d.attendeeNames.join(', ')}`}
                     </p>
                     {isSafeHttpUrl(d.meetingLink) && (
@@ -379,7 +382,9 @@ export function OpsPage() {
                       {humanize(n.channel)} to {n.recipientEmail}
                     </p>
                     <p className="text-ink-muted">
-                      {n.sentAt ? `Sent ${formatIst(n.sentAt)}` : `Queued ${formatIst(n.createdAt)}`}
+                      {n.sentAt
+                        ? `Sent ${formatDateTime(n.sentAt, zone)}`
+                        : `Queued ${formatDateTime(n.createdAt, zone)}`}
                     </p>
                     {n.lastError && <p className="break-words text-red-700 dark:text-red-400">{n.lastError}</p>}
                   </div>
@@ -423,7 +428,9 @@ export function OpsPage() {
                 <tbody className="divide-y divide-border">
                   {audit.map((a) => (
                     <tr key={a.id} className="align-top">
-                      <td className="whitespace-nowrap px-4 py-2.5 text-ink-muted">{formatIst(a.timestampUtc)}</td>
+                      <td className="whitespace-nowrap px-4 py-2.5 text-ink-muted">
+                        {formatDateTime(a.timestampUtc, zone)}
+                      </td>
                       <td className="px-4 py-2.5 text-ink">{names.get(a.actorId) ?? humanize(a.actorRole)}</td>
                       <td className="px-4 py-2.5 text-ink-muted">{a.action}</td>
                       <td className="break-words px-4 py-2.5 text-ink">{a.summary}</td>

@@ -8,11 +8,12 @@ import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Select } from '@/components/ui/Select';
 import { useAuth } from '@/features/auth/AuthContext';
-import { formatIst, hasStarted, humanize, isUpcoming, statusTone } from '@/features/shared/format';
+import { hasStarted, humanize, isUpcoming, statusTone } from '@/features/shared/format';
 import { PageHeader } from '@/features/shared/PageHeader';
 import { ViewProfileButton } from '@/features/profile/ViewProfileDialog';
 import { downloadIcs } from '@/lib/ics';
-import { detectUserTimezone, formatDualTime } from '@/lib/timezone';
+import { formatSlot } from '@/lib/datetime';
+import { useDisplayZone } from '@/hooks/useDisplayZone';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { isSafeHttpUrl } from '@/lib/validators';
 import { useAssignedBookings, useMarkAttendance } from '@/hooks/useEvaluations';
@@ -33,7 +34,7 @@ export function InterviewerSchedulePage() {
   const markAttendance = useMarkAttendance(token);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const timezone = user?.timezone || detectUserTimezone();
+  const { zone } = useDisplayZone();
   const isLoading = loadingBookings || loadingDemos;
   const error = bookingsError ?? demosError;
 
@@ -56,7 +57,6 @@ export function InterviewerSchedulePage() {
   }
 
   function renderBooking(b: BookingDTO) {
-    const dual = formatDualTime(b.slotStartUtc, timezone);
     return (
       <Card key={b.id} className="flex flex-wrap items-end justify-between gap-4 p-4">
         <div className="min-w-0 space-y-1 text-sm">
@@ -68,9 +68,8 @@ export function InterviewerSchedulePage() {
             <Badge tone={statusTone(b.status)}>{humanize(b.status)}</Badge>
           </div>
           <p className="text-ink">
-            {formatIst(b.slotStartUtc)} · {b.slotDurationMin} min
+            {formatSlot(b.slotStartUtc, b.slotEndUtc, zone)} · {b.slotDurationMin} min
           </p>
-          {!dual.sameAsIst && <p className="text-ink-muted">Your time: {dual.local}</p>}
           <p className="break-words text-ink-muted">Topic: {b.topicNote || 'Not specified'}</p>
           <p className="break-all text-ink-muted">{b.candidateEmail}</p>
         </div>
@@ -160,7 +159,7 @@ export function InterviewerSchedulePage() {
                   <div>
                     <p className="font-semibold text-ink">{d.title}</p>
                     <p className="text-ink-muted">
-                      {formatIst(d.startUtc)} · presented by {d.presenterName}
+                      {formatSlot(d.startUtc, d.endUtc, zone)} · presented by {d.presenterName}
                     </p>
                   </div>
                   {isSafeHttpUrl(d.meetingLink) && (

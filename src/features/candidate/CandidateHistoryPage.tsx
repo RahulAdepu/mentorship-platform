@@ -13,7 +13,8 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { isUpcoming } from '@/features/shared/format';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { getUpcomingSaturdaysIst } from '@/lib/scheduling';
-import { detectUserTimezone, formatDualTime } from '@/lib/timezone';
+import { formatDate, formatSlot } from '@/lib/datetime';
+import { useDisplayZone } from '@/hooks/useDisplayZone';
 import {
   useMyBookings,
   useMyResults,
@@ -29,8 +30,8 @@ import { useSlots } from '@/hooks/useSlots';
 type ActiveTab = 'history' | 'switch' | 'waitlist';
 
 export function CandidateHistoryPage() {
-  const { token, user } = useAuth();
-  const userTz = user?.timezone || detectUserTimezone();
+  const { token } = useAuth();
+  const { zone } = useDisplayZone();
   const saturdays = getUpcomingSaturdaysIst(4);
 
   const [tab, setTab] = useState<ActiveTab>('history');
@@ -216,9 +217,7 @@ export function CandidateHistoryPage() {
                         <p className="font-semibold text-ink">
                           {r.slotDateIst} · {r.slotLabel}
                         </p>
-                        <p className="text-xs text-ink-muted">
-                          Published {new Date(r.publishedAt).toLocaleDateString()}
-                        </p>
+                        <p className="text-xs text-ink-muted">Published {formatDate(r.publishedAt, zone)}</p>
                       </div>
                       <div className="flex items-center gap-2">
                         <Badge tone="brand">Overall: {r.overallScore.toFixed(1)} / 5</Badge>
@@ -256,15 +255,13 @@ export function CandidateHistoryPage() {
             ) : (
               <ul className="divide-y divide-border">
                 {bookings.map((b) => {
-                  const dual = formatDualTime(b.slotStartUtc, userTz);
                   return (
                     <li key={b.id} className="flex flex-wrap items-start justify-between gap-3 py-3 text-sm">
                       <div>
-                        <p className="font-semibold text-ink">
-                          {b.slotDateIst} · {b.slotLabel}
+                        <p className="font-semibold text-ink">{formatSlot(b.slotStartUtc, b.slotEndUtc, zone)}</p>
+                        <p className="text-xs text-ink-muted">
+                          {b.slotLabel} · {b.slotDurationMin} min
                         </p>
-                        <p className="text-xs text-ink-muted">{dual.ist}</p>
-                        {!dual.sameAsIst && <p className="text-xs text-ink-muted">Your time: {dual.local}</p>}
                         {b.topicNote && <p className="mt-0.5 text-xs text-ink-muted">Topic: {b.topicNote}</p>}
                         {b.cancelReason && (
                           <p className="mt-0.5 text-xs text-red-600 dark:text-red-400">Reason: {b.cancelReason}</p>
@@ -305,7 +302,7 @@ export function CandidateHistoryPage() {
                 <p className="text-sm text-ink">
                   Current booking:{' '}
                   <strong>
-                    {activeBooking.slotDateIst} · {activeBooking.slotLabel}
+                    {activeBooking.slotLabel} · {formatSlot(activeBooking.slotStartUtc, activeBooking.slotEndUtc, zone)}
                   </strong>
                 </p>
                 <Select
@@ -316,7 +313,7 @@ export function CandidateHistoryPage() {
                     { value: '', label: 'Select a slot...' },
                     ...switchCandidateSlots.map((s) => ({
                       value: s.id,
-                      label: `${s.dateIst} · ${s.label} (${s.status})`,
+                      label: `${s.label} · ${formatSlot(s.startUtc, s.endUtc, zone)} (${s.status})`,
                     })),
                   ]}
                   required
@@ -413,7 +410,7 @@ export function CandidateHistoryPage() {
                       <p className="font-medium text-ink">
                         Saturday, {w.targetDateIst} · Queue #{w.position}
                       </p>
-                      <p className="text-xs text-ink-muted">Joined {new Date(w.createdAt).toLocaleDateString()}</p>
+                      <p className="text-xs text-ink-muted">Joined {formatDate(w.createdAt, zone)}</p>
                     </div>
                     <div className="flex items-center gap-2">
                       <Badge

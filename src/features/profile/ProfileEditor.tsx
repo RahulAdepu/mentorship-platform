@@ -163,7 +163,8 @@ export function ProfileEditor({
           <Input
             label="Preferred timezone (IANA)"
             value={form.timezone}
-            placeholder="Asia/Kolkata"
+            placeholder="America/Toronto"
+            hint="For emails and reminders. Set from your browser automatically until you change it here."
             onChange={(e) => set('timezone', e.target.value)}
             error={err('timezone')}
           />

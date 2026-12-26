@@ -5,7 +5,7 @@ import { createRequestId, isSafeHttpUrl } from '@/lib/validators';
 import { CHANGE_REQUEST_TRANSITIONS, OUTCOME_LABELS, overallScore } from '@/lib/evaluations';
 import { validateMyProfile } from '../../../shared/profile';
 import { BULK_INVITE_MAX, validateEmailAddress, validatePersonName } from '../../../shared/identity';
-import { CANONICAL_TIMEZONE } from '@/lib/timezone';
+import { IST_ZONE, isSameTimeZone } from '@/lib/datetime';
 import { LocalCoreAdapter, sanitizeName, type LocalBookingRecord } from './localCoreAdapter';
 import type {
   ApiAdapter,
@@ -86,7 +86,7 @@ const average = (values: number[]) =>
   values.length ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10 : null;
 
 /**
- * Phases 6–10 on top of the Phase 1–5 core: admin controls, evaluations,
+ * Phases 6â€“10 on top of the Phase 1â€“5 core: admin controls, evaluations,
  * technical operations, the notification queue and reports.
  * Rules mirror the Worker's admin, evaluation, ops and report routes in api/src/routes.
  */
@@ -250,7 +250,7 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
       if (payload.status === 'OFFERED' && candidate) {
         this.enqueue('EMAIL', 'waitlist.offered', rec.id, candidate.email);
       }
-      this.recordAudit(actor, 'waitlist.updateStatus', 'waitlists', rec.id, `${current} → ${payload.status}`);
+      this.recordAudit(actor, 'waitlist.updateStatus', 'waitlists', rec.id, `${current} â†’ ${payload.status}`);
       return this.toWaitlistDTO(updated, true);
     });
   }
@@ -561,7 +561,7 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
         'changeRequests.update',
         'change_requests',
         rec.id,
-        status === rec.status ? 'Updated details' : `${rec.status} → ${status}`,
+        status === rec.status ? 'Updated details' : `${rec.status} â†’ ${status}`,
       );
       return this.toChangeRequestDTO(updated);
     });
@@ -904,6 +904,7 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
       if (!result.ok) return fail('VALIDATION_ERROR', result.message);
       const { fullName, timezone, ...profile } = result.data;
       const user: UserDTO = { ...actor, fullName: fullName ?? actor.fullName, timezone: timezone ?? actor.timezone };
+      if (timezone && !isSameTimeZone(timezone, actor.timezone)) user.timezoneSource = 'manual';
       this.users.set(user.id, user);
       this.profiles.set(user.id, { userId: user.id, ...profile, updatedAt: new Date().toISOString() });
       this.recordAudit(actor, 'profile.updateSelf', 'user_profile', actor.id, 'Updated own profile');
@@ -1029,7 +1030,7 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
           });
           continue;
         }
-        const user = this.createInvitedUser(actor, email.value, name.value, payload.role, CANONICAL_TIMEZONE, true);
+        const user = this.createInvitedUser(actor, email.value, name.value, payload.role, IST_ZONE, true);
         results.push({ email: email.value, fullName: name.value, outcome: 'INVITED', userId: user.id });
       }
       const count = (o: string) => results.filter((r) => r.outcome === o).length;

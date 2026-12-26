@@ -9,14 +9,15 @@ import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
 import { isUpcoming } from '@/features/shared/format';
 import { downloadIcs } from '@/lib/ics';
-import { detectUserTimezone, formatDualTime } from '@/lib/timezone';
+import { dayDifferenceHint, formatSlot, zoneAbbr } from '@/lib/datetime';
+import { useDisplayZone } from '@/hooks/useDisplayZone';
 import { useSettings } from '@/hooks/useSettings';
 import { useMyBookings, useMyResults, useMyWaitlists, useMySwitchRequests } from '@/hooks/useBookings';
 
 export function CandidateDashboardPage() {
   const { token, user } = useAuth();
   const navigate = useNavigate();
-  const userTz = user?.timezone || detectUserTimezone();
+  const { zone } = useDisplayZone();
 
   const {
     data: settings,
@@ -105,25 +106,21 @@ export function CandidateDashboardPage() {
         <Card className="border-brand-200 bg-brand-50/40 dark:border-brand-800 dark:bg-brand-950/30">
           <CardHeader
             title="Upcoming Confirmed Interview"
-            description="Dual timezone display (canonical IST + your local timezone)"
+            description={`${activeBooking.slotLabel} · ${activeBooking.slotDurationMin} min`}
             action={<CalendarCheck2 className="h-5 w-5 text-brand-600" aria-hidden="true" />}
           />
           {(() => {
-            const dual = formatDualTime(activeBooking.slotStartUtc, userTz);
+            const hint = dayDifferenceHint(activeBooking.slotStartUtc, zone);
             return (
               <div className="space-y-2 text-sm">
-                <p className="font-semibold text-ink">
-                  {activeBooking.slotDateIst} · {activeBooking.slotLabel} ({activeBooking.slotDurationMin} min)
-                </p>
-                <p className="flex items-center gap-2 text-ink">
+                <p className="flex items-center gap-2 font-semibold text-ink">
                   <Clock className="h-4 w-4 text-brand-600" aria-hidden="true" />
-                  <span>IST: {dual.ist}</span>
+                  <span>
+                    {formatSlot(activeBooking.slotStartUtc, activeBooking.slotEndUtc, zone)}{' '}
+                    {zoneAbbr(zone, activeBooking.slotStartUtc)}
+                  </span>
                 </p>
-                {!dual.sameAsIst && (
-                  <p className="text-ink-muted">
-                    Local ({userTz}): {dual.local}
-                  </p>
-                )}
+                {hint && <p className="text-xs text-ink-muted">{hint}</p>}
                 <div className="flex flex-wrap gap-2 pt-2">
                   <Button
                     size="sm"

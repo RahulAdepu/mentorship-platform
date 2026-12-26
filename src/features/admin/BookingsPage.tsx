@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CalendarPlus } from 'lucide-react';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
@@ -13,7 +13,9 @@ import { Modal } from '@/components/ui/Modal';
 import { Select } from '@/components/ui/Select';
 import { Tabs } from '@/components/ui/Tabs';
 import { useAuth } from '@/features/auth/AuthContext';
-import { activeStaff, formatIst, humanize, isUpcoming, statusTone } from '@/features/shared/format';
+import { activeStaff, humanize, isUpcoming, statusTone } from '@/features/shared/format';
+import { formatDateTime, formatSlot, formatTimeRange, groupByDay } from '@/lib/datetime';
+import { useDisplayZone } from '@/hooks/useDisplayZone';
 import { PageHeader } from '@/features/shared/PageHeader';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { ViewProfileButton } from '@/features/profile/ViewProfileDialog';
@@ -42,6 +44,7 @@ const isActiveWait = (w: WaitlistDTO) => w.status === 'WAITING' || w.status === 
 
 export function BookingsPage() {
   const { token } = useAuth();
+  const { zone } = useDisplayZone();
   const [params, setParams] = useSearchParams();
   const requested = params.get('tab');
   const tab: Tab = requested === 'waitlist' || requested === 'switches' ? requested : 'bookings';
@@ -128,13 +131,16 @@ export function BookingsPage() {
     }
   }
 
-  const bookings = bookingsData
-    .filter((b) => (filter === 'ALL' ? true : filter === 'UPCOMING' ? isUpcoming(b) : b.status === filter))
-    .sort((a, b) =>
-      filter === 'UPCOMING'
-        ? a.slotStartUtc.localeCompare(b.slotStartUtc)
-        : b.slotStartUtc.localeCompare(a.slotStartUtc),
-    );
+  const bookingDays = useMemo(() => {
+    const list = bookingsData
+      .filter((b) => (filter === 'ALL' ? true : filter === 'UPCOMING' ? isUpcoming(b) : b.status === filter))
+      .sort((a, b) =>
+        filter === 'UPCOMING'
+          ? a.slotStartUtc.localeCompare(b.slotStartUtc)
+          : b.slotStartUtc.localeCompare(a.slotStartUtc),
+      );
+    return groupByDay(list, (b) => b.slotStartUtc, zone);
+  }, [bookingsData, filter, zone]);
   const staff = activeStaff(usersData);
   const candidates = usersData.filter((u) => u.role === 'CANDIDATE' && u.status !== 'SUSPENDED');
   const dialogDate = dialog?.kind === 'book' ? dialog.dateIst : undefined;
@@ -198,58 +204,68 @@ export function BookingsPage() {
                   ]}
                 />
               </div>
-              {bookings.length === 0 ? (
+              {bookingDays.length === 0 ? (
                 <EmptyState title="No bookings here" description="Try another filter, or book a candidate yourself." />
               ) : (
-                bookings.map((b) => (
-                  <Card key={b.id} className="flex flex-wrap items-end justify-between gap-4 p-4">
-                    <div className="min-w-0 space-y-1 text-sm">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-ink">{b.candidateName}</span>
-                        <ViewProfileButton userId={b.candidateId} name={b.candidateName ?? 'Candidate'} />
-                        <Badge tone={statusTone(b.status)}>{humanize(b.status)}</Badge>
-                        {b.calendarSyncStatus === 'FAILED' && <Badge tone="danger">Calendar sync failed</Badge>}
-                      </div>
-                      <p className="text-ink-muted">
-                        {formatIst(b.slotStartUtc)} · {b.slotLabel}
-                      </p>
-                      {b.topicNote && <p className="break-words text-ink-muted">Topic: {b.topicNote}</p>}
-                      {b.cancelReason && <p className="break-words text-ink-muted">Reason: {b.cancelReason}</p>}
-                      {b.status !== 'CONFIRMED' && b.interviewerName && (
-                        <p className="text-ink-muted">Interviewer: {b.interviewerName}</p>
-                      )}
-                    </div>
-                    {b.status === 'CONFIRMED' && (
-                      <div className="flex flex-wrap items-end gap-2">
-                        <div className="w-52">
-                          <Select
-                            label="Interviewer"
-                            aria-label={`Interviewer for ${b.candidateName}`}
-                            value={b.interviewerId ?? ''}
-                            disabled={busy !== null}
-                            onChange={(e) => {
-                              const interviewerId = e.target.value || null;
-                              void change(
-                                b.id,
-                                () => assignInterviewer.mutateAsync({ bookingId: b.id, interviewerId }),
-                                interviewerId ? 'Interviewer assigned.' : 'Interviewer removed.',
-                              );
-                            }}
-                            options={[
-                              { value: '', label: 'Not assigned' },
-                              ...staff.map((u) => ({ value: u.id, label: u.fullName })),
-                              ...(b.interviewerId && !staff.some((u) => u.id === b.interviewerId)
-                                ? [{ value: b.interviewerId, label: `${b.interviewerName ?? 'Unknown'} (inactive)` }]
-                                : []),
-                            ]}
-                          />
+                bookingDays.map((day) => (
+                  <section key={day.key} aria-label={day.label} className="space-y-3">
+                    <h2 className="pt-2 text-sm font-semibold text-ink">{day.label}</h2>
+                    {day.items.map((b) => (
+                      <Card key={b.id} className="flex flex-wrap items-end justify-between gap-4 p-4">
+                        <div className="min-w-0 space-y-1 text-sm">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-ink">{b.candidateName}</span>
+                            <ViewProfileButton userId={b.candidateId} name={b.candidateName ?? 'Candidate'} />
+                            <Badge tone={statusTone(b.status)}>{humanize(b.status)}</Badge>
+                            {b.calendarSyncStatus === 'FAILED' && <Badge tone="danger">Calendar sync failed</Badge>}
+                          </div>
+                          <p className="text-ink-muted">
+                            {formatTimeRange(b.slotStartUtc, b.slotEndUtc, zone)} · {b.slotLabel}
+                          </p>
+                          {b.topicNote && <p className="break-words text-ink-muted">Topic: {b.topicNote}</p>}
+                          {b.cancelReason && <p className="break-words text-ink-muted">Reason: {b.cancelReason}</p>}
+                          {b.status !== 'CONFIRMED' && b.interviewerName && (
+                            <p className="text-ink-muted">Interviewer: {b.interviewerName}</p>
+                          )}
                         </div>
-                        <Button variant="secondary" onClick={() => open({ kind: 'cancel', booking: b })}>
-                          Cancel
-                        </Button>
-                      </div>
-                    )}
-                  </Card>
+                        {b.status === 'CONFIRMED' && (
+                          <div className="flex flex-wrap items-end gap-2">
+                            <div className="w-52">
+                              <Select
+                                label="Interviewer"
+                                aria-label={`Interviewer for ${b.candidateName}`}
+                                value={b.interviewerId ?? ''}
+                                disabled={busy !== null}
+                                onChange={(e) => {
+                                  const interviewerId = e.target.value || null;
+                                  void change(
+                                    b.id,
+                                    () => assignInterviewer.mutateAsync({ bookingId: b.id, interviewerId }),
+                                    interviewerId ? 'Interviewer assigned.' : 'Interviewer removed.',
+                                  );
+                                }}
+                                options={[
+                                  { value: '', label: 'Not assigned' },
+                                  ...staff.map((u) => ({ value: u.id, label: u.fullName })),
+                                  ...(b.interviewerId && !staff.some((u) => u.id === b.interviewerId)
+                                    ? [
+                                        {
+                                          value: b.interviewerId,
+                                          label: `${b.interviewerName ?? 'Unknown'} (inactive)`,
+                                        },
+                                      ]
+                                    : []),
+                                ]}
+                              />
+                            </div>
+                            <Button variant="secondary" onClick={() => open({ kind: 'cancel', booking: b })}>
+                              Cancel
+                            </Button>
+                          </div>
+                        )}
+                      </Card>
+                    ))}
+                  </section>
                 ))
               )}
             </div>
@@ -284,7 +300,7 @@ export function BookingsPage() {
                         {w.preferredSlotLabel && ` · prefers ${w.preferredSlotLabel}`}
                       </p>
                       {w.status === 'OFFERED' && w.offerExpiresAt && (
-                        <p className="text-ink-muted">Offer ends {formatIst(w.offerExpiresAt)}</p>
+                        <p className="text-ink-muted">Offer ends {formatDateTime(w.offerExpiresAt, zone)}</p>
                       )}
                     </div>
                     {isActiveWait(w) && (
@@ -416,7 +432,7 @@ export function BookingsPage() {
                   { value: '', label: 'Choose a slot' },
                   ...openSlots.map((s) => ({
                     value: s.id,
-                    label: `${formatIst(s.startUtc)} (${s.availableSeats} left)`,
+                    label: `${formatSlot(s.startUtc, s.endUtc, zone)} (${s.availableSeats} left)`,
                   })),
                 ]}
               />

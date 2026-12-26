@@ -14,13 +14,11 @@ import { buildCsv, downloadCsv } from '@/lib/csv';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { OUTCOME_LABELS } from '@/lib/evaluations';
 import { plural } from '@/lib/plural';
-import { CANONICAL_TIMEZONE } from '@/lib/timezone';
+import { IST_ZONE, dayKey } from '@/lib/datetime';
 import type { EvaluationOutcome, ExportKind } from '@/types/domain';
 
 function istDate(offsetDays: number): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: CANONICAL_TIMEZONE }).format(
-    new Date(Date.now() + offsetDays * 86_400_000),
-  );
+  return dayKey(Date.now() + offsetDays * 86_400_000, IST_ZONE);
 }
 
 const EXPORTS: Array<{ kind: ExportKind; label: string }> = [

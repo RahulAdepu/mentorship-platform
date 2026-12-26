@@ -5,6 +5,7 @@ import { getNavItemsForRole } from '@/app/navigation';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { DemoBanner } from '@/components/layout/DemoBanner';
+import { ZoneBar } from '@/components/layout/ZoneBar';
 import { useAuth } from '@/features/auth/AuthContext';
 import { ROLE_LABELS } from '@/lib/rbac';
 import { applyDarkMode, isDarkModeActive } from '@/lib/theme';
@@ -185,6 +186,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Button>
             </div>
           )}
+
+          {/* Which zone the times are in, with the IST switch */}
+          <div className="border-b border-border bg-surface-elevated/60 px-4 py-2 md:px-8">
+            <ZoneBar className="mx-auto w-full max-w-6xl" />
+          </div>
 
           {/* Page Content */}
           <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 pb-24 md:px-8 md:pb-8">{children}</main>

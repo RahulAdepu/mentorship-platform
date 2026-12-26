@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { detectUserTimezone } from '@/lib/timezone';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { detectBrowserTimeZone, shouldAutoUpdateTimezone } from '@/lib/datetime';
 import { apiClient } from '@/services/apiClient';
 import { queryClient } from '@/lib/queryClient';
 import type { ApiResult, RequestOtpResponse } from '@/services/contract';
@@ -53,6 +53,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserDTO | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const syncedFor = useRef<string | null>(null);
+
+  /**
+   * Profiles start on Asia/Kolkata. Once per signed-in user, adopt the browser's zone when the stored
+   * one is still that default (or was itself detected earlier), so emails and reminders use the right
+   * zone too. A zone picked in My Profile ('manual') is never touched; the server enforces the same.
+   */
+  const syncTimezone = useCallback((sessionToken: string, signedIn: UserDTO) => {
+    if (syncedFor.current === signedIn.id) return;
+    syncedFor.current = signedIn.id;
+    const browserZone = detectBrowserTimeZone();
+    if (!shouldAutoUpdateTimezone(signedIn.timezoneSource, signedIn.timezone, browserZone)) return;
+    void apiClient.syncTimezone(sessionToken, { timezone: browserZone }).then((result) => {
+      if (result.ok && result.data.applied) {
+        setUser((current) => (current?.id === result.data.user.id ? result.data.user : current));
+      }
+    });
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -69,6 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (result.ok) {
         setToken(stored);
         setUser(result.data);
+        syncTimezone(stored, result.data);
       } else {
         writeStoredToken(null);
         setToken(null);
@@ -80,27 +99,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [syncTimezone]);
 
   const requestOtp = useCallback((email: string) => {
     return apiClient.requestOtp({ email });
   }, []);
 
-  const verifyOtp = useCallback(async (email: string, code: string) => {
-    const result = await apiClient.verifyOtp({
-      email,
-      code,
-      timezone: detectUserTimezone(),
-    });
-    if (result.ok) {
-      queryClient.clear();
-      const sessionToken = COOKIE_SESSION ? COOKIE_SESSION_TOKEN : result.data.token;
-      if (!COOKIE_SESSION) writeStoredToken(sessionToken);
-      setToken(sessionToken);
-      setUser(result.data.user);
-    }
-    return result;
-  }, []);
+  const verifyOtp = useCallback(
+    async (email: string, code: string) => {
+      const result = await apiClient.verifyOtp({
+        email,
+        code,
+        timezone: detectBrowserTimeZone(),
+      });
+      if (result.ok) {
+        queryClient.clear();
+        const sessionToken = COOKIE_SESSION ? COOKIE_SESSION_TOKEN : result.data.token;
+        if (!COOKIE_SESSION) writeStoredToken(sessionToken);
+        setToken(sessionToken);
+        setUser(result.data.user);
+        syncTimezone(sessionToken, result.data.user);
+      }
+      return result;
+    },
+    [syncTimezone],
+  );
 
   const refreshSession = useCallback(async () => {
     if (!token) return;
@@ -126,6 +149,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Query keys aren't per-user; drop cached data so the next person can't see it.
     queryClient.clear();
     writeStoredToken(null);
+    syncedFor.current = null;
     setToken(null);
     setUser(null);
   }, [token]);

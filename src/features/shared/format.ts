@@ -1,5 +1,4 @@
 import type { BadgeTone } from '@/components/ui/Badge';
-import { CANONICAL_TIMEZONE, formatTimeInZone } from '@/lib/timezone';
 import type { BookingDTO, UserDTO } from '@/types/domain';
 
 /** "IN_PROGRESS" → "In progress" */
@@ -37,10 +36,6 @@ const TONES: Record<string, BadgeTone> = {
 };
 
 export const statusTone = (status: string): BadgeTone => TONES[status] ?? 'neutral';
-
-/** Browsers label this zone "GMT+5:30"; people here say IST. */
-export const formatIst = (iso: string): string =>
-  formatTimeInZone(iso, CANONICAL_TIMEZONE).replace(/GMT\+5:30$/, 'IST');
 
 export const hasStarted = (b: BookingDTO): boolean => Date.parse(b.slotStartUtc) <= Date.now();
 
