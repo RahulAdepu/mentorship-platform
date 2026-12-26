@@ -23,20 +23,45 @@ test.describe('Schedule & slots', () => {
     // Break editor validation (client side).
     await page.getByLabel('Break label').fill('');
     await page.getByRole('button', { name: 'Add break' }).click();
-    await expect(page.getByText('Enter a break label and valid IST start/end times (end after start).')).toBeVisible();
+    await expect(page.getByText('Enter a break label.')).toBeVisible();
 
-    // Server-side validation: end hour before start hour.
-    await page.getByLabel('Start hour (IST, 0–23)').fill('15');
-    await page.getByLabel('End hour (IST, 1–24)').fill('10');
+    // Template hours: end must come after start (checked before saving).
+    await page.getByLabel('Start time (IST)').selectOption('15');
+    await page.getByLabel('End time (IST)').selectOption('10');
+    await expect(page.getByText('End time must be after the start time.')).toBeVisible();
     await page.getByRole('button', { name: 'Save default template' }).click();
-    await expect(page.getByRole('alert')).toContainText('End hour must be greater than start hour');
-    await expect(page.getByRole('alert')).not.toContainText('VALIDATION_ERROR');
+    await expect(page.getByText('Default Saturday template and panel breaks saved.')).toHaveCount(0);
     await shot(page, 'schedule-validation-1280');
 
-    // Back to the saved template, add a break and save.
+    // Back to the saved template. The 12h/24h toggle relabels hours and break times.
     await page.reload();
     await waitForLoaded(page);
-    await expect(page.getByLabel('Start hour (IST, 0–23)')).toHaveValue('9');
+    await expect(page.getByLabel('Start time (IST)')).toHaveValue('9');
+    const timeFormat = page.getByRole('group', { name: 'Time format' });
+    await timeFormat.getByRole('button', { name: '24h' }).click();
+    await expect(page.getByLabel('Start time (IST)').locator('option:checked')).toHaveText('09:00');
+    await expect(page.getByTestId('break-row').filter({ hasText: 'Morning Tea Break' })).toContainText(
+      '11:00–11:15 IST',
+    );
+    await timeFormat.getByRole('button', { name: '12h' }).click();
+    await expect(page.getByLabel('Start time (IST)').locator('option:checked')).toHaveText('9 AM');
+
+    // Edit a break inline: an overlap is refused next to the row, then a rename (same times, so the
+    // generated slots below stay put) is kept.
+    await page.getByRole('button', { name: 'Edit Evening Break' }).click();
+    const editing = page.getByRole('listitem', { name: 'Editing Evening Break' });
+    await editing.getByLabel('Start for Evening Break').fill('13:30');
+    await editing.getByLabel('End for Evening Break').fill('13:45');
+    await editing.getByRole('button', { name: 'Save break' }).click();
+    await expect(editing.getByRole('alert')).toHaveText('Overlaps Lunch Break (1–2 PM IST).');
+    await editing.getByLabel('Label for Evening Break').fill('Evening Stretch');
+    await editing.getByLabel('Start for Evening Break').fill('17:00');
+    await editing.getByLabel('End for Evening Break').fill('17:15');
+    await editing.getByLabel('End for Evening Break').press('Enter');
+    await expect(page.getByTestId('break-row').filter({ hasText: 'Evening Stretch' })).toContainText('5–5:15 PM IST');
+    await expect(page.getByTestId('unsaved-hint')).toBeVisible();
+
+    // Add a break and save the template.
     await page.getByLabel('Break label').fill('Panel Sync');
     await page.getByLabel('Start (IST)').fill('18:00');
     await page.getByLabel('End (IST)').fill('18:15');
@@ -44,6 +69,10 @@ test.describe('Schedule & slots', () => {
     await expect(page.getByText('Panel Sync')).toBeVisible();
     await page.getByRole('button', { name: 'Save default template' }).click();
     await expect(page.getByText('Default Saturday template and panel breaks saved.')).toBeVisible();
+    await expect(page.getByTestId('unsaved-hint')).toHaveCount(0);
+    await page.reload();
+    await waitForLoaded(page);
+    await expect(page.getByTestId('break-row').filter({ hasText: 'Evening Stretch' })).toContainText('5–5:15 PM IST');
 
     // Generate the Saturday candidates see first.
     await expect(page.getByLabel('Select Saturday (IST)')).toHaveValue(SATURDAY!);

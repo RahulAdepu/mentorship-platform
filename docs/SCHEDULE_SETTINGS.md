@@ -1,0 +1,90 @@
+# Schedule Settings
+
+How admins (Founder, Co-Founder) set up Saturdays on **Admin → Schedule & Slots**, what the page checks, and
+why it works this way. Code: `src/features/booking/ScheduleManagerPage.tsx`, `src/lib/scheduling.ts`
+(`validateBreakDraft`), `src/lib/datetime.ts` (`formatHourOfDay`, `formatIstMinutesRange`).
+
+## Seats per slot
+
+- New slots get **one seat** (`defaultCapacityPerSlot: 1`, in `api/src/services/settings.ts` and
+  `src/services/schema.ts`). Interviews are one-to-one; a slot with more seats is the exception.
+- To allow more people in a slot: change **Default capacity / slot** in the template (affects Saturdays
+  generated afterwards) or press **+** on a slot in the timeline. **−** is disabled at one seat, and never
+  goes below the seats already booked.
+- Existing Saturdays keep the capacity they were generated with; the default only applies to new slots.
+
+## What candidates see
+
+Candidates see a slot's state, not a seat count:
+
+| Badge         | Meaning                                                |
+| ------------- | ------------------------------------------------------ |
+| **Available** | Open and bookable                                      |
+| **Full**      | Every seat is taken                                    |
+| **Closed**    | Past the booking deadline                              |
+| BLOCKED       | Blocked by an admin (shown with an Unavailable button) |
+
+Admins still see seats: "0/2 booked" in the timeline, "(1 seat left)" in **Book for a candidate**.
+
+## Default Saturday template
+
+**Start time (IST)** and **End time (IST)** are dropdowns of whole hours (start 0–22, end 1–24; stored as
+hour numbers). End must be after start: the error shows under End time and nothing is saved.
+
+### 12h / 24h toggle
+
+The **12h | 24h** switch in the card's top-right corner changes how template times are written:
+
+| 12h              | 24h             |
+| ---------------- | --------------- |
+| 9 AM             | 09:00           |
+| 12 PM            | 12:00           |
+| 12 AM (midnight) | 24:00 (end)     |
+| 11–11:15 AM IST  | 11:00–11:15 IST |
+
+It only changes labels (hour dropdowns and the break list), never the stored values. The choice is kept per
+browser in `localStorage` (`miop_schedule_hour_cycle_v1`); 12h is the default. The break time inputs use the
+browser's own time picker.
+
+## Panel break windows
+
+Breaks are blocked out of every generated Saturday (no slot overlaps them).
+
+- **Add:** fill Break label, Start (IST), End (IST) and press **Add break** (or Enter).
+- **Edit:** press the pencil on a row (`Edit <label>`). The row turns into label, start and end fields with
+  **Save break** / **Cancel**. Enter saves the row, Escape cancels. One row is edited at a time; opening
+  another discards the first.
+- **Remove:** the trash button.
+
+Adding, editing and removing change the page's draft only. **An "Unsaved changes" note appears next to Save
+default template until you press it**; reloading the page discards the draft.
+
+### Rules (same for add and edit)
+
+| Rule                                             | Message                                               |
+| ------------------------------------------------ | ----------------------------------------------------- |
+| Label required (spaces trimmed, runs collapsed)  | Enter a break label.                                  |
+| Label at most 40 characters                      | Keep the break label to 40 characters or fewer.       |
+| Both times present                               | Enter a start and end time.                           |
+| End after start                                  | The break must end after it starts.                   |
+| Inside the day window (start time … end time)    | The break must fall within the day (9 AM – 8 PM IST). |
+| No overlap with another break (touching is fine) | Overlaps Lunch Break (1–2 PM IST).                    |
+| At most 12 breaks (add only)                     | You can have at most 12 breaks.                       |
+
+Errors appear next to the row (or under the add form). The list always stays sorted by start time. If you
+narrow the day so an existing break falls outside it, saving is refused with a message naming the break.
+
+The API (`api/src/routes/settings.ts`) independently checks ids, labels (≤ 60 characters), 0–1440 minute
+bounds, end after start, at most 12 breaks and end hour after start hour; the stricter UI rules keep admins
+from saving templates that would generate odd days.
+
+## Decisions
+
+- **One seat by default.** Most interviews are one candidate with one panel; extra seats are opt-in per
+  slot or per template.
+- **"Available" instead of "N left".** A seat count invites candidates to read it as scarcity (or confusion
+  when it says "2 left" for a one-person interview); they only need to know whether they can book.
+- **Breaks edit the draft, not the server.** Matches the rest of the template form: one Save, one audit entry,
+  and nothing half-applied.
+- **Hour dropdowns instead of number fields.** Only whole hours are valid, and a dropdown can show 12h or 24h
+  labels without changing the stored integer.

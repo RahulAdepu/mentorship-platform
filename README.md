@@ -119,3 +119,4 @@ See [docs/DATA_MIGRATION.md](docs/DATA_MIGRATION.md) for full instructions.
 | [API Contract](docs/API_CONTRACT.md)     | API endpoint reference                        |
 | [Test Plan](docs/TEST_PLAN.md)           | Test coverage and verification log            |
 | [Deployment](docs/DEPLOYMENT.md)         | Vercel + Cloudflare Workers deployment        |
+| [Schedule](docs/SCHEDULE_SETTINGS.md)    | Seats per slot, panel breaks, 12h/24h times   |

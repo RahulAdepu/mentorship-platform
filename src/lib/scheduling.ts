@@ -1,3 +1,5 @@
+import { formatHourOfDay, formatIstMinutesRange, type HourCycle } from './datetime';
+
 export interface BreakWindow {
   id: string;
   label: string;
@@ -34,6 +36,56 @@ export function parseHHMMToMinutes(hhmm: string): number | null {
   const m = Number(match[2]);
   if (h < 0 || h > 23 || m < 0 || m > 59) return null;
   return h * 60 + m;
+}
+
+export const BREAK_LABEL_MAX = 40;
+
+export interface BreakDraft {
+  label: string;
+  /** "HH:MM" IST, as a time input gives it. */
+  start: string;
+  end: string;
+}
+
+/**
+ * Checks a break being added or edited in the template editor: a label (trimmed, at most 40
+ * characters), an end after the start, inside the day window, and no overlap with the other breaks
+ * (`excludeId` is the break being edited). Returns the clean values or a message to show by the row.
+ */
+export function validateBreakDraft(
+  draft: BreakDraft,
+  others: readonly BreakWindow[],
+  window: { windowStartHourIst: number; windowEndHourIst: number },
+  options: { excludeId?: string; cycle?: HourCycle } = {},
+): { ok: true; value: Omit<BreakWindow, 'id'> } | { ok: false; error: string } {
+  const cycle = options.cycle ?? '12h';
+  const label = draft.label.trim().replace(/\s+/g, ' ');
+  if (!label) return { ok: false, error: 'Enter a break label.' };
+  if (label.length > BREAK_LABEL_MAX) {
+    return { ok: false, error: `Keep the break label to ${BREAK_LABEL_MAX} characters or fewer.` };
+  }
+  const startMinuteIst = parseHHMMToMinutes(draft.start);
+  const endMinuteIst = parseHHMMToMinutes(draft.end);
+  if (startMinuteIst === null || endMinuteIst === null) return { ok: false, error: 'Enter a start and end time.' };
+  if (endMinuteIst <= startMinuteIst) return { ok: false, error: 'The break must end after it starts.' };
+  const dayStart = window.windowStartHourIst * 60;
+  const dayEnd = window.windowEndHourIst * 60;
+  if (startMinuteIst < dayStart || endMinuteIst > dayEnd) {
+    return {
+      ok: false,
+      error: `The break must fall within the day (${formatHourOfDay(window.windowStartHourIst, cycle)} – ${formatHourOfDay(window.windowEndHourIst, cycle)} IST).`,
+    };
+  }
+  const clash = others.find(
+    (b) => b.id !== options.excludeId && startMinuteIst < b.endMinuteIst && b.startMinuteIst < endMinuteIst,
+  );
+  if (clash) {
+    return {
+      ok: false,
+      error: `Overlaps ${clash.label} (${formatIstMinutesRange(clash.startMinuteIst, clash.endMinuteIst, cycle)}).`,
+    };
+  }
+  return { ok: true, value: { label, startMinuteIst, endMinuteIst } };
 }
 
 /**

@@ -1,5 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import { CalendarCog, Coffee, Lock, Plus, RefreshCw, Trash2, Unlock } from 'lucide-react';
+import { useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { CalendarCog, Coffee, Lock, Pencil, Plus, RefreshCw, Trash2, Unlock } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -10,16 +10,25 @@ import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
-import { getUpcomingSaturdaysIst, isSaturdayIst, parseHHMMToMinutes } from '@/lib/scheduling';
+import {
+  BREAK_LABEL_MAX,
+  getUpcomingSaturdaysIst,
+  isSaturdayIst,
+  validateBreakDraft,
+  type BreakDraft,
+} from '@/lib/scheduling';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { plural } from '@/lib/plural';
 import {
   IST_ZONE,
   dayDifferenceHint,
   formatDay,
+  formatHourOfDay,
   formatIstMinutesRange,
+  formatMinutes24,
   formatTimeRange,
   groupByDay,
+  type HourCycle,
 } from '@/lib/datetime';
 import { useDisplayZone } from '@/hooks/useDisplayZone';
 import { useSettings, useUpdateSettings } from '@/hooks/useSettings';
@@ -27,6 +36,68 @@ import { useSlots, useGenerateSlots, useUpdateSlot } from '@/hooks/useSlots';
 import type { PanelBreakSetting, PlatformSettings } from '@/types/domain';
 
 const saturdayLabel = (dateIst: string) => formatDay(`${dateIst}T12:00:00+05:30`, IST_ZONE, 'long');
+
+const MAX_BREAKS = 12;
+
+/** The settings the template form saves; the draft differs from the server when any of these do. */
+const TEMPLATE_KEYS = [
+  'windowStartHourIst',
+  'windowEndHourIst',
+  'defaultDurationMin',
+  'bufferMinutes',
+  'defaultCapacityPerSlot',
+  'cancelCutoffHours',
+  'bookingDeadlineHours',
+  'maxActiveBookingsPerCandidate',
+  'defaultBreaks',
+] as const satisfies readonly (keyof PlatformSettings)[];
+
+function pickTemplate(s: PlatformSettings) {
+  return Object.fromEntries(TEMPLATE_KEYS.map((k) => [k, s[k]])) as Pick<
+    PlatformSettings,
+    (typeof TEMPLATE_KEYS)[number]
+  >;
+}
+
+export const HOUR_CYCLE_KEY = 'miop_schedule_hour_cycle_v1';
+
+function readHourCycle(): HourCycle {
+  try {
+    return localStorage.getItem(HOUR_CYCLE_KEY) === '24h' ? '24h' : '12h';
+  } catch {
+    return '12h';
+  }
+}
+
+function writeHourCycle(cycle: HourCycle): void {
+  try {
+    localStorage.setItem(HOUR_CYCLE_KEY, cycle);
+  } catch {
+    // Storage can be unavailable (private mode); the toggle still works for this page view.
+  }
+}
+
+const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+function HourCycleToggle({ value, onChange }: { value: HourCycle; onChange: (cycle: HourCycle) => void }) {
+  return (
+    <div role="group" aria-label="Time format" className="inline-flex rounded-md border border-border bg-surface p-0.5">
+      {(['12h', '24h'] as const).map((cycle) => (
+        <button
+          key={cycle}
+          type="button"
+          aria-pressed={value === cycle}
+          onClick={() => onChange(cycle)}
+          className={`h-8 min-w-[2.75rem] rounded px-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+            value === cycle ? 'bg-brand-600 text-white' : 'text-ink-muted hover:bg-surface-muted'
+          }`}
+        >
+          {cycle}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function ScheduleManagerPage() {
   const { token } = useAuth();
@@ -45,6 +116,18 @@ export function ScheduleManagerPage() {
   const [newBreakLabel, setNewBreakLabel] = useState('');
   const [newBreakStart, setNewBreakStart] = useState('15:30');
   const [newBreakEnd, setNewBreakEnd] = useState('15:45');
+  const [addBreakError, setAddBreakError] = useState<string | null>(null);
+
+  // Inline edit of one break row at a time
+  const [editingBreakId, setEditingBreakId] = useState<string | null>(null);
+  const [breakEdit, setBreakEdit] = useState<BreakDraft>({ label: '', start: '', end: '' });
+  const [editBreakError, setEditBreakError] = useState<string | null>(null);
+
+  const [hourCycle, setHourCycleState] = useState<HourCycle>(readHourCycle);
+  function setHourCycle(cycle: HourCycle) {
+    setHourCycleState(cycle);
+    writeHourCycle(cycle);
+  }
 
   const {
     data: serverSettings,
@@ -62,6 +145,15 @@ export function ScheduleManagerPage() {
   // Use draft if the user has edited locally; otherwise use server data
   const settings = settingsDraft ?? serverSettings ?? null;
   const slotDays = useMemo(() => groupByDay(slots, (s) => s.startUtc, zone), [slots, zone]);
+
+  const hasUnsavedChanges =
+    !!settingsDraft &&
+    !!serverSettings &&
+    JSON.stringify(pickTemplate(settingsDraft)) !== JSON.stringify(pickTemplate(serverSettings));
+  const windowError =
+    settings && settings.windowEndHourIst <= settings.windowStartHourIst
+      ? 'End time must be after the start time.'
+      : undefined;
 
   const loading = settingsLoading || slotsLoading;
   const loadError = settingsError ?? slotsError;
@@ -97,54 +189,99 @@ export function ScheduleManagerPage() {
     if (!settings) return;
     setError(null);
     setStatusMsg(null);
-    updateSettingsMutation.mutate(
-      {
-        windowStartHourIst: settings.windowStartHourIst,
-        windowEndHourIst: settings.windowEndHourIst,
-        defaultDurationMin: settings.defaultDurationMin,
-        bufferMinutes: settings.bufferMinutes,
-        defaultCapacityPerSlot: settings.defaultCapacityPerSlot,
-        cancelCutoffHours: settings.cancelCutoffHours,
-        bookingDeadlineHours: settings.bookingDeadlineHours,
-        maxActiveBookingsPerCandidate: settings.maxActiveBookingsPerCandidate,
-        defaultBreaks: settings.defaultBreaks,
+    if (windowError) return; // shown under End time
+    const dayStart = settings.windowStartHourIst * 60;
+    const dayEnd = settings.windowEndHourIst * 60;
+    const outside = settings.defaultBreaks.find((b) => b.startMinuteIst < dayStart || b.endMinuteIst > dayEnd);
+    if (outside) {
+      setError(
+        `${outside.label} (${formatIstMinutesRange(outside.startMinuteIst, outside.endMinuteIst, hourCycle)}) falls outside the day. Edit or remove it, or widen the hours.`,
+      );
+      return;
+    }
+    updateSettingsMutation.mutate(pickTemplate(settings), {
+      onSuccess: (data) => {
+        setSettingsDraft(data);
+        setStatusMsg('Default Saturday template and panel breaks saved.');
       },
-      {
-        onSuccess: (data) => {
-          setSettingsDraft(data);
-          setStatusMsg('Default Saturday template and panel breaks saved.');
-        },
-        onError: (err) => setError(getErrorMessage(err)),
-      },
-    );
+      onError: (err) => setError(getErrorMessage(err)),
+    });
   }
+
+  const sortBreaks = (list: PanelBreakSetting[]) => [...list].sort((a, b) => a.startMinuteIst - b.startMinuteIst);
 
   function handleAddBreak() {
     if (!settings) return;
-    const startMin = parseHHMMToMinutes(newBreakStart);
-    const endMin = parseHHMMToMinutes(newBreakEnd);
-    if (!newBreakLabel.trim() || startMin === null || endMin === null || endMin <= startMin) {
-      setError('Enter a break label and valid IST start/end times (end after start).');
+    if (settings.defaultBreaks.length >= MAX_BREAKS) {
+      setAddBreakError(`You can have at most ${MAX_BREAKS} breaks.`);
       return;
     }
-    const nextBreak: PanelBreakSetting = {
-      id: `brk_${Date.now()}`,
-      label: newBreakLabel.trim(),
-      startMinuteIst: startMin,
-      endMinuteIst: endMin,
-    };
-    setError(null);
+    const result = validateBreakDraft(
+      { label: newBreakLabel, start: newBreakStart, end: newBreakEnd },
+      settings.defaultBreaks,
+      settings,
+      { cycle: hourCycle },
+    );
+    if (!result.ok) {
+      setAddBreakError(result.error);
+      return;
+    }
+    setAddBreakError(null);
     editSettings({
-      defaultBreaks: [...settings.defaultBreaks, nextBreak].sort((a, b) => a.startMinuteIst - b.startMinuteIst),
+      defaultBreaks: sortBreaks([...settings.defaultBreaks, { id: `brk_${Date.now()}`, ...result.value }]),
     });
     setNewBreakLabel('');
   }
 
   function handleRemoveBreak(id: string) {
     if (!settings) return;
+    if (editingBreakId === id) handleCancelEditBreak();
     editSettings({
       defaultBreaks: settings.defaultBreaks.filter((b) => b.id !== id),
     });
+  }
+
+  function handleStartEditBreak(brk: PanelBreakSetting) {
+    setEditingBreakId(brk.id);
+    setBreakEdit({
+      label: brk.label,
+      start: formatMinutes24(brk.startMinuteIst),
+      end: formatMinutes24(Math.min(brk.endMinuteIst, 23 * 60 + 59)),
+    });
+    setEditBreakError(null);
+  }
+
+  function handleCancelEditBreak() {
+    setEditingBreakId(null);
+    setEditBreakError(null);
+  }
+
+  function handleSaveEditBreak() {
+    if (!settings || !editingBreakId) return;
+    const result = validateBreakDraft(breakEdit, settings.defaultBreaks, settings, {
+      excludeId: editingBreakId,
+      cycle: hourCycle,
+    });
+    if (!result.ok) {
+      setEditBreakError(result.error);
+      return;
+    }
+    editSettings({
+      defaultBreaks: sortBreaks(
+        settings.defaultBreaks.map((b) => (b.id === editingBreakId ? { ...b, ...result.value } : b)),
+      ),
+    });
+    handleCancelEditBreak();
+  }
+
+  function handleEditBreakKeyDown(e: KeyboardEvent<HTMLElement>) {
+    if (e.key === 'Enter') {
+      e.preventDefault(); // never submit the template form from here
+      handleSaveEditBreak();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      handleCancelEditBreak();
+    }
   }
 
   function handleGenerateFromTemplate(replaceExisting: boolean) {
@@ -278,25 +415,28 @@ export function ScheduleManagerPage() {
             <CardHeader
               title="Default Saturday Template & Panel Breaks"
               description="Customize hours (IST), duration, buffers, and default breaks before generating any Saturday."
-              action={<CalendarCog className="h-5 w-5 text-brand-600" aria-hidden="true" />}
+              className="flex-nowrap"
+              action={
+                <div className="flex shrink-0 items-center gap-2">
+                  <CalendarCog className="hidden h-5 w-5 text-brand-600 sm:block" aria-hidden="true" />
+                  <HourCycleToggle value={hourCycle} onChange={setHourCycle} />
+                </div>
+              }
             />
             <form onSubmit={handleSaveTemplate} className="space-y-5">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <Input
-                  label="Start hour (IST, 0–23)"
-                  type="number"
-                  min={0}
-                  max={22}
-                  value={settings.windowStartHourIst}
+                <Select
+                  label="Start time (IST)"
+                  value={String(settings.windowStartHourIst)}
                   onChange={(e) => editSettings({ windowStartHourIst: Number(e.target.value) })}
+                  options={range(0, 22).map((h) => ({ value: String(h), label: formatHourOfDay(h, hourCycle) }))}
                 />
-                <Input
-                  label="End hour (IST, 1–24)"
-                  type="number"
-                  min={1}
-                  max={24}
-                  value={settings.windowEndHourIst}
+                <Select
+                  label="End time (IST)"
+                  value={String(settings.windowEndHourIst)}
                   onChange={(e) => editSettings({ windowEndHourIst: Number(e.target.value) })}
+                  options={range(1, 24).map((h) => ({ value: String(h), label: formatHourOfDay(h, hourCycle) }))}
+                  error={windowError}
                 />
                 <Select
                   label="Slot duration"
@@ -367,37 +507,113 @@ export function ScheduleManagerPage() {
                   <p className="mb-3 text-xs text-ink-muted">No breaks configured.</p>
                 ) : (
                   <ul className="mb-3 space-y-2">
-                    {settings.defaultBreaks.map((brk) => (
-                      <li
-                        key={brk.id}
-                        data-testid="break-row"
-                        className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface-elevated px-3 py-2 text-sm"
-                      >
-                        {/* Label and time stack on phones and sit side by side from sm up; the delete
-                            button never wraps onto its own line. */}
-                        <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-baseline sm:gap-2">
-                          <span className="break-words font-medium text-ink">{brk.label}</span>
-                          <span className="whitespace-nowrap text-xs text-ink-muted">
-                            {formatIstMinutesRange(brk.startMinuteIst, brk.endMinuteIst)}
-                          </span>
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="shrink-0"
-                          aria-label={`Remove ${brk.label}`}
-                          onClick={() => handleRemoveBreak(brk.id)}
+                    {settings.defaultBreaks.map((brk) =>
+                      editingBreakId === brk.id ? (
+                        <li
+                          key={brk.id}
+                          data-testid="break-row"
+                          aria-label={`Editing ${brk.label}`}
+                          className="space-y-2 rounded-lg border border-brand-600/50 bg-surface-elevated px-3 py-2 text-sm"
+                          onKeyDown={handleEditBreakKeyDown}
                         >
-                          <Trash2 className="h-4 w-4 text-red-600 dark:text-red-400" aria-hidden="true" />
-                        </Button>
-                      </li>
-                    ))}
+                          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_8rem_8rem]">
+                            <Input
+                              label="Label"
+                              aria-label={`Label for ${brk.label}`}
+                              maxLength={BREAK_LABEL_MAX + 20}
+                              autoFocus
+                              value={breakEdit.label}
+                              aria-invalid={editBreakError ? 'true' : undefined}
+                              aria-describedby={editBreakError ? `break-edit-error-${brk.id}` : undefined}
+                              onChange={(e) => setBreakEdit((d) => ({ ...d, label: e.target.value }))}
+                            />
+                            <div className="grid grid-cols-2 gap-2 sm:contents">
+                              <Input
+                                label="Start"
+                                aria-label={`Start for ${brk.label}`}
+                                type="time"
+                                value={breakEdit.start}
+                                onChange={(e) => setBreakEdit((d) => ({ ...d, start: e.target.value }))}
+                              />
+                              <Input
+                                label="End"
+                                aria-label={`End for ${brk.label}`}
+                                type="time"
+                                value={breakEdit.end}
+                                onChange={(e) => setBreakEdit((d) => ({ ...d, end: e.target.value }))}
+                              />
+                            </div>
+                          </div>
+                          {editBreakError && (
+                            <p
+                              id={`break-edit-error-${brk.id}`}
+                              role="alert"
+                              className="text-xs font-medium text-red-600 dark:text-red-400"
+                            >
+                              {editBreakError}
+                            </p>
+                          )}
+                          <div className="flex justify-end gap-2">
+                            <Button variant="ghost" size="sm" onClick={handleCancelEditBreak}>
+                              Cancel
+                            </Button>
+                            <Button variant="secondary" size="sm" onClick={handleSaveEditBreak}>
+                              Save break
+                            </Button>
+                          </div>
+                        </li>
+                      ) : (
+                        <li
+                          key={brk.id}
+                          data-testid="break-row"
+                          className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface-elevated px-3 py-2 text-sm"
+                        >
+                          {/* Label and time stack on phones and sit side by side from sm up; the edit
+                              and delete buttons never wrap onto their own line. */}
+                          <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-baseline sm:gap-2">
+                            <span className="break-words font-medium text-ink">{brk.label}</span>
+                            <span className="whitespace-nowrap text-xs text-ink-muted">
+                              {formatIstMinutesRange(brk.startMinuteIst, brk.endMinuteIst, hourCycle)}
+                            </span>
+                          </div>
+                          <div className="flex shrink-0 items-center">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="shrink-0 px-2.5"
+                              aria-label={`Edit ${brk.label}`}
+                              onClick={() => handleStartEditBreak(brk)}
+                            >
+                              <Pencil className="h-4 w-4 text-ink-muted" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="shrink-0 px-2.5"
+                              aria-label={`Remove ${brk.label}`}
+                              onClick={() => handleRemoveBreak(brk.id)}
+                            >
+                              <Trash2 className="h-4 w-4 text-red-600 dark:text-red-400" aria-hidden="true" />
+                            </Button>
+                          </div>
+                        </li>
+                      ),
+                    )}
                   </ul>
                 )}
-                <div className="grid gap-2 sm:grid-cols-4">
+                <div
+                  className="grid gap-2 sm:grid-cols-4"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') {
+                      e.preventDefault(); // Enter adds the break instead of saving the whole template
+                      handleAddBreak();
+                    }
+                  }}
+                >
                   <Input
                     label="Break label"
                     placeholder="e.g. Afternoon Stretch"
+                    maxLength={BREAK_LABEL_MAX + 20}
                     value={newBreakLabel}
                     onChange={(e) => setNewBreakLabel(e.target.value)}
                   />
@@ -424,9 +640,19 @@ export function ScheduleManagerPage() {
                     </Button>
                   </div>
                 </div>
+                {addBreakError && (
+                  <p role="alert" className="mt-2 text-xs font-medium text-red-600 dark:text-red-400">
+                    {addBreakError}
+                  </p>
+                )}
               </div>
 
-              <div className="flex justify-end">
+              <div className="flex flex-wrap items-center justify-end gap-3">
+                {hasUnsavedChanges && (
+                  <p data-testid="unsaved-hint" className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                    Unsaved changes. Save the template to apply them.
+                  </p>
+                )}
                 <Button type="submit" isLoading={saving}>
                   Save default template
                 </Button>
