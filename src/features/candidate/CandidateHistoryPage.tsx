@@ -203,7 +203,7 @@ export function CandidateHistoryPage() {
           {/* Published Results */}
           <Card>
             <CardHeader
-              title="Published Ratings & Feedback"
+              title="Published ratings & feedback"
               description="Private internal interviewer notes and unpublished drafts are strictly excluded."
             />
             {results.length === 0 ? (
@@ -246,7 +246,7 @@ export function CandidateHistoryPage() {
 
           {/* Booking History */}
           <Card>
-            <CardHeader title="Interview Booking History" description="All your past and active bookings." />
+            <CardHeader title="Interview booking history" description="All your past and active bookings." />
             {bookings.length === 0 ? (
               <EmptyState
                 title="No bookings yet"
@@ -335,7 +335,7 @@ export function CandidateHistoryPage() {
           </Card>
 
           <Card>
-            <CardHeader title="My Slot-Switch Requests" />
+            <CardHeader title="My slot-switch requests" />
             {switches.length === 0 ? (
               <p className="text-sm text-ink-muted">No slot-switch requests submitted.</p>
             ) : (
@@ -380,7 +380,7 @@ export function CandidateHistoryPage() {
         <div className="space-y-6">
           <Card>
             <CardHeader
-              title="Join Saturday Waiting List"
+              title="Join a Saturday waiting list"
               description="Get queued in FIFO order when your preferred Saturday reaches capacity."
             />
             <form onSubmit={handleJoinWaitlist} className="flex flex-wrap items-end gap-3">
@@ -399,7 +399,7 @@ export function CandidateHistoryPage() {
           </Card>
 
           <Card>
-            <CardHeader title="My Waitlist Entries" />
+            <CardHeader title="My waitlist entries" />
             {waitlists.length === 0 ? (
               <p className="text-sm text-ink-muted">You are not on any waiting list.</p>
             ) : (

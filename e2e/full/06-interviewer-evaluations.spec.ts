@@ -102,7 +102,7 @@ test.describe('Interviewer schedule and scorecards', () => {
     await expect(asha.page.getByText('PRESENT', { exact: true })).toBeVisible();
     await shot(asha.page, 'candidate-results-1280');
     await asha.page.getByRole('link', { name: 'Candidate Home' }).click();
-    await expect(asha.page.getByText('Latest Published Feedback')).toBeVisible();
+    await expect(asha.page.getByText('Latest published feedback')).toBeVisible();
     await expect(asha.page.getByText(FEEDBACK)).toBeVisible();
     expect(await asha.page.content()).not.toContain('PRIVATE-NOTE');
 

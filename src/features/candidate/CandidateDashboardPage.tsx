@@ -68,7 +68,7 @@ export function CandidateDashboardPage() {
           </p>
         </div>
         <Badge tone={settings?.bookingsOpen ? 'success' : 'danger'}>
-          Bookings {settings?.bookingsOpen ? 'OPEN' : 'CLOSED'}
+          {settings?.bookingsOpen ? 'Bookings open' : 'Bookings closed'}
         </Badge>
       </div>
 
@@ -82,7 +82,7 @@ export function CandidateDashboardPage() {
       {/* KPI Strip */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Card className="p-4">
-          <p className="text-xs font-medium text-ink-muted">Active Booking</p>
+          <p className="text-xs font-medium text-ink-muted">Active booking</p>
           <p className="mt-1 text-2xl font-bold text-ink">{activeBooking ? 1 : 0}</p>
         </Card>
         <Card className="p-4">
@@ -90,7 +90,7 @@ export function CandidateDashboardPage() {
           <p className="mt-1 text-2xl font-bold text-ink">{completedCount}</p>
         </Card>
         <Card className="p-4">
-          <p className="text-xs font-medium text-ink-muted">Published Results</p>
+          <p className="text-xs font-medium text-ink-muted">Published results</p>
           <p className="mt-1 text-2xl font-bold text-brand-600 dark:text-brand-400">{results.length}</p>
         </Card>
         <Card className="p-4">
@@ -170,7 +170,7 @@ export function CandidateDashboardPage() {
       {/* Latest Published Result Preview */}
       <Card>
         <CardHeader
-          title="Latest Published Feedback"
+          title="Latest published feedback"
           description="Only ratings formally published by the mentorship team appear here."
           action={
             <Button
