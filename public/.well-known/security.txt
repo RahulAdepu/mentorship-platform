@@ -1,0 +1,7 @@
+# Security contact for the Mentorship Interview Platform (RFC 9116).
+# Please report vulnerabilities privately; see Policy for scope and safe-harbour terms.
+Contact: https://github.com/RahulAdepu
+Expires: 2027-12-25T23:59:59.000Z
+Preferred-Languages: en
+Canonical: https://mentorship-platform-gilt.vercel.app/.well-known/security.txt
+Policy: https://github.com/RahulAdepu/mentorship-platform/blob/main/docs/SECURITY.md

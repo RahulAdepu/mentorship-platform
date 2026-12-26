@@ -5,9 +5,11 @@ import { ErrorBoundary } from '@/components/feedback/ErrorBoundary';
 import { LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
 import { DisplayZoneProvider } from '@/components/layout/DisplayZoneProvider';
+import { SiteFooter } from '@/components/layout/SiteFooter';
 import { queryClient } from '@/lib/queryClient';
 import { AuthProvider, useAuth } from '@/features/auth/AuthContext';
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute';
+import { LegalRoutes } from '@/features/legal/LegalRoutes';
 import { getHomeRouteForRole } from '@/lib/rbac';
 import type { Role } from '@/types/domain';
 import { pages } from './pages';
@@ -57,11 +59,16 @@ export function App() {
                 <Route
                   path="/login"
                   element={
-                    <Suspense fallback={<PageFallback />}>
-                      <pages.LoginPage />
-                    </Suspense>
+                    <>
+                      <Suspense fallback={<PageFallback />}>
+                        <pages.LoginPage />
+                      </Suspense>
+                      <SiteFooter />
+                    </>
                   }
                 />
+                {/* Terms, privacy and other policies: public, no sign-in needed (src/features/legal). */}
+                <Route path="/legal/*" element={<LegalRoutes />} />
                 {PAGES.map(({ path, element, roles }) => (
                   <Route
                     key={path}

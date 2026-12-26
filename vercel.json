@@ -8,7 +8,7 @@
     { "source": "/api/:path*", "destination": "https://mentorship-api-staging.adepurahul04.workers.dev/api/:path*" },
     { "source": "/auth/:path*", "destination": "https://mentorship-api-staging.adepurahul04.workers.dev/auth/:path*" },
     { "source": "/health", "destination": "https://mentorship-api-staging.adepurahul04.workers.dev/health" },
-    { "source": "/((?!assets|api|auth|health).*)", "destination": "/index.html" }
+    { "source": "/((?!assets|api|auth|health|\\.well-known|robots\\.txt).*)", "destination": "/index.html" }
   ],
   "headers": [
     {

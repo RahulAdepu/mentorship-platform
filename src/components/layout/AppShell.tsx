@@ -5,6 +5,7 @@ import { getNavItemsForRole } from '@/app/navigation';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { DemoBanner } from '@/components/layout/DemoBanner';
+import { SiteFooter } from '@/components/layout/SiteFooter';
 import { ZoneBar } from '@/components/layout/ZoneBar';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useAccessRequestSummary } from '@/hooks/useAccessRequests';
@@ -214,6 +215,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
           {/* Page Content */}
           <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 pb-24 md:px-8 md:pb-8">{children}</main>
+          <SiteFooter className="pb-24 md:pb-5" />
         </div>
       </div>
 

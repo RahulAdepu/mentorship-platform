@@ -1,0 +1,6 @@
+# Invitation-only platform: nothing here is meant for search results except the public policies,
+# which live on the same single-page app.
+User-agent: *
+Disallow: /api/
+Disallow: /auth/
+Allow: /
