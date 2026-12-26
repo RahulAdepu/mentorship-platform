@@ -112,3 +112,42 @@ test('every role edits their own profile on the My Profile tab', async ({ page }
   await expect(dialog.getByText('Backend engineer moving into distributed systems')).toBeVisible();
   await expect(dialog.getByText('+44 20 7946 0000')).toHaveCount(0);
 });
+
+test("times show in the viewer's zone (Toronto here) and the IST switch flips every time on the page", async ({
+  page,
+}) => {
+  await signIn(page, 'candidate@example.com');
+  await page.getByRole('link', { name: 'Book Slot' }).click();
+  await expect(page.getByRole('heading', { name: 'Book Saturday Interview' })).toBeVisible();
+
+  const label = page.getByTestId('zone-label');
+  const firstSlot = page.getByTestId('slot-time').first();
+  await expect(label).toHaveText('Times in Eastern Time (Toronto)');
+  // 9 AM IST is Friday evening in Toronto, so the India Saturday starts under a Friday heading.
+  await expect(page.getByTestId('slot-day').first()).toContainText(/^Fri, \w{3} \d{1,2}Fri in Toronto · Sat in India$/);
+  await expect(firstSlot).toHaveText(/^(10:30–11:30 PM|11:30 PM–12:30 AM \(\+1\))$/);
+
+  const toggle = page.getByRole('switch', { name: 'Display times in IST' });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(label).toHaveText('Times in IST (India)');
+  await expect(firstSlot).toHaveText('9–10 AM');
+  await expect(page.getByTestId('slot-day')).toHaveCount(1);
+  await expect(page.getByTestId('slot-day').first()).toHaveText(/^Sat, \w{3} \d{1,2}$/);
+
+  // Remembered: other pages use it too, and it survives a reload.
+  expect(await page.evaluate(() => localStorage.getItem('miop_show_ist_v1'))).toBe('1');
+  await toggle.click();
+  await expect(firstSlot).not.toHaveText('9–10 AM');
+});
+
+test('390px: the zone bar and slot list fit a phone screen', async ({ page }) => {
+  await signIn(page, 'candidate@example.com'); // Sign out sits in the drawer on phones: resize after
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('link', { name: 'Book Slot' }).first().click();
+  await expect(page.getByTestId('slot-time').first()).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Display times in IST' })).toBeVisible();
+  await expect(page.getByTestId('zone-label')).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});

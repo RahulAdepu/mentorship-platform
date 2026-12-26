@@ -1,6 +1,15 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { expectNoHorizontalOverflow, openAs, shot, upcomingSaturdaysIst, waitForLoaded } from './helpers';
+import {
+  expectNoHorizontalOverflow,
+  openAs,
+  saturdayLabel,
+  selectOptionContaining,
+  shot,
+  slotText,
+  upcomingSaturdaysIst,
+  waitForLoaded,
+} from './helpers';
 
 const [, SATURDAY] = upcomingSaturdaysIst(2) as [string, string];
 const slot = (page: import('@playwright/test').Page, label: string) =>
@@ -15,22 +24,25 @@ test.describe('Candidate booking', () => {
     await page.getByRole('button', { name: 'Browse Saturday slots' }).click();
 
     await expect(page.getByRole('heading', { name: 'Book Saturday Interview' })).toBeVisible();
-    await expect(page.getByRole('tab', { name: `Sat, ${SATURDAY}` })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: saturdayLabel(SATURDAY) })).toHaveAttribute('aria-selected', 'true');
     await waitForLoaded(page);
 
     // Blocked slot cannot be booked; the single-seat slot shows one seat left.
     await expect(slot(page, 'Slot 2').getByRole('button')).toBeDisabled();
     await expect(slot(page, 'Slot 2').getByRole('button')).toHaveText('Unavailable');
     await expect(slot(page, 'Slot 1')).toContainText('1 left');
-    await expect(slot(page, 'Slot 1')).toContainText(/IST/);
+    await expect(slot(page, 'Slot 1')).toContainText(slotText(SATURDAY, '09:00').split(' · ')[1]!);
 
     await slot(page, 'Slot 1').getByRole('button', { name: 'Book slot' }).click();
     const dialog = page.getByRole('dialog', { name: 'Confirm Interview Booking' });
-    await expect(dialog).toContainText(`${SATURDAY} · Slot 1`);
+    await expect(dialog).toContainText('Slot 1 · 60 minutes');
+    await expect(dialog).toContainText(slotText(SATURDAY, '09:00'));
+    await expect(dialog).toContainText(`India: ${slotText(SATURDAY, '09:00', 60, 'Asia/Kolkata')} IST`);
+    await expect(dialog).toContainText('Fri in Toronto · Sat in India');
     await dialog.getByLabel('Optional topic / prep link').fill('Backend system design');
     await shot(page, 'candidate-book-dialog-1280');
     await dialog.getByRole('button', { name: 'Confirm booking' }).click();
-    await expect(page.getByText(`Interview confirmed for ${SATURDAY} (Slot 1).`)).toBeVisible();
+    await expect(page.getByText(`Interview confirmed for Slot 1 · ${slotText(SATURDAY, '09:00')}.`)).toBeVisible();
     await expect(page.getByText('Your Confirmed Interview')).toBeVisible();
     await expect(page.getByText('Topic: Backend system design')).toBeVisible();
     // One active booking at a time: other slots are not bookable now.
@@ -40,7 +52,8 @@ test.describe('Candidate booking', () => {
 
     await page.getByRole('link', { name: 'Candidate Home' }).click();
     await expect(page.getByText('Upcoming Confirmed Interview')).toBeVisible();
-    await expect(page.getByText(`${SATURDAY} · Slot 1 (60 min)`)).toBeVisible();
+    await expect(page.getByText('Slot 1 · 60 min')).toBeVisible();
+    await expect(page.getByText(slotText(SATURDAY, '09:00'))).toBeVisible();
 
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Add to calendar' }).click();
@@ -72,7 +85,7 @@ test.describe('Candidate booking', () => {
     const book = page.getByRole('dialog', { name: 'Confirm Interview Booking' });
     await book.getByLabel('Optional topic / prep link').fill('Frontend performance');
     await book.getByRole('button', { name: 'Confirm booking' }).click();
-    await expect(page.getByText(`Interview confirmed for ${SATURDAY} (Slot 3).`)).toBeVisible();
+    await expect(page.getByText(/^Interview confirmed for Slot 3 · /)).toBeVisible();
 
     // Reschedule to Slot 4.
     await page.getByRole('button', { name: 'Reschedule' }).click();
@@ -82,7 +95,7 @@ test.describe('Candidate booking', () => {
     const move = page.getByRole('dialog', { name: 'Confirm Reschedule' });
     await move.getByLabel('Reason for rescheduling').fill('Prior work commitment');
     await move.getByRole('button', { name: 'Confirm move' }).click();
-    await expect(page.getByText(`Rescheduled to ${SATURDAY} (Slot 4).`)).toBeVisible();
+    await expect(page.getByText(/^Rescheduled to Slot 4 · /)).toBeVisible();
     await expect(page.getByText('Your Confirmed Interview')).toBeVisible();
     await expect(page.getByText(/Slot 4 · 60 min/)).toBeVisible();
 
@@ -108,7 +121,7 @@ test.describe('Candidate booking', () => {
     await slot(page, 'Slot 3').getByRole('button', { name: 'Book slot' }).click();
     await book.getByLabel('Optional topic / prep link').fill('=1+2');
     await book.getByRole('button', { name: 'Confirm booking' }).click();
-    await expect(page.getByText(`Interview confirmed for ${SATURDAY} (Slot 3).`)).toBeVisible();
+    await expect(page.getByText(/^Interview confirmed for Slot 3 · /)).toBeVisible();
 
     // Waiting list: join, leave, join again.
     await page.getByRole('link', { name: 'History & Results' }).click();
@@ -141,14 +154,14 @@ test.describe('Candidate booking', () => {
     await slot(page, 'Slot 4').getByRole('button', { name: 'Book slot' }).click();
     const book = page.getByRole('dialog', { name: 'Confirm Interview Booking' });
     await book.getByRole('button', { name: 'Confirm booking' }).click();
-    await expect(page.getByText(`Interview confirmed for ${SATURDAY} (Slot 4).`)).toBeVisible();
+    await expect(page.getByText(/^Interview confirmed for Slot 4 · /)).toBeVisible();
 
     await page.getByRole('link', { name: 'History & Results' }).click();
     await page.getByRole('tab', { name: 'Slot Switches' }).click();
-    await expect(page.getByText(`${SATURDAY} · Slot 4`)).toBeVisible();
+    await expect(page.getByText(/^Slot 4 · \w{3}, \w{3} \d{1,2} · /)).toBeVisible();
 
     await page.getByLabel('Reason').fill('Exam clash in the morning');
-    await page.getByLabel('Preferred target slot').selectOption({ label: `${SATURDAY} · Slot 5 (OPEN)` });
+    await selectOptionContaining(page.getByLabel('Preferred target slot'), 'Slot 5 · ', '(OPEN)');
     await page.getByRole('button', { name: 'Submit switch request' }).click();
     await expect(page.getByText('Slot-switch request submitted for review.')).toBeVisible();
     await expect(page.getByText(`${SATURDAY} · Slot 4 → ${SATURDAY} · Slot 5`)).toBeVisible();
@@ -162,7 +175,7 @@ test.describe('Candidate booking', () => {
     await expect(page.getByText('CANCELLED', { exact: true })).toBeVisible();
 
     // A second request stays pending for the admin to review.
-    await page.getByLabel('Preferred target slot').selectOption({ label: `${SATURDAY} · Slot 5 (OPEN)` });
+    await selectOptionContaining(page.getByLabel('Preferred target slot'), 'Slot 5 · ', '(OPEN)');
     await page.getByLabel('Reason').fill('Exam clash in the morning');
     await page.getByRole('button', { name: 'Submit switch request' }).click();
     await expect(page.getByText('Slot-switch request submitted for review.')).toBeVisible();

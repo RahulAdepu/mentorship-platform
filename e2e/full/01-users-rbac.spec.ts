@@ -156,7 +156,7 @@ test.describe('Users & RBAC', () => {
     await expect(
       page.getByRole('row').filter({ hasText: USERS.asha.email }).getByRole('button', { name: 'Transfer' }),
     ).toHaveCount(0);
-    await expect(page.getByText(/IST$/).first()).toBeVisible(); // audit preview times carry date and zone
+    await expect(page.getByText(/^\w{3}, \w{3} \d{1,2}, \d{1,2}(:\d{2})? [AP]M$/).first()).toBeVisible(); // audit preview times carry the date
     const row = page.getByRole('row').filter({ hasText: USERS.cofounder.email });
     await row.getByRole('button', { name: 'Transfer' }).click();
     const dialog = page.getByRole('dialog', { name: 'Transfer Primary Ownership' });

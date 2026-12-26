@@ -1,5 +1,13 @@
 import { expect, test } from '@playwright/test';
-import { expectNoHorizontalOverflow, openAs, shot, upcomingSaturdaysIst, waitForLoaded } from './helpers';
+import {
+  expectNoHorizontalOverflow,
+  openAs,
+  saturdayLabel,
+  shot,
+  slotText,
+  upcomingSaturdaysIst,
+  waitForLoaded,
+} from './helpers';
 
 const [, SATURDAY] = upcomingSaturdaysIst(2);
 
@@ -42,7 +50,18 @@ test.describe('Schedule & slots', () => {
     await expect(page.getByText('Slot 1', { exact: true })).toBeVisible();
     await expect(page.getByText('Lunch Break', { exact: true }).last()).toBeVisible();
     await expect(page.getByText('Panel Sync', { exact: true }).last()).toBeVisible();
-    await expect(page.getByText(/AM – \d{1,2}:\d{2} AM IST/).first()).toBeVisible();
+    // Times follow the viewer's zone (Toronto: 9 AM IST is Friday evening); the switch shows IST.
+    const [torontoDay, torontoRange] = slotText(SATURDAY!, '09:00').split(' · ');
+    await expect(page.getByTestId('slot-day').first()).toContainText(torontoDay!);
+    await expect(page.getByTestId('slot-day').first()).toContainText('Fri in Toronto · Sat in India');
+    await expect(page.getByTestId('slot-time').first()).toHaveText(torontoRange!);
+    const showIst = page.getByRole('switch', { name: 'Display times in IST' });
+    await showIst.click();
+    await expect(page.getByTestId('zone-label')).toHaveText('Times in IST (India)');
+    await expect(page.getByTestId('slot-time').first()).toHaveText('9–10 AM');
+    await expect(page.getByTestId('slot-day')).toHaveText([saturdayLabel(SATURDAY!)]);
+    await showIst.click();
+    await expect(page.getByTestId('zone-label')).toHaveText('Times in Eastern Time (Toronto)');
 
     // Regenerating an unbooked day is allowed.
     await page.getByRole('button', { name: 'Regenerate unbooked day' }).click();

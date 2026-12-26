@@ -1,8 +1,9 @@
-import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { IST_ZONE, formatDay, formatSlot } from '../../shared/datetime';
 
 export const BASE_URL = 'http://localhost:5173';
 const MAIL_SINK = 'http://127.0.0.1:8794/emails';
@@ -37,6 +38,9 @@ export async function sinkMails(to?: string): Promise<SinkMail[]> {
   return to ? all.filter((m) => m.to.includes(to)) : all;
 }
 
+/** The browser zone every e2e context runs in (playwright configs use the same). */
+export const E2E_TIMEZONE = 'America/Toronto';
+
 const OTP_RE = /verification code is: (\d{6})/;
 
 /** Each context gets its own client address, so the API's per-client rate limits behave like real users. */
@@ -49,7 +53,8 @@ export async function newUserContext(
   clientCounter += 1;
   return browser.newContext({
     baseURL: BASE_URL,
-    timezoneId: 'Asia/Kolkata',
+    // Like the owner (Canada): times show in Toronto by default, IST behind the switch.
+    timezoneId: E2E_TIMEZONE,
     locale: 'en-US',
     viewport: { width: 1280, height: 800 },
     acceptDownloads: true,
@@ -176,4 +181,20 @@ export function upcomingSaturdaysIst(count = 4, from = new Date()): string[] {
   return Array.from({ length: count }, (_, i) =>
     new Date(day + (until + i * 7) * 86_400_000).toISOString().slice(0, 10),
   );
+}
+
+/** "Sat, Jan 9": a Saturday tab / heading (the dates are India dates). */
+export const saturdayLabel = (dateIst: string) => formatDay(`${dateIst}T12:00:00+05:30`, IST_ZONE);
+
+/** How the app shows a slot that starts at `hhmm` India time on `dateIst`, in `zone` (Toronto by default). */
+export function slotText(dateIst: string, hhmm: string, minutes = 60, zone = E2E_TIMEZONE): string {
+  const start = new Date(`${dateIst}T${hhmm}:00+05:30`);
+  return formatSlot(start, new Date(start.getTime() + minutes * 60_000), zone);
+}
+
+/** Selects the <option> whose text contains every piece (option labels carry zone-dependent times). */
+export async function selectOptionContaining(select: Locator, ...pieces: string[]) {
+  let option = select.locator('option');
+  for (const piece of pieces) option = option.filter({ hasText: piece });
+  await select.selectOption({ label: (await option.first().textContent())! });
 }

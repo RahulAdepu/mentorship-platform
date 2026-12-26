@@ -249,6 +249,7 @@ export const SHAPES = {
     emailVerified: 'boolean',
     status: 'string',
     timezone: 'string',
+    timezoneSource: 'string',
     lastLoginAt: 'string|null',
   },
   session: { token: 'string', expiresAt: 'string', user: 'object' },

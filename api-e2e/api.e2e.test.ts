@@ -398,6 +398,17 @@ describe('users', () => {
     expect(okData(await cofounder.get('/auth/session')).role).toBe('CO_FOUNDER');
   });
 
+  it('adopts the browser zone over the default, then never over a manual choice', async () => {
+    const c = cand[0]!;
+    expect(okData(await c.get('/auth/session'))).toMatchObject({ timezone: 'Asia/Kolkata', timezoneSource: 'default' });
+    const synced = okData(await c.patch('/api/me/timezone', { timezone: 'America/Toronto' }));
+    expect(synced).toMatchObject({ applied: true, user: { timezone: 'America/Toronto', timezoneSource: 'auto' } });
+    expectShape(synced.user, SHAPES.user, 'UserDTO');
+    expect(okData(await c.patch('/api/me/timezone', { timezone: 'America/Toronto' })).applied).toBe(false);
+    expectError(await c.patch('/api/me/timezone', { timezone: 'Mars/Olympus' }), 400);
+    expectError(await c.patch('/api/me/timezone', {}), 400);
+  });
+
   it('updates the own profile and validates the timezone', async () => {
     const me = okData(
       await cand[0]!.patch('/api/users/profile', { fullName: 'Candidate One', timezone: 'America/New_York' }),
@@ -412,6 +423,10 @@ describe('users', () => {
     const after = okData(await cand[0]!.patch('/api/users/profile', { fullName: 'Candidate One', role: 'FOUNDER' }));
     expect(after.role).toBe('CANDIDATE');
     expect(after.timezone).toBe('America/New_York');
+    // Picked by the person: auto-detection never replaces it.
+    expect(after.timezoneSource).toBe('manual');
+    const kept = okData(await cand[0]!.patch('/api/me/timezone', { timezone: 'America/Toronto' }));
+    expect(kept).toMatchObject({ applied: false, user: { timezone: 'America/New_York', timezoneSource: 'manual' } });
   });
 });
 
@@ -1342,6 +1357,7 @@ const MATRIX: RouteCase[] = [
   { method: 'PATCH', path: '/api/users/usr_x/status', permission: 'users.manage', allowed: ADMINS },
   { method: 'POST', path: '/api/users/transfer-ownership', permission: 'ownership.manage', allowed: [F] },
   { method: 'PATCH', path: '/api/users/profile', permission: 'any authenticated', allowed: ALL },
+  { method: 'PATCH', path: '/api/me/timezone', permission: 'any authenticated', allowed: ALL },
   { method: 'GET', path: '/api/users/audit', permission: 'audit.view', allowed: ADMINS },
   { method: 'GET', path: '/api/settings', permission: 'any authenticated', allowed: ALL },
   { method: 'PATCH', path: '/api/settings', permission: 'settings.manage', allowed: ADMINS },
@@ -1545,7 +1561,8 @@ describe('bad input yields 4xx, never 5xx', () => {
 // Runs last: it adds a booking starting today, and the cron run delivers whatever is queued.
 describe('booking emails and the 2-hour reminder (cron)', () => {
   const REMIND = 'remind@e2e.test';
-  const timeRe = /\d{1,2}:\d{2} (AM|PM) – \d{1,2}:\d{2} (AM|PM) IST/;
+  // "4–5 PM IST", "3:47–4:47 PM IST", "11:47 AM–12:47 PM IST", "11:30 PM–12:30 AM (+1) IST"
+  const timeRe = /\d{1,2}(:\d{2})?( [AP]M)?–\d{1,2}(:\d{2})? [AP]M( \(\+1\))? IST/;
 
   it('emails the confirmation with the time, then reminds candidate and interviewer once', async () => {
     const user = okData(

@@ -70,7 +70,7 @@ test.describe('Every page at desktop and phone width', () => {
           await page.goto(`/#${route}`);
           await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
           await waitForLoaded(page);
-          await expect(page.getByText(/GMT[+-]\d/)).toHaveCount(0); // IST times carry the IST label
+          await expect(page.getByText(/GMT[+-]\d/)).toHaveCount(0); // India times are labelled IST, never GMT+5:30
           await expect(page.getByText(/INTERNAL_ERROR|VALIDATION_ERROR|\[object Object\]|undefined|NaN/)).toHaveCount(
             0,
           );

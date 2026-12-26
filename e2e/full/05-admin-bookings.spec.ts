@@ -1,5 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectNoHorizontalOverflow, openAs, shot, upcomingSaturdaysIst, waitForLoaded } from './helpers';
+import {
+  expectNoHorizontalOverflow,
+  openAs,
+  selectOptionContaining,
+  shot,
+  slotText,
+  upcomingSaturdaysIst,
+  waitForLoaded,
+} from './helpers';
 
 const [, SATURDAY] = upcomingSaturdaysIst(2) as [string, string];
 const bookingCard = (page: Page, name: string) =>
@@ -19,7 +27,7 @@ test.describe('Admin bookings', () => {
     await expect(page.getByRole('tab', { name: /Bookings/ })).toContainText('3');
     for (const name of ['Asha Candidate', 'Bilal Candidate', 'Chen Candidate'])
       await expect(page.getByText(name, { exact: true })).toBeVisible();
-    await expect(page.getByText(/Sat, Jan \d+, \d+:\d\d [AP]M IST · Slot 1|IST · Slot 1/).first()).toBeVisible();
+    await expect(page.getByText(/[AP]M( \(\+1\))? · Slot 1$/).first()).toBeVisible();
 
     await page.getByLabel('Interviewer for Asha Candidate').selectOption({ label: 'Ivan Interviewer' });
     await expect(page.getByText('Interviewer assigned.')).toBeVisible();
@@ -31,8 +39,8 @@ test.describe('Admin bookings', () => {
     await page.getByRole('button', { name: 'Book for a candidate' }).click();
     const dialog = page.getByRole('dialog', { name: 'Book for a candidate' });
     await dialog.getByLabel('Candidate').selectOption({ label: 'Dora Candidate (dora@e2e.test)' });
-    const slotOption = dialog.getByLabel('Slot').locator('option', { hasText: '6:15 PM' });
-    await dialog.getByLabel('Slot').selectOption({ label: (await slotOption.textContent())! });
+    // 6:15 PM IST, shown in Toronto time.
+    await selectOptionContaining(dialog.getByLabel('Slot'), slotText(SATURDAY, '18:15'));
     await dialog.getByLabel('Topic (optional)').fill('Booked by admin');
     await shot(page, 'admin-manual-booking-1280');
     await dialog.getByRole('button', { name: 'Book interview' }).click();
@@ -72,7 +80,7 @@ test.describe('Admin bookings', () => {
     await page.getByRole('button', { name: 'Offer a seat' }).click();
     await expect(page.getByText('Seat offered. The candidate has 24 hours to book.')).toBeVisible();
     await expect(page.getByText('Offered', { exact: true })).toBeVisible();
-    await expect(page.getByText(/Offer ends .* IST/)).toBeVisible();
+    await expect(page.getByText(/^Offer ends \w{3}, \w{3} \d{1,2}, \d{1,2}(:\d{2})? [AP]M$/)).toBeVisible();
     await shot(page, 'admin-waitlist-1280');
     await page.getByRole('button', { name: 'Remove' }).click();
     await page
@@ -100,7 +108,7 @@ test.describe('Admin bookings', () => {
     const chen = await openAs(browser, 'chen', '/candidate/history');
     await chen.page.getByRole('tab', { name: 'Slot Switches' }).click();
     await expect(chen.page.getByText('REJECTED', { exact: true })).toBeVisible();
-    await chen.page.getByLabel('Preferred target slot').selectOption({ label: `${SATURDAY} · Slot 5 (OPEN)` });
+    await selectOptionContaining(chen.page.getByLabel('Preferred target slot'), 'Slot 5 · ', '(OPEN)');
     await chen.page.getByLabel('Reason').fill('Exam clash, any later slot works');
     await chen.page.getByRole('button', { name: 'Submit switch request' }).click();
     await expect(chen.page.getByText('Slot-switch request submitted for review.')).toBeVisible();
@@ -125,7 +133,7 @@ test.describe('Admin bookings', () => {
     await expect(page.getByText('Upcoming interviews').locator('..')).toContainText('3');
     await expect(page.getByText('1 upcoming interview without an interviewer')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Next interviews' })).toBeVisible();
-    await expect(page.getByText(/IST · Ivan Interviewer/).first()).toBeVisible();
+    await expect(page.getByText(/[AP]M( \(\+1\))? · Ivan Interviewer/).first()).toBeVisible();
     await page.getByRole('link', { name: /without an interviewer/ }).click();
     await expect(page).toHaveURL(/#\/admin\/bookings$/);
     await shot(page, 'admin-dashboard-1280');

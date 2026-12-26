@@ -27,7 +27,8 @@ export default defineConfig({
     baseURL: 'http://localhost:5173',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    timezoneId: 'Asia/Kolkata',
+    // Deterministic, and like the owner (Canada): local times differ from IST, so both paths are tested.
+    timezoneId: 'America/Toronto',
     locale: 'en-US',
   },
   projects: [

@@ -75,7 +75,7 @@ test.describe('Technical operations', () => {
 
     await fillDemo('Scorecard walkthrough', '18:00', '18:30', 'https://meet.example.com/abc');
     await expect(page.getByText('Demo scheduled.')).toBeVisible();
-    await expect(page.getByText(/IST · Ivan Interviewer with Cora Cofounder/)).toBeVisible();
+    await expect(page.getByText(/[AP]M( \(\+1\))? · Ivan Interviewer with Cora Cofounder/)).toBeVisible();
     await expect(page.getByRole('link', { name: 'https://meet.example.com/abc' })).toBeVisible();
 
     await fillDemo('Reports demo', '19:00', '19:30', '');
@@ -114,7 +114,7 @@ test.describe('Technical operations', () => {
     await page.getByRole('button', { name: 'Deliver now' }).click();
     await expect(page.getByText('Delivery run finished. See the list for results.')).toBeVisible();
     await expect(page.getByText('Sent', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText(/^Sent .* IST$/).first()).toBeVisible();
+    await expect(page.getByText(/^Sent \w{3}, \w{3} \d{1,2}, \d{1,2}(:\d{2})? [AP]M$/).first()).toBeVisible();
 
     await expect
       .poll(async () => (await sinkMails()).filter((m) => !/verification code/i.test(m.subject)).length)
@@ -132,7 +132,7 @@ test.describe('Technical operations', () => {
     const table = page.getByRole('table', { name: 'Most recent changes, newest first' });
     await expect(table).toBeVisible();
     expect(await table.getByRole('row').count()).toBeGreaterThan(10);
-    await expect(table.getByRole('row').nth(1)).toContainText('IST');
+    await expect(table.getByRole('row').nth(1)).toContainText(/\d [AP]M/);
     await expect(table).toContainText('Farah Founder');
     await expectNoHorizontalOverflow(page, 'ops audit');
     await shot(page, 'ops-audit-1280');
