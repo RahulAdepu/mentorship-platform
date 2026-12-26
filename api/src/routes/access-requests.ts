@@ -71,6 +71,7 @@ import {
   type BulkDecisionOutcome,
 } from '../../../shared/access-requests';
 import type { Role } from '../../../shared/types';
+import { findUserByLoginEmail } from '../services/email-aliases';
 
 type PublicEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo | null } };
 type AdminEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
@@ -138,11 +139,7 @@ export function accessRequestPublicRoutes() {
       { kind: 'CODE_EMAIL', hash: emailKey },
     ]);
 
-    const user = await db
-      .select({ status: schema.users.status })
-      .from(schema.users)
-      .where(eq(schema.users.email, email.value))
-      .get();
+    const user = await findUserByLoginEmail(db, email.value); // includes merge aliases
     const isFounderEmail = (c.env.FOUNDER_EMAIL ?? '').trim().toLowerCase() === email.value;
     const apiKey = c.env.RESEND_API_KEY;
     const from = c.env.EMAIL_FROM || undefined;

@@ -60,6 +60,8 @@ The duplicate's old address is stored in `user_email_aliases` for the kept accou
 
 An address is unique across `users.email` and the aliases, case-insensitively: database triggers refuse an alias that is some account's email and an account email that is an alias (`EMAIL_IS_ALIAS`), and the API answers invites or email changes to an alias with a clear 409 ("… is a sign-in address of … (from an account merge)"). To give the address to someone else, the alias has to be removed by hand (Runbook).
 
+Every place that asks "does this address already have an account?" treats an alias as one: invites (single and bulk), email changes in the user drawer, and the access-request flow (the code step, submit and approve; see [ACCESS_REQUESTS.md](ACCESS_REQUESTS.md)). Someone using an alias address on the access-request form is told they already have an account, and approving a request whose address became an alias after it was filed closes it without creating an account.
+
 ## Security and permissions
 
 - **Founder only** (`users.merge`), server-enforced; Co-Founders, Interviewers and Candidates get 403 and do not see the button. Decision: merging moves another person's records and cannot be undone, so it sits with ownership-level permissions, even for two Candidate accounts.

@@ -27,6 +27,7 @@ import {
   type AccessRequestStatusDTO,
 } from '../../../shared/access-requests';
 import { loadSettings } from './settings';
+import { findUserByLoginEmail } from './email-aliases';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -263,7 +264,8 @@ export async function statusFor(
   if (!proof) return base;
   const verified = { ...base, email: proof.e, fullName: proof.n, source: proof.s };
 
-  const user = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, proof.e)).get();
+  // An address that is another account's merge alias already signs in (docs/ACCOUNT_MERGE.md).
+  const user = await findUserByLoginEmail(db, proof.e);
   if (user) return { ...verified, state: 'REGISTERED' };
 
   const pending = await findPending(db, proof.e);
@@ -452,11 +454,7 @@ export async function approveRequest(
   if (!req) throw new AppError('NOT_FOUND', 'Access request not found.');
   if (req.status !== 'PENDING') await alreadyDecided(db, id);
 
-  const existing = await db
-    .select({ id: schema.users.id })
-    .from(schema.users)
-    .where(eq(schema.users.email, req.email))
-    .get();
+  const existing = await findUserByLoginEmail(db, req.email); // includes merge aliases
   if (existing) {
     await closeAsRegistered(db, actor, req, existing.id);
     throw new AppError('CONFLICT', `${req.email} already has an account, so the request was closed.`);
@@ -500,12 +498,8 @@ export async function approveRequest(
       conditionalNotice(d1, 'access_request.approved', req.email, id, decisionId, now),
     ]);
   } catch (err) {
-    // UNIQUE(users.email): someone invited or registered this address a moment ago.
-    const raced = await db
-      .select({ id: schema.users.id })
-      .from(schema.users)
-      .where(eq(schema.users.email, req.email))
-      .get();
+    // UNIQUE(users.email) or EMAIL_IS_ALIAS (0012): someone invited or registered this address a moment ago.
+    const raced = await findUserByLoginEmail(db, req.email);
     if (raced) {
       await closeAsRegistered(db, actor, req, raced.id);
       throw new AppError('CONFLICT', `${req.email} already has an account, so the request was closed.`);

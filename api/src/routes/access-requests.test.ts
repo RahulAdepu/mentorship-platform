@@ -563,3 +563,57 @@ describe('plain text', () => {
     expect(sanitizePlainText('a\u202Eb\u2066c\u200Dd\uFEFFe\u0000f\r\ng')).toBe('abcdef\ng');
   });
 });
+
+describe('merge aliases (docs/ACCOUNT_MERGE.md)', () => {
+  /** The old address of an account merged into the test candidate (what a merge leaves behind). */
+  async function addAlias(email: string) {
+    await t.db
+      .prepare(`INSERT INTO user_email_aliases (email, user_id, created_by) VALUES (?, ?, ?)`)
+      .bind(email, TEST_IDS.CANDIDATE_ID, TEST_IDS.FOUNDER_ID)
+      .run();
+  }
+
+  it('an alias address counts as an account: member notice on the code step, REGISTERED on submit', async () => {
+    await addAlias('old.address@example.com');
+    const res = await pub('POST', '/code', { email: 'Old.Address@example.com' });
+    expect(res.status).toBe(200);
+    expect(sent.find((m) => m.to === 'old.address@example.com')?.subject).toMatch(
+      /about your mentorship platform access/i,
+    );
+    expect(
+      await count(
+        `SELECT COUNT(*) AS n FROM auth_challenges WHERE purpose = 'ACCESS_REQUEST' AND email = 'old.address@example.com'`,
+      ),
+    ).toBe(0);
+
+    const submitted = await submit('old.address@example.com');
+    expect((await json(submitted)).data.state).toBe('REGISTERED');
+    expect(await rowsFor('old.address@example.com')).toHaveLength(0);
+  });
+
+  it('approving a request whose address became an alias meanwhile closes it without creating an account', async () => {
+    await submit('became.alias@example.com');
+    const id = await pendingId('became.alias@example.com');
+    await addAlias('BECAME.ALIAS@example.com');
+    const res = await admin(`/${id}/approve`, founderToken, {});
+    expect(res.status).toBe(409);
+    expect((await json(res)).error!.message).toMatch(/already has an account/);
+    expect((await rowsFor('became.alias@example.com'))[0]).toMatchObject({
+      status: 'APPROVED',
+      user_id: TEST_IDS.CANDIDATE_ID,
+    });
+    expect(await count(`SELECT COUNT(*) AS n FROM users WHERE email = 'became.alias@example.com'`)).toBe(0);
+  });
+
+  it('the database refuses an account whose email is an alias, whatever the path', async () => {
+    await addAlias('taken.alias@example.com');
+    await expect(
+      t.db
+        .prepare(
+          `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, created_at, updated_at)
+           VALUES ('usr_aliasclash', 'Taken.Alias@example.com', 'X', 'CANDIDATE', 1, 'INVITED', 'Asia/Kolkata', 'now', 'now')`,
+        )
+        .run(),
+    ).rejects.toThrow(/EMAIL_IS_ALIAS/);
+  });
+});
