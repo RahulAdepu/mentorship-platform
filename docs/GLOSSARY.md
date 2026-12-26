@@ -11,8 +11,8 @@ the same change.
 - **Statuses are shown as words, never as raw codes.** Show "Confirmed", "Waiting", "Bookings open" rather than
   `CONFIRMED`, `WAITING`, `OPEN`. Use `humanize()` and `statusTone()` from `src/features/shared/format.ts`.
 - **Times always carry their zone**: "11:00 AM IST" or the viewer's local zone label. Never show `GMT+5:30`.
-- **Plain, polite and specific errors**: say what happened and what to do next ("This interviewer already has an
-  interview at this time. Pick another slot or interviewer."). No error codes or stack traces in the UI.
+- **Plain, polite and specific errors**: say what happened and what to do next ("Ivy Iyer already has an interview
+  10–11 AM IST (with Asha Rao). Choose another interviewer or time."). No error codes or stack traces in the UI.
 - **No ALL-CAPS** except acronyms and the small uppercase eyebrow labels the design uses (styled with CSS, not
   typed in capitals).
 
