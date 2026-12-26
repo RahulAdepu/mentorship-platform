@@ -1,17 +1,32 @@
 import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
-import { eq, and, isNull, gt, sql, desc } from 'drizzle-orm';
+import { eq, and, isNull, gt, sql, desc, ne } from 'drizzle-orm';
 import type { Env, ActorInfo } from '../env';
 import { AppError } from '../lib/errors';
 import { readJsonObject } from '../lib/body';
 import { hashToken, hashWithPepper, generateId, generateOtp, timingSafeEqual } from '../lib/crypto';
 import { normalizeEmail, isValidEmail } from '../lib/validate';
+import { coercePersonName } from '../../../shared/identity';
 import { ok } from '../lib/response';
 import { appendAudit } from '../db/audit';
 import { loadSettings } from '../services/settings';
 import { sendEmail, emailApiUrl } from '../services/email';
 import { getDb } from '../db/drizzle';
 import * as schema from '../db/schema';
+import {
+  appOrigin,
+  buildAuthUrl,
+  CLEAR_FLOW_COOKIE,
+  exchangeCode,
+  flowCookie,
+  GoogleLoginFailure,
+  isGoogleEnabled,
+  newFlow,
+  OAUTH_COOKIE,
+  openFlow,
+  sealFlow,
+  type GoogleLoginError,
+} from '../services/oauth-google';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo | null } };
 
@@ -25,16 +40,83 @@ function changes(result: unknown): number {
   return (result as { meta?: { changes?: number } }).meta?.changes ?? 0;
 }
 
-const OAUTH_STATE_COOKIE = 'oauth_state';
-const OAUTH_STATE_TTL_SECONDS = 600;
+/** `${APP_URL}/#/login?error=<code>`; without a usable APP_URL, a relative path (same origin via the proxy). */
+function loginErrorUrl(origin: string | null, code: GoogleLoginError): string {
+  return `${origin ?? ''}/#/login?error=${code}`;
+}
 
-function randomState(): string {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
+type User = typeof schema.users.$inferSelect;
+
+/**
+ * Open self sign-up (registrationMode OPEN_SELF_SIGNUP, off by default): a new ACTIVE CANDIDATE, never a
+ * staff role. Used by both the email code and Google so the two paths cannot drift apart. `name` must
+ * already be clean (coercePersonName); empty falls back to the email's local part, as before.
+ */
+async function createSelfSignupUser(
+  db: ReturnType<typeof getDb>,
+  email: string,
+  name: string,
+): Promise<User | undefined> {
+  const userId = generateId('usr');
+  const now = new Date().toISOString();
+  await db
+    .insert(schema.users)
+    .values({
+      id: userId,
+      email,
+      fullName: name || email.split('@')[0]!,
+      role: 'CANDIDATE',
+      emailVerified: true,
+      status: 'ACTIVE',
+      timezone: 'Asia/Kolkata',
+      lastLoginAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing({ target: schema.users.email })
+    .run();
+  return db.select().from(schema.users).where(eq(schema.users.email, email)).get();
+}
+
+/**
+ * Shared by the email code and Google: mark the address verified, turn INVITED into ACTIVE, mint a
+ * session and write the audit entry. The status guard is in the UPDATE itself, so a user suspended
+ * between the lookup and here gets no session (returns null).
+ */
+async function completeSignIn(
+  db: ReturnType<typeof getDb>,
+  user: User,
+  method: 'Email OTP' | 'Google',
+  sessionSecret: string,
+): Promise<{ sess: { rawToken: string; expiresAt: Date }; user: User } | null> {
+  const now = new Date().toISOString();
+  const activated = await db
+    .update(schema.users)
+    .set({ emailVerified: true, status: 'ACTIVE', lastLoginAt: now, updatedAt: now })
+    .where(and(eq(schema.users.id, user.id), ne(schema.users.status, 'SUSPENDED')))
+    .run();
+  if (!changes(activated)) return null;
+
+  const sess = await createSession(db, user.id, user.role, sessionSecret);
+  const updatedUser = (await db.select().from(schema.users).where(eq(schema.users.id, user.id)).get())!;
+
+  await appendAudit(
+    db,
+    {
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      role: user.role,
+      status: 'ACTIVE',
+      timezone: user.timezone,
+    },
+    'auth.login',
+    'user',
+    user.id,
+    `Signed in via ${method}`,
+    user.status === 'INVITED' ? { method, activated: true } : { method },
+  );
+  return { sess, user: updatedUser };
 }
 
 function toUserDTO(u: typeof schema.users.$inferSelect) {
@@ -54,7 +136,6 @@ function toUserDTO(u: typeof schema.users.$inferSelect) {
 
 async function createSession(
   db: ReturnType<typeof getDb>,
-  rawD1: D1Database,
   userId: string,
   role: string,
   secret: string,
@@ -75,8 +156,16 @@ async function createSession(
   return { rawToken, expiresAt };
 }
 
-function setSessionCookie(c: { header: (n: string, v: string) => void }, value: string, expires: Date) {
-  c.header('Set-Cookie', `session=${value}; HttpOnly; Secure; SameSite=Lax; Path=/; Expires=${expires.toUTCString()}`);
+function setSessionCookie(
+  c: { header: (n: string, v: string, o?: { append?: boolean }) => void },
+  value: string,
+  expires: Date,
+) {
+  // Appended so it never replaces another cookie on the same response (the Google callback also clears
+  // its flow cookie).
+  c.header('Set-Cookie', `session=${value}; HttpOnly; Secure; SameSite=Lax; Path=/; Expires=${expires.toUTCString()}`, {
+    append: true,
+  });
 }
 
 /**
@@ -258,163 +347,95 @@ export function authRoutes() {
     await ensureFounderUser(db, c.env.FOUNDER_EMAIL, email);
 
     let user = await db.select().from(schema.users).where(eq(schema.users.email, email)).get();
-    const settings = await loadSettings(db);
-
-    if (!user && settings.registrationMode === 'OPEN_SELF_SIGNUP') {
-      const userId = generateId('usr');
-      const now = new Date().toISOString();
-      await db
-        .insert(schema.users)
-        .values({
-          id: userId,
-          email,
-          fullName: email.split('@')[0]!,
-          role: 'CANDIDATE',
-          emailVerified: true,
-          status: 'ACTIVE',
-          timezone: 'Asia/Kolkata',
-          lastLoginAt: now,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
-      user = await db.select().from(schema.users).where(eq(schema.users.id, userId)).get();
+    if (!user) {
+      const settings = await loadSettings(db);
+      if (settings.registrationMode === 'OPEN_SELF_SIGNUP') user = await createSelfSignupUser(db, email, '');
     }
 
     if (!user || user.status === 'SUSPENDED') throw new AppError('FORBIDDEN', 'Account is not active.');
-
-    const now = new Date().toISOString();
-    await c.env.DB.prepare(
-      "UPDATE users SET email_verified = 1, status = 'ACTIVE', last_login_at = ?, updated_at = ? WHERE id = ?",
-    )
-      .bind(now, now, user.id)
-      .run();
-
-    const sess = await createSession(db, c.env.DB, user.id, user.role, c.env.SESSION_SECRET);
-    const updatedUser = await db.select().from(schema.users).where(eq(schema.users.id, user.id)).get();
-
-    await appendAudit(
-      db,
-      {
-        id: user.id,
-        email: user.email,
-        fullName: user.fullName,
-        role: user.role,
-        status: 'ACTIVE',
-        timezone: user.timezone,
-      } as unknown as ActorInfo,
-      'auth.login',
-      'user',
-      user.id,
-      'Signed in via Email OTP',
-    );
+    const signedIn = await completeSignIn(db, user, 'Email OTP', c.env.SESSION_SECRET);
+    if (!signedIn) throw new AppError('FORBIDDEN', 'Account is not active.');
+    const { sess, user: updatedUser } = signedIn;
 
     setSessionCookie(c, sess.rawToken, sess.expiresAt);
-    return ok(c, { token: sess.rawToken, expiresAt: sess.expiresAt.toISOString(), user: toUserDTO(updatedUser!) });
+    return ok(c, { token: sess.rawToken, expiresAt: sess.expiresAt.toISOString(), user: toUserDTO(updatedUser) });
   });
 
+  /** Public: lets the login page show the Google button only when it can work. */
+  app.get('/config', (c) => {
+    c.header('Cache-Control', 'no-store');
+    return ok(c, { googleEnabled: isGoogleEnabled(c.env) });
+  });
+
+  // Start of the Google flow (full-page navigation from the login page). Path kept stable: the owner
+  // registered `${APP_URL}/auth/callback` as the redirect URI in Google Cloud Console.
   app.get('/google', async (c) => {
-    const clientId = c.env.GOOGLE_CLIENT_ID;
-    if (!clientId) throw new AppError('INTERNAL_ERROR', 'Google sign-in is not configured.');
-    const origin = c.env.CORS_ORIGIN?.split(',')[0]?.trim() || '';
-    const redirectUri = `${origin}/auth/callback`;
-    const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-    url.searchParams.set('client_id', clientId);
-    url.searchParams.set('redirect_uri', redirectUri);
-    url.searchParams.set('response_type', 'code');
-    url.searchParams.set('scope', 'openid email profile');
-    url.searchParams.set('access_type', 'online');
-    url.searchParams.set('prompt', 'select_account');
-    // CSRF protection for the OAuth round trip: the callback must present the
-    // same random state in the query string and in this browser-bound cookie,
-    // so an attacker cannot log a victim into the attacker's account.
-    const state = randomState();
-    url.searchParams.set('state', state);
-    c.header(
-      'Set-Cookie',
-      `${OAUTH_STATE_COOKIE}=${state}; HttpOnly; Secure; SameSite=Lax; Path=/auth; Max-Age=${OAUTH_STATE_TTL_SECONDS}`,
-    );
-    return c.redirect(url.toString());
+    const origin = appOrigin(c.env);
+    c.header('Cache-Control', 'no-store');
+    if (!origin || !isGoogleEnabled(c.env)) return c.redirect(loginErrorUrl(origin, 'unavailable'));
+    const flow = newFlow(c.req.query('next'));
+    c.header('Set-Cookie', flowCookie(await sealFlow(flow, c.env.SESSION_SECRET)));
+    return c.redirect(await buildAuthUrl(c.env, origin, flow));
   });
 
   app.get('/callback', async (c) => {
-    if (!c.env.GOOGLE_CLIENT_ID) throw new AppError('INTERNAL_ERROR', 'Google sign-in is not configured.');
-    const code = c.req.query('code');
-    if (!code) throw new AppError('VALIDATION_ERROR', 'Missing authorization code.');
+    const origin = appOrigin(c.env);
+    c.header('Cache-Control', 'no-store');
+    // The flow cookie is single use: clear it whatever happens.
+    c.header('Set-Cookie', CLEAR_FLOW_COOKIE, { append: true });
+    try {
+      if (!origin || !isGoogleEnabled(c.env)) throw new GoogleLoginFailure('unavailable', 'not configured');
 
-    const state = c.req.query('state') ?? '';
-    const expectedState = getCookie(c, OAUTH_STATE_COOKIE) ?? '';
-    if (!state || !expectedState || !timingSafeEqual(state, expectedState)) {
-      throw new AppError('UNAUTHORIZED', 'Sign-in session expired or invalid. Please try again.');
+      // CSRF protection for the round trip: the state in the query must match the signed, browser-bound
+      // cookie, so an attacker cannot complete a sign-in in a victim's browser.
+      const flow = await openFlow(getCookie(c, OAUTH_COOKIE), c.env.SESSION_SECRET);
+      const state = c.req.query('state') ?? '';
+      if (!flow || !state || !timingSafeEqual(state, flow.s)) {
+        throw new GoogleLoginFailure('expired', 'state missing or mismatched');
+      }
+      const googleError = c.req.query('error');
+      if (googleError) {
+        throw new GoogleLoginFailure(
+          googleError === 'access_denied' ? 'cancelled' : 'failed',
+          `google: ${googleError}`,
+        );
+      }
+      const code = c.req.query('code');
+      if (!code) throw new GoogleLoginFailure('failed', 'missing code');
+
+      const identity = await exchangeCode(c.env, origin, code, flow);
+      const email = normalizeEmail(identity.email);
+      if (!isValidEmail(email)) throw new GoogleLoginFailure('not_allowed', 'unusable email');
+
+      const db = getDb(c.env.DB);
+      await ensureFounderUser(db, c.env.FOUNDER_EMAIL, email);
+      let user = await db.select().from(schema.users).where(eq(schema.users.email, email)).get();
+      if (!user) {
+        // Same rule as the email code: unknown addresses get in only when self sign-up is open.
+        const settings = await loadSettings(db);
+        if (settings.registrationMode === 'OPEN_SELF_SIGNUP') {
+          user = await createSelfSignupUser(db, email, coercePersonName(identity.name, ''));
+        }
+      }
+      if (!user) throw new GoogleLoginFailure('not_allowed', 'no account');
+      if (user.status === 'SUSPENDED') throw new GoogleLoginFailure('suspended', 'suspended');
+
+      const signedIn = await completeSignIn(db, user, 'Google', c.env.SESSION_SECRET);
+      if (!signedIn) throw new GoogleLoginFailure('suspended', 'suspended during sign-in');
+      setSessionCookie(c, signedIn.sess.rawToken, signedIn.sess.expiresAt);
+      return c.redirect(`${origin}/#${flow.r}`);
+    } catch (err) {
+      const code: GoogleLoginError = err instanceof GoogleLoginFailure ? err.code : 'failed';
+      console.warn(
+        JSON.stringify({
+          event: 'google_login_failed',
+          requestId: c.get('requestId'),
+          code,
+          detail: (err as Error).message,
+        }),
+      );
+      return c.redirect(loginErrorUrl(origin, code));
     }
-
-    const db = getDb(c.env.DB);
-    const origin = c.env.CORS_ORIGIN?.split(',')[0]?.trim() || '';
-    const redirectUri = `${origin}/auth/callback`;
-
-    const tokenResp = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        code,
-        client_id: c.env.GOOGLE_CLIENT_ID,
-        client_secret: c.env.GOOGLE_CLIENT_SECRET,
-        redirect_uri: redirectUri,
-        grant_type: 'authorization_code',
-      }),
-    });
-    if (!tokenResp.ok) throw new AppError('UNAUTHORIZED', 'Failed to exchange authorization code.');
-
-    const tokens = (await tokenResp.json()) as { id_token?: string };
-    if (!tokens.id_token) throw new AppError('UNAUTHORIZED', 'Missing ID token.');
-
-    const payloadB64 = tokens.id_token.split('.')[1]!;
-    const payload = JSON.parse(atob(payloadB64.replace(/-/g, '+').replace(/_/g, '/')));
-    const email = normalizeEmail(payload.email ?? '');
-    if (!email) throw new AppError('UNAUTHORIZED', 'No email in Google token.');
-    // Only trust addresses Google has verified; otherwise anyone could claim a
-    // registered user's email on an unverified Google account.
-    if (payload.email_verified !== true)
-      throw new AppError('UNAUTHORIZED', 'Your Google email address is not verified.');
-
-    let user = await db.select().from(schema.users).where(eq(schema.users.email, email)).get();
-    const settings = await loadSettings(db);
-
-    if (!user && settings.registrationMode === 'OPEN_SELF_SIGNUP') {
-      const userId = generateId('usr');
-      const now = new Date().toISOString();
-      await db
-        .insert(schema.users)
-        .values({
-          id: userId,
-          email,
-          fullName: payload.name || email.split('@')[0]!,
-          role: 'CANDIDATE',
-          emailVerified: true,
-          status: 'ACTIVE',
-          timezone: 'Asia/Kolkata',
-          lastLoginAt: now,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
-      user = await db.select().from(schema.users).where(eq(schema.users.id, userId)).get();
-    }
-
-    if (!user) throw new AppError('FORBIDDEN', 'You are not registered. Contact an administrator.');
-    if (user.status === 'SUSPENDED') throw new AppError('FORBIDDEN', 'Account is suspended.');
-
-    const now = new Date().toISOString();
-    await db.run(
-      sql`UPDATE users SET email_verified = 1, status = 'ACTIVE', full_name = COALESCE(NULLIF(${payload.name || ''}, ''), full_name), last_login_at = ${now}, updated_at = ${now} WHERE id = ${user.id}`,
-    );
-
-    const sess = await createSession(db, c.env.DB, user.id, user.role, c.env.SESSION_SECRET);
-    setSessionCookie(c, sess.rawToken, sess.expiresAt);
-    c.header('Set-Cookie', `${OAUTH_STATE_COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/auth; Max-Age=0`, {
-      append: true,
-    });
-    return c.redirect(`${origin}/#/dashboard`);
   });
 
   app.post('/logout', async (c) => {

@@ -32,6 +32,32 @@ npx wrangler secret list --env staging   # names only
 
 Plain variables (`APP_ENV`, `CORS_ORIGIN`, `APP_URL`, `EMAIL_FROM`) and the cron trigger (`*/5 * * * *`, repeated per environment because triggers are not inherited) live in `wrangler.toml`.
 
+### Google sign-in ("Continue with Google")
+
+Optional. The login page shows the button only when `GET /auth/config` returns `googleEnabled: true`, which needs `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and an `APP_URL` (https outside development). Only people who already have an account (ACTIVE or INVITED, matched on email case-insensitively) can sign in with Google, unless registration is set to open self sign-up; suspended accounts are refused. The first sign-in turns an INVITED account ACTIVE, the same as the email code.
+
+The browser starts at `/auth/google`, and Google sends it back to **`https://mentorship-platform-gilt.vercel.app/auth/callback`** (built from `APP_URL` + `/auth/callback`; Vercel rewrites it to the Worker). The flow uses the authorization-code grant with PKCE (S256), a state and a nonce held in a signed, HttpOnly cookie valid for 10 minutes.
+
+In [Google Cloud Console](https://console.cloud.google.com/) (one project is enough):
+
+1. **APIs & Services → OAuth consent screen** (Google Auth Platform → Branding / Audience): User type **External**. App name `Mentorship Platform`, support email and developer contact = your address. Authorized domain: `vercel.app` is a public suffix and cannot be added; leave it empty for now (you need your own domain only to publish with a logo or to get verified).
+2. **Data access / Scopes:** add `openid`, `.../auth/userinfo.email` and `.../auth/userinfo.profile` (non-sensitive, no Google review needed).
+3. **Audience:** while the app is in **Testing**, only the Google accounts listed under **Test users** (up to 100) can sign in. Add yours and your team's, or press **Publish app** to allow any Google account (our own allowlist still decides who gets in). With only these basic scopes publishing needs no verification.
+4. **Credentials → Create credentials → OAuth client ID**, application type **Web application**, name e.g. `Mentorship staging`:
+   - **Authorized JavaScript origins:** `https://mentorship-platform-gilt.vercel.app`
+   - **Authorized redirect URIs:** `https://mentorship-platform-gilt.vercel.app/auth/callback` (exact: https, no trailing slash)
+   - For local testing with the run-local-stack setup also add `http://localhost:5173` and `http://localhost:5173/auth/callback`.
+5. Copy the **Client ID** and **Client secret** and store them as Worker secrets (pipe them in; nothing goes into git):
+
+```bash
+printf '%s' 'xxxxxxxx.apps.googleusercontent.com' | npx wrangler secret put GOOGLE_CLIENT_ID --env staging
+printf '%s' 'GOCSPX-xxxxxxxx' | npx wrangler secret put GOOGLE_CLIENT_SECRET --env staging
+```
+
+Secrets take effect immediately (no redeploy). Check with `curl -s https://mentorship-platform-gilt.vercel.app/auth/config` → `{"ok":true,"data":{"googleEnabled":true},...}`, then reload the login page.
+
+If sign-in fails, the user lands on the login page with a message (`?error=not_allowed | not_verified | suspended | cancelled | expired | unavailable | failed`), and the Worker logs a `google_login_failed` line with the reason (`npx wrangler tail --env staging`). `redirect_uri_mismatch` shown by Google means the redirect URI in step 4 does not exactly match `APP_URL` + `/auth/callback`. If `APP_URL` ever changes (custom domain), add the new origin and callback in step 4 too.
+
 **Email:** Resend, sender `Mentorship Platform <noreply@mail.arvostra.com>` (`EMAIL_FROM`). The `mail.arvostra.com` domain is verified in Resend; its DKIM, SPF and MX records are in Cloudflare DNS. If the domain is not verified, Resend rejects every send from it. `EMAIL_API_URL` (the local test inbox, `e2e/full/mail-sink.mjs`) is honoured only when `APP_ENV` is `development` or `test`; staging and production always send through Resend.
 
 Manual deploy (what the workflows run):

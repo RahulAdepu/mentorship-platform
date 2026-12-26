@@ -12,7 +12,10 @@ export interface Env {
   EMAIL_FROM?: string;
   /** Local/test only: send mail to this URL instead of Resend (ignored unless APP_ENV is development or test). */
   EMAIL_API_URL?: string;
-  /** Frontend URL linked from emails; falls back to CORS_ORIGIN when unset. */
+  /**
+   * Frontend URL linked from emails (falls back to CORS_ORIGIN when unset). Google sign-in uses it, and
+   * only it, for the redirect URI `${APP_URL}/auth/callback`; Google stays disabled without it.
+   */
   APP_URL?: string;
   GOOGLE_CALENDAR_CREDENTIALS?: string;
   GOOGLE_CALENDAR_ID?: string;

@@ -81,14 +81,16 @@ export function rateLimit(opts: RateLimitOptions = {}): MiddlewareHandler {
 }
 
 /**
- * Stricter limit for sign-in endpoints. `GET /auth/session` is exempt: every
- * page load calls it, and it only reads an existing session (the global
- * limiter still covers it).
+ * Stricter limit for sign-in endpoints (including the Google start and
+ * callback). `GET /auth/session` and `GET /auth/config` are exempt: page loads
+ * call them, and they only read (the global limiter still covers them).
  */
+const AUTH_LIMIT_EXEMPT = new Set(['/auth/session', '/auth/config']);
+
 export function authRateLimit(): MiddlewareHandler {
   return rateLimit({
     windowMs: 60_000,
     max: 10,
-    skip: (c) => c.req.method === 'GET' && c.req.path === '/auth/session',
+    skip: (c) => c.req.method === 'GET' && AUTH_LIMIT_EXEMPT.has(c.req.path),
   });
 }

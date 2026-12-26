@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { CalendarClock, KeyRound, Mail, ShieldCheck } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
@@ -14,19 +14,31 @@ import { isValidEmail, isValidOtp } from '@/lib/validators';
 import { detectUserTimezone } from '@/lib/timezone';
 import { isLocalDevAdapter } from '@/services/apiClient';
 import { DEMO_ACCOUNTS } from '@/services/adapters/localDevAdapter';
+import { googleErrorMessage, useGoogleEnabled } from '@/features/auth/googleSignIn';
+import { GoogleSignInButton } from '@/features/auth/GoogleSignInButton';
 
 export function LoginPage() {
   const { requestOtp, verifyOtp } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const googleEnabled = useGoogleEnabled();
+  const returnTo = (location.state as { from?: string } | null)?.from ?? null;
 
   const [step, setStep] = useState<'email' | 'otp'>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [devPreviewCode, setDevPreviewCode] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // A failed Google sign-in comes back as /#/login?error=<code>.
+  const [error, setError] = useState<string | null>(() => googleErrorMessage(searchParams.get('error')));
   const [submitting, setSubmitting] = useState(false);
 
   const detectedTz = detectUserTimezone();
+
+  // Drop ?error= from the address bar once shown, so a reload does not repeat it.
+  useEffect(() => {
+    if (searchParams.has('error')) setSearchParams({}, { replace: true, state: location.state });
+  }, [searchParams, setSearchParams, location.state]);
 
   async function handleRequestOtp(e: FormEvent) {
     e.preventDefault();
@@ -95,6 +107,17 @@ export function LoginPage() {
           {error && (
             <div className="mb-4">
               <Alert tone="error">{error}</Alert>
+            </div>
+          )}
+
+          {step === 'email' && googleEnabled && (
+            <div className="mb-4">
+              <GoogleSignInButton next={returnTo} />
+              <div className="mt-4 flex items-center gap-3" role="separator" aria-label="or">
+                <span className="h-px flex-1 bg-border" />
+                <span className="text-xs uppercase tracking-wide text-ink-muted">or</span>
+                <span className="h-px flex-1 bg-border" />
+              </div>
             </div>
           )}
 

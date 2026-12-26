@@ -4,18 +4,10 @@ import { hashWithPepper } from '../lib/crypto';
 
 const PEPPER = 'test-otp-pepper-string';
 
-let idTokenPayload: Record<string, unknown> = {};
-function b64url(s: string) {
-  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
+// Google sign-in is covered in auth-google.test.ts.
 vi.stubGlobal(
   'fetch',
   vi.fn(async (url: string) => {
-    if (String(url).includes('oauth2.googleapis.com/token')) {
-      const idToken = `${b64url('{"alg":"none"}')}.${b64url(JSON.stringify(idTokenPayload))}.sig`;
-      return new Response(JSON.stringify({ id_token: idToken }), { status: 200 });
-    }
     if (String(url).includes('resend.com')) return new Response('{"id":"x"}', { status: 200 });
     return new Response('Not found', { status: 404 });
   }),
@@ -79,60 +71,6 @@ describe('auth security fixes', () => {
         .bind(TEST_IDS.INTERVIEWER_ID)
         .first<{ n: number }>();
       expect(sessions!.n).toBe(1);
-    });
-  });
-
-  describe('Google OAuth', () => {
-    async function start() {
-      const res = await app.request('/auth/google');
-      expect(res.status).toBe(302);
-      const state = new URL(res.headers.get('Location')!).searchParams.get('state');
-      const cookie = res.headers.get('Set-Cookie') ?? '';
-      return { state, cookie };
-    }
-
-    it('sets a random state in the auth URL and an HttpOnly SameSite=Lax cookie', async () => {
-      const a = await start();
-      const b = await start();
-      expect(a.state).toMatch(/^[A-Za-z0-9_-]{20,}$/);
-      expect(a.state).not.toBe(b.state);
-      expect(a.cookie).toContain(`oauth_state=${a.state}`);
-      expect(a.cookie).toMatch(/HttpOnly/);
-      expect(a.cookie).toMatch(/SameSite=Lax/);
-    });
-
-    it('rejects a callback without a matching state cookie', async () => {
-      idTokenPayload = { email: 'candidate@test.com', email_verified: true };
-      const { state } = await start();
-      const noCookie = await app.request(`/auth/callback?code=abc&state=${state}`);
-      expect(noCookie.status).toBe(401);
-      const wrong = await app.request(`/auth/callback?code=abc&state=${state}`, {
-        headers: { Cookie: 'oauth_state=somethingelse' },
-      });
-      expect(wrong.status).toBe(401);
-      const noState = await app.request('/auth/callback?code=abc', { headers: { Cookie: `oauth_state=${state}` } });
-      expect(noState.status).toBe(401);
-    });
-
-    it('rejects ID tokens whose email is not verified', async () => {
-      const { state } = await start();
-      for (const email_verified of [false, undefined, 'true']) {
-        idTokenPayload = { email: 'candidate@test.com', email_verified };
-        const res = await app.request(`/auth/callback?code=abc&state=${state}`, {
-          headers: { Cookie: `oauth_state=${state}` },
-        });
-        expect(res.status, `email_verified=${String(email_verified)}`).toBe(401);
-      }
-    });
-
-    it('signs in with a valid state and verified email', async () => {
-      idTokenPayload = { email: 'candidate@test.com', email_verified: true, name: 'Test Candidate' };
-      const { state } = await start();
-      const res = await app.request(`/auth/callback?code=abc&state=${state}`, {
-        headers: { Cookie: `oauth_state=${state}` },
-      });
-      expect(res.status).toBe(302);
-      expect(res.headers.get('Set-Cookie')).toMatch(/session=/);
     });
   });
 
