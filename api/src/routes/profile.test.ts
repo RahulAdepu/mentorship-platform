@@ -1,4 +1,4 @@
-﻿import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { createTestApp, createTestDb, seedTestData, insertSession, authedRequest, TEST_IDS } from '../test-helpers';
 import type { UserProfileDTO } from '../../../shared/profile';
 
@@ -113,7 +113,7 @@ describe('Profile routes', () => {
       expect(cols.results.map((c) => c.name)).not.toContain('resume_url');
     });
 
-    it('saves the callerâ€™s profile, trims text and writes an audit entry', async () => {
+    it('saves the caller’s profile, trims text and writes an audit entry', async () => {
       const res = await put(candidateToken, FULL_PROFILE);
       expect(res.status).toBe(200);
       const p = await data(res);
@@ -173,7 +173,7 @@ describe('Profile routes', () => {
       expect(victim.headline).toBe('Platform engineer');
     });
 
-    it('has no route for writing another userâ€™s profile', async () => {
+    it('has no route for writing another user’s profile', async () => {
       const res = await call(`/api/users/${TEST_IDS.CANDIDATE_ID}/profile`, otherCandidateToken, {
         method: 'PUT',
         body: JSON.stringify({ ...FULL_PROFILE, headline: 'Hijack' }),

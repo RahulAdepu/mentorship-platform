@@ -186,7 +186,10 @@ describe('users page', () => {
     const result = await adapter.updateUserStatus(cofounder.token, { userId: cofounder.user.id, status: 'SUSPENDED' });
     expect(result.ok).toBe(false);
     if (!result.ok)
-      expect(result.error).toMatchObject({ code: 'FORBIDDEN', message: 'You cannot suspend your own account.' });
+      expect(result.error).toMatchObject({
+        code: 'FORBIDDEN',
+        message: 'You cannot change your own account status. Ask another administrator.',
+      }); // same text as the Worker
   });
 
   it("disables the founder's own Suspend button and confirms before suspending anyone else", async () => {
@@ -217,7 +220,13 @@ describe('users page', () => {
     expect(
       await screen.findByText('Suspended interviewer@example.com and revoked active sessions.'),
     ).toBeInTheDocument();
-    fireEvent.click(within(otherRow).getByRole('button', { name: 'Reactivate' })); // no confirmation needed
+    fireEvent.click(within(otherRow).getByRole('button', { name: 'Reactivate' }));
+    // Reactivating asks too (owner request: confirm both directions).
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: /^Reactivate .*\?$/ })).getByRole('button', {
+        name: 'Reactivate user',
+      }),
+    );
     expect(await screen.findByText('Reactivated interviewer@example.com.')).toBeInTheDocument();
   });
 });

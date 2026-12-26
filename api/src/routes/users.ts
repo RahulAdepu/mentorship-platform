@@ -14,12 +14,7 @@ import { getDb, type DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
 import type { Role, UserStatus } from '../../../shared/types';
 import { isValidTimeZone } from '../../../shared/profile';
-import {
-  BULK_INVITE_MAX,
-  ROLES,
-  validateEmailAddress,
-  validatePersonName,
-} from '../../../shared/identity';
+import { BULK_INVITE_MAX, ROLES, validateEmailAddress, validatePersonName } from '../../../shared/identity';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
 type UserRow = typeof schema.users.$inferSelect;
@@ -97,7 +92,10 @@ async function assertCanChange(
   }
   if (change.losesFounder && target.role === 'FOUNDER' && target.status === 'ACTIVE') {
     if ((await countOtherActiveFounders(db, target.id)) < 1) {
-      throw new AppError('CONFLICT', 'This is the only active Founder. Transfer ownership or add another Founder first.');
+      throw new AppError(
+        'CONFLICT',
+        'This is the only active Founder. Transfer ownership or add another Founder first.',
+      );
     }
   }
   if (target.id === actor.id) throw new AppError('FORBIDDEN', change.selfMessage);
@@ -135,7 +133,10 @@ function inviteNotice(user: { id: string; email: string }) {
 async function resendInvite(db: DrizzleDb, actor: ActorInfo, user: UserRow, now: Date): Promise<void> {
   const last = await lastInviteAt(db, user.email);
   if (last && now.getTime() - new Date(last).getTime() < INVITE_RESEND_COOLDOWN_MS) {
-    throw new AppError('RATE_LIMITED', `An invite was sent to ${user.email} less than a minute ago. Try again shortly.`);
+    throw new AppError(
+      'RATE_LIMITED',
+      `An invite was sent to ${user.email} less than a minute ago. Try again shortly.`,
+    );
   }
   await enqueueNotifications(db, [inviteNotice(user)]);
   await appendAudit(db, actor, 'users.resendInvite', 'user', user.id, `Re-sent the invite to ${user.email}`, {
@@ -226,7 +227,11 @@ export function usersRoutes() {
         .limit(pageSize)
         .offset((page - 1) * pageSize)
         .all(),
-      db.select({ cnt: sql<number>`COUNT(*)` }).from(schema.users).where(where).get(),
+      db
+        .select({ cnt: sql<number>`COUNT(*)` })
+        .from(schema.users)
+        .where(where)
+        .get(),
       db
         .select({ role: schema.users.role, status: schema.users.status, cnt: sql<number>`COUNT(*)` })
         .from(schema.users)
@@ -276,7 +281,8 @@ export function usersRoutes() {
     const existing = await findByEmail(db, email.value);
     if (existing) {
       if (existing.status !== 'INVITED') throw new AppError('CONFLICT', existsMessage(existing));
-      if (existing.role === 'FOUNDER' && actor.role !== 'FOUNDER') throw new AppError('CONFLICT', existsMessage(existing));
+      if (existing.role === 'FOUNDER' && actor.role !== 'FOUNDER')
+        throw new AppError('CONFLICT', existsMessage(existing));
       await resendInvite(db, actor, existing, new Date());
       return ok(c, { ...toUserDTO(existing), inviteResent: true });
     }
@@ -333,8 +339,7 @@ export function usersRoutes() {
     }
 
     type Outcome = 'INVITED' | 'RESENT' | 'EXISTS' | 'INVALID';
-    const results: Array<{ email: string; fullName: string; outcome: Outcome; message?: string; userId?: string }> =
-      [];
+    const results: Array<{ email: string; fullName: string; outcome: Outcome; message?: string; userId?: string }> = [];
     const seen = new Set<string>();
     const now = new Date();
     const nowIso = now.toISOString();
@@ -366,7 +371,13 @@ export function usersRoutes() {
             results.push({ email: email.value, fullName: existing.fullName, outcome: 'RESENT', userId: existing.id });
           } catch (err) {
             const message = err instanceof AppError ? err.message : 'Could not re-send the invite.';
-            results.push({ email: email.value, fullName: existing.fullName, outcome: 'EXISTS', message, userId: existing.id });
+            results.push({
+              email: email.value,
+              fullName: existing.fullName,
+              outcome: 'EXISTS',
+              message,
+              userId: existing.id,
+            });
           }
         } else {
           results.push({
@@ -398,7 +409,12 @@ export function usersRoutes() {
           .onConflictDoNothing(),
       ]);
       if (!inserted.meta?.changes) {
-        results.push({ email: email.value, fullName: name.value, outcome: 'EXISTS', message: `${email.value} already has an account.` });
+        results.push({
+          email: email.value,
+          fullName: name.value,
+          outcome: 'EXISTS',
+          message: `${email.value} already has an account.`,
+        });
         continue;
       }
       await db.batch([
@@ -429,7 +445,10 @@ export function usersRoutes() {
       throw new AppError('FORBIDDEN', 'Only a Founder can change a Founder account.');
     }
     if (target.status !== 'INVITED') {
-      throw new AppError('CONFLICT', `${target.email} is ${STATUS_LABEL[target.status]}; only pending invites can be re-sent.`);
+      throw new AppError(
+        'CONFLICT',
+        `${target.email} is ${STATUS_LABEL[target.status]}; only pending invites can be re-sent.`,
+      );
     }
     await resendInvite(db, actor, target, new Date());
     return ok(c, { ...toUserDTO(target), inviteResent: true });
@@ -463,7 +482,10 @@ export function usersRoutes() {
         .where(and(eq(schema.users.id, targetId), keepsAFounder(targetId))),
     ]);
     if (!updated.meta?.changes) {
-      throw new AppError('CONFLICT', 'This is the only active Founder. Transfer ownership or add another Founder first.');
+      throw new AppError(
+        'CONFLICT',
+        'This is the only active Founder. Transfer ownership or add another Founder first.',
+      );
     }
     await appendAudit(
       db,
@@ -526,17 +548,28 @@ export function usersRoutes() {
           ])
         : await db.batch([...statements]);
     if (!updated.meta?.changes) {
-      throw new AppError('CONFLICT', 'This is the only active Founder. Transfer ownership or add another Founder first.');
+      throw new AppError(
+        'CONFLICT',
+        'This is the only active Founder. Transfer ownership or add another Founder first.',
+      );
     }
     const sessionsRevoked = revoked?.meta?.changes ?? 0;
 
-    await appendAudit(db, actor, 'users.updateStatus', 'user', targetId, `Changed ${target.email} status to ${nextStatus}`, {
-      status: nextStatus,
-      before: { status: target.status },
-      after: { status: nextStatus },
-      sessionsRevoked,
-      upcomingBookings,
-    });
+    await appendAudit(
+      db,
+      actor,
+      'users.updateStatus',
+      'user',
+      targetId,
+      `Changed ${target.email} status to ${nextStatus}`,
+      {
+        status: nextStatus,
+        before: { status: target.status },
+        after: { status: nextStatus },
+        sessionsRevoked,
+        upcomingBookings,
+      },
+    );
     return ok(c, { ...toUserDTO(await findUser(db, targetId)), upcomingBookings, sessionsRevoked });
   });
 
@@ -632,7 +665,10 @@ export function usersRoutes() {
       selfMessage: 'You cannot remove your own account.',
     });
     if (target.status !== 'INVITED' || target.lastLoginAt) {
-      throw new AppError('CONFLICT', 'Only a pending invite can be removed. Suspend this account instead; its history is kept.');
+      throw new AppError(
+        'CONFLICT',
+        'Only a pending invite can be removed. Suspend this account instead; its history is kept.',
+      );
     }
     try {
       await db.batch([

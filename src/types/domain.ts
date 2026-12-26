@@ -47,6 +47,9 @@ export interface UserDTO {
   status: UserStatus;
   timezone: string;
   lastLoginAt: string | null;
+  /** Returned by the Worker; the demo backend sets it for accounts it creates. */
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface InterviewSlotRecord extends BaseRecord {

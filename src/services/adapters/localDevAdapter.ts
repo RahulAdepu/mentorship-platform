@@ -4,6 +4,8 @@ import { isValidDateIst } from '@/lib/scheduling';
 import { createRequestId, isSafeHttpUrl } from '@/lib/validators';
 import { CHANGE_REQUEST_TRANSITIONS, OUTCOME_LABELS, overallScore } from '@/lib/evaluations';
 import { validateMyProfile } from '../../../shared/profile';
+import { BULK_INVITE_MAX, validateEmailAddress, validatePersonName } from '../../../shared/identity';
+import { CANONICAL_TIMEZONE } from '@/lib/timezone';
 import { LocalCoreAdapter, sanitizeName, type LocalBookingRecord } from './localCoreAdapter';
 import type {
   ApiAdapter,
@@ -24,6 +26,14 @@ import type {
   UpdateWaitlistStatusPayload,
   UpdateMyProfilePayload,
   UserProfileDTO,
+  BulkInvitePayload,
+  BulkInviteResultDTO,
+  InviteUserResultDTO,
+  SearchUsersQuery,
+  UpdateUserDetailsPayload,
+  UserCountsDTO,
+  UserDetailDTO,
+  UserPageDTO,
 } from '@/services/contract';
 import type {
   BookingDTO,
@@ -921,6 +931,228 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
       return this.toProfileDTO(target, admin || self);
     });
   }
+
+  // --- Users page (mirrors GET /api/users/search, invite/bulk, resend, details, delete, detail) ---
+  searchUsers(token: string, query: SearchUsersQuery): Promise<ApiResult<UserPageDTO>> {
+    return this.guarded(token, 'users.manage', () => {
+      const sort = query.sort ?? 'newest';
+      if (!['newest', 'oldest', 'name', 'email', 'lastLogin'].includes(sort)) fail('VALIDATION_ERROR', 'Unknown sort.');
+      const pageSize = Math.min(100, Math.max(1, Math.trunc(query.pageSize ?? 25) || 25));
+      const page = Math.max(1, Math.trunc(query.page ?? 1) || 1);
+      const search = (query.search ?? '').normalize('NFC').trim().toLowerCase().slice(0, 100);
+      const all = Array.from(this.users.values());
+      const counts: UserCountsDTO = {
+        total: all.length,
+        byRole: { FOUNDER: 0, CO_FOUNDER: 0, INTERVIEWER: 0, CANDIDATE: 0 },
+        byStatus: { ACTIVE: 0, INVITED: 0, SUSPENDED: 0 },
+      };
+      for (const u of all) {
+        counts.byRole[u.role] += 1;
+        counts.byStatus[u.status] += 1;
+      }
+      const created = (u: UserDTO) => u.createdAt ?? '2026-01-01T00:00:00.000Z';
+      const byId = (a: UserDTO, b: UserDTO) => a.id.localeCompare(b.id);
+      const compare: Record<string, (a: UserDTO, b: UserDTO) => number> = {
+        newest: (a, b) => created(b).localeCompare(created(a)) || byId(a, b),
+        oldest: (a, b) => created(a).localeCompare(created(b)) || byId(a, b),
+        name: (a, b) => a.fullName.toLowerCase().localeCompare(b.fullName.toLowerCase()) || byId(a, b),
+        email: (a, b) => (a.email < b.email ? -1 : a.email > b.email ? 1 : 0), // binary, like SQLite
+        lastLogin: (a, b) =>
+          (a.lastLoginAt ? 0 : 1) - (b.lastLoginAt ? 0 : 1) ||
+          (b.lastLoginAt ?? '').localeCompare(a.lastLoginAt ?? '') ||
+          byId(a, b),
+      };
+      const matching = all
+        .filter((u) => {
+          if (query.role && query.role !== 'ALL' && u.role !== query.role) return false;
+          if (query.status && query.status !== 'ALL' && u.status !== query.status) return false;
+          return !search || u.email.includes(search) || u.fullName.toLowerCase().includes(search);
+        })
+        .sort(compare[sort]);
+      const items = matching.slice((page - 1) * pageSize, page * pageSize).map((u) => ({ ...u }));
+      return { items, total: matching.length, page, pageSize, counts };
+    });
+  }
+
+  bulkInviteUsers(token: string, payload: BulkInvitePayload): Promise<ApiResult<BulkInviteResultDTO>> {
+    return this.guarded(token, 'users.manage', (actor) => {
+      if (!(['FOUNDER', 'CO_FOUNDER', 'INTERVIEWER', 'CANDIDATE'] as const).includes(payload.role)) {
+        fail('VALIDATION_ERROR', 'Choose a role.');
+      }
+      if (actor.role === 'CO_FOUNDER' && payload.role === 'FOUNDER') {
+        fail('FORBIDDEN', 'Only a Founder can invite another Founder.');
+      }
+      if (!Array.isArray(payload.invites) || payload.invites.length === 0) {
+        fail('VALIDATION_ERROR', 'Add at least one person to invite.');
+      }
+      if (payload.invites.length > BULK_INVITE_MAX) {
+        fail('VALIDATION_ERROR', `Invite at most ${BULK_INVITE_MAX} people at a time.`);
+      }
+      const results: BulkInviteResultDTO['results'] = [];
+      const seen = new Set<string>();
+      for (const item of payload.invites) {
+        const email = validateEmailAddress(item?.email);
+        if (!email.ok) {
+          results.push({
+            email: String(item?.email ?? ''),
+            fullName: String(item?.fullName ?? ''),
+            outcome: 'INVALID',
+            message: email.message,
+          });
+          continue;
+        }
+        const name = validatePersonName(item?.fullName, 'Name');
+        if (!name.ok) {
+          results.push({
+            email: email.value,
+            fullName: String(item?.fullName ?? ''),
+            outcome: 'INVALID',
+            message: name.message,
+          });
+          continue;
+        }
+        if (seen.has(email.value)) {
+          results.push({ email: email.value, fullName: name.value, outcome: 'INVALID', message: 'Listed twice.' });
+          continue;
+        }
+        seen.add(email.value);
+        const existing = this.findUserByEmail(email.value);
+        if (existing) {
+          const canResend = existing.status === 'INVITED' && (existing.role !== 'FOUNDER' || actor.role === 'FOUNDER');
+          const refused = canResend ? this.resendInviteTo(actor, existing) : this.existsMessage(existing);
+          results.push({
+            email: email.value,
+            fullName: existing.fullName,
+            outcome: refused ? 'EXISTS' : 'RESENT',
+            userId: existing.id,
+            ...(refused ? { message: refused } : {}),
+          });
+          continue;
+        }
+        const user = this.createInvitedUser(actor, email.value, name.value, payload.role, CANONICAL_TIMEZONE, true);
+        results.push({ email: email.value, fullName: name.value, outcome: 'INVITED', userId: user.id });
+      }
+      const count = (o: string) => results.filter((r) => r.outcome === o).length;
+      return {
+        results,
+        invited: count('INVITED'),
+        resent: count('RESENT'),
+        failed: count('EXISTS') + count('INVALID'),
+      };
+    });
+  }
+
+  resendInvite(token: string, userId: string): Promise<ApiResult<InviteUserResultDTO>> {
+    return this.guarded(token, 'users.manage', (actor) => {
+      const target = this.users.get(userId);
+      if (!target) return fail('NOT_FOUND', 'User not found.');
+      if (target.role === 'FOUNDER' && actor.role !== 'FOUNDER') {
+        fail('FORBIDDEN', 'Only a Founder can change a Founder account.');
+      }
+      if (target.status !== 'INVITED') {
+        fail('CONFLICT', `${target.email} is ${target.status.toLowerCase()}; only pending invites can be re-sent.`);
+      }
+      const refused = this.resendInviteTo(actor, target);
+      if (refused) fail('RATE_LIMITED', refused);
+      return { ...target, inviteResent: true };
+    });
+  }
+
+  revokeInvite(token: string, userId: string): Promise<ApiResult<{ id: string; removed: true }>> {
+    return this.guarded(token, 'users.manage', (actor) => {
+      const target = this.users.get(userId);
+      if (!target) return fail('NOT_FOUND', 'User not found.');
+      const denied = this.checkModifyTarget(actor, target, undefined, 'SUSPENDED');
+      if (denied) {
+        fail(denied.error.code, target.id === actor.id ? 'You cannot remove your own account.' : denied.error.message);
+      }
+      const hasHistory = Array.from(this.bookings.values()).some(
+        (b) => b.candidateId === target.id || b.interviewerId === target.id,
+      );
+      if (target.status !== 'INVITED' || target.lastLoginAt) {
+        fail('CONFLICT', 'Only a pending invite can be removed. Suspend this account instead; its history is kept.');
+      }
+      if (hasHistory) fail('CONFLICT', 'This account already has history (bookings or sessions). Suspend it instead.');
+      this.users.delete(target.id);
+      for (const n of this.notifications.values()) {
+        if (n.template === 'user.invited' && n.status === 'PENDING' && n.recipientEmail === target.email) {
+          this.notifications.set(n.id, { ...n, status: 'DEAD_LETTER', lastError: 'Invite revoked' });
+        }
+      }
+      this.recordAudit(actor, 'users.revokeInvite', 'user', target.id, `Revoked the invite for ${target.email}`, {
+        before: { email: target.email, fullName: target.fullName, role: target.role, status: target.status },
+      });
+      return { id: target.id, removed: true as const };
+    });
+  }
+
+  updateUserDetails(token: string, payload: UpdateUserDetailsPayload): Promise<ApiResult<UserDTO>> {
+    return this.guarded(token, 'users.manage', (actor) => {
+      const target = this.users.get(payload.userId);
+      if (!target) return fail('NOT_FOUND', 'User not found.');
+      if (target.role === 'FOUNDER' && actor.role !== 'FOUNDER') {
+        fail('FORBIDDEN', 'Only a Founder can change a Founder account.');
+      }
+      const next: UserDTO = { ...target };
+      const before: Record<string, string> = {};
+      const after: Record<string, string> = {};
+      if (payload.fullName !== undefined) {
+        const name = validatePersonName(payload.fullName, 'Full name');
+        if (!name.ok) fail('VALIDATION_ERROR', name.message);
+        if (name.value !== target.fullName) {
+          before.fullName = target.fullName;
+          next.fullName = after.fullName = name.value;
+        }
+      }
+      if (payload.email !== undefined) {
+        const email = validateEmailAddress(payload.email);
+        if (!email.ok) return fail('VALIDATION_ERROR', email.message);
+        if (email.value !== target.email) {
+          if (target.id === actor.id)
+            fail('FORBIDDEN', 'You cannot change your own email here. Ask another administrator.');
+          const taken = this.findUserByEmail(email.value);
+          if (taken && taken.id !== target.id) fail('CONFLICT', this.existsMessage(taken));
+          before.email = target.email;
+          next.email = after.email = email.value;
+          next.emailVerified = false;
+        }
+      }
+      if (!Object.keys(after).length) return { ...target };
+      this.users.set(next.id, next);
+      if (after.email) {
+        this.revokeUserSessions(next.id);
+        if (next.status === 'INVITED') this.enqueue('EMAIL', 'user.invited', `${next.id}|${Date.now()}`, next.email);
+      }
+      const summary = after.email
+        ? `Changed ${target.email} email to ${after.email}`
+        : `Renamed ${target.email} to "${after.fullName}"`;
+      this.recordAudit(actor, 'users.updateDetails', 'user', next.id, summary, { before, after });
+      return { ...next };
+    });
+  }
+
+  getUserDetail(token: string, userId: string): Promise<ApiResult<UserDetailDTO>> {
+    return this.guarded(token, 'users.manage', () => {
+      const user = this.users.get(userId);
+      if (!user) return fail('NOT_FOUND', 'User not found.');
+      const bookings = Array.from(this.bookings.values()).filter(
+        (b) => b.candidateId === userId || b.interviewerId === userId,
+      );
+      const bookingIds = new Set(bookings.filter((b) => b.candidateId === userId).map((b) => b.id));
+      const evaluations = Array.from(this.evaluations.values()).filter(
+        (e) => e.interviewerId === userId || bookingIds.has(e.bookingId),
+      ).length;
+      return {
+        user: { ...user },
+        profile: this.toProfileDTO(user, true),
+        stats: { bookingsTotal: bookings.length, upcomingBookings: this.upcomingBookingCount(userId), evaluations },
+        audit: this.auditEvents
+          .filter((a) => a.entityType === 'user' && a.entityId === userId)
+          .slice(0, 50)
+          .map((a) => ({ ...a, diff: { ...(this.auditDiffs.get(a.id) ?? {}) } })),
+      };
+    });
+  }
 }
 
 type StoredProfile = Omit<UserProfileDTO, 'fullName' | 'email' | 'role' | 'timezone' | 'updatedAt'> & {
@@ -933,7 +1165,7 @@ const SAMPLE_PROFILE: StoredProfile = {
   headline: 'Backend engineer moving into distributed systems',
   bio: 'Three years building payment APIs. Preparing for senior backend interviews.',
   location: 'London, UK',
-  phone: '+44 20 7946 0000',
+  phone: '+442079460000',
   linkedinUrl: 'https://www.linkedin.com/in/example',
   githubUrl: 'https://github.com/example',
   portfolioUrl: null,

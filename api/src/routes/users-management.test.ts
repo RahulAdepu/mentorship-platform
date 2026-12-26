@@ -34,13 +34,17 @@ describe('User management edge cases (server-enforced)', () => {
       .first<{ summary: string; diff_sanitized: string; entity_id: string }>();
   const pendingInvites = (email: string) =>
     db.db
-      .prepare("SELECT COUNT(*) AS n FROM notifications WHERE template = 'user.invited' AND recipient_email = ? AND status = 'PENDING'")
+      .prepare(
+        "SELECT COUNT(*) AS n FROM notifications WHERE template = 'user.invited' AND recipient_email = ? AND status = 'PENDING'",
+      )
       .bind(email)
       .first<{ n: number }>()
       .then((r) => r!.n);
   /** Moves earlier invite emails out of the resend cool-down window. */
   const ageInvites = () =>
-    db.db.prepare("UPDATE notifications SET created_at = '2000-01-01T00:00:00.000Z' WHERE template = 'user.invited'").run();
+    db.db
+      .prepare("UPDATE notifications SET created_at = '2000-01-01T00:00:00.000Z' WHERE template = 'user.invited'")
+      .run();
 
   beforeAll(async () => {
     db = await createTestDb();
@@ -68,7 +72,10 @@ describe('User management edge cases (server-enforced)', () => {
       const user = (await json(ok)).data;
       expect(user).toMatchObject({ email: 'jose.nunez+mentor@example.com', fullName: 'José Ñúñez', status: 'INVITED' });
       const audit = await lastAudit('users.invite');
-      expect(JSON.parse(audit!.diff_sanitized).after).toMatchObject({ email: 'jose.nunez+mentor@example.com', role: 'CANDIDATE' });
+      expect(JSON.parse(audit!.diff_sanitized).after).toMatchObject({
+        email: 'jose.nunez+mentor@example.com',
+        role: 'CANDIDATE',
+      });
     });
 
     it.each([
@@ -162,12 +169,14 @@ describe('User management edge cases (server-enforced)', () => {
         ],
       });
       expect(res.status).toBe(200);
-      const data = (await json<{
-        results: Array<{ email: string; outcome: string; message?: string }>;
-        invited: number;
-        resent: number;
-        failed: number;
-      }>(res)).data;
+      const data = (
+        await json<{
+          results: Array<{ email: string; outcome: string; message?: string }>;
+          invited: number;
+          resent: number;
+          failed: number;
+        }>(res)
+      ).data;
       expect(data.results.map((r) => r.outcome)).toEqual([
         'INVITED',
         'INVITED',
@@ -225,7 +234,9 @@ describe('User management edge cases (server-enforced)', () => {
         .bind(targetId)
         .first<{ n: number }>();
       expect(open!.n).toBe(0);
-      const booking = await db.db.prepare("SELECT status FROM bookings WHERE id = 'bkg_mgmt_susp'").first<{ status: string }>();
+      const booking = await db.db
+        .prepare("SELECT status FROM bookings WHERE id = 'bkg_mgmt_susp'")
+        .first<{ status: string }>();
       expect(booking!.status).toBe('CONFIRMED');
       const audit = JSON.parse((await lastAudit('users.updateStatus'))!.diff_sanitized);
       expect(audit).toMatchObject({ before: { status: 'ACTIVE' }, after: { status: 'SUSPENDED' }, sessionsRevoked: 2 });
@@ -265,9 +276,15 @@ describe('User management edge cases (server-enforced)', () => {
 
   describe('self, founder and co-founder rules', () => {
     it('nobody can suspend, demote, rename-by-email or remove themselves', async () => {
-      expect((await req(cofounder, `/api/users/${COFOUNDER_ID}/status`, 'PATCH', { status: 'SUSPENDED' })).status).toBe(403);
-      expect((await req(cofounder, `/api/users/${COFOUNDER_ID}/role`, 'PATCH', { role: 'INTERVIEWER' })).status).toBe(403);
-      expect((await req(cofounder, `/api/users/${COFOUNDER_ID}/details`, 'PATCH', { email: 'new-co@test.com' })).status).toBe(403);
+      expect((await req(cofounder, `/api/users/${COFOUNDER_ID}/status`, 'PATCH', { status: 'SUSPENDED' })).status).toBe(
+        403,
+      );
+      expect((await req(cofounder, `/api/users/${COFOUNDER_ID}/role`, 'PATCH', { role: 'INTERVIEWER' })).status).toBe(
+        403,
+      );
+      expect(
+        (await req(cofounder, `/api/users/${COFOUNDER_ID}/details`, 'PATCH', { email: 'new-co@test.com' })).status,
+      ).toBe(403);
       expect((await req(cofounder, `/api/users/${COFOUNDER_ID}`, 'DELETE')).status).toBe(403);
       expect(await row(COFOUNDER_ID)).toMatchObject({ role: 'CO_FOUNDER', status: 'ACTIVE', email: 'co@test.com' });
     });
@@ -297,7 +314,9 @@ describe('User management edge cases (server-enforced)', () => {
       ]) {
         expect(res.status).toBe(403);
       }
-      expect((await req(cofounder, `/api/users/${TEST_IDS.CANDIDATE_ID}/role`, 'PATCH', { role: 'FOUNDER' })).status).toBe(403);
+      expect(
+        (await req(cofounder, `/api/users/${TEST_IDS.CANDIDATE_ID}/role`, 'PATCH', { role: 'FOUNDER' })).status,
+      ).toBe(403);
       expect(await row(FOUNDER2_ID)).toMatchObject({ role: 'FOUNDER', status: 'ACTIVE', full_name: 'Second Founder' });
     });
 
@@ -306,7 +325,9 @@ describe('User management edge cases (server-enforced)', () => {
       expect(res.status).toBe(200);
       const audit = JSON.parse((await lastAudit('users.updateRole'))!.diff_sanitized);
       expect(audit).toMatchObject({ before: { role: 'FOUNDER' }, after: { role: 'CO_FOUNDER' } });
-      expect((await req(founder, `/api/users/${TEST_IDS.FOUNDER_ID}/role`, 'PATCH', { role: 'CO_FOUNDER' })).status).toBe(409);
+      expect(
+        (await req(founder, `/api/users/${TEST_IDS.FOUNDER_ID}/role`, 'PATCH', { role: 'CO_FOUNDER' })).status,
+      ).toBe(409);
     });
 
     it('a role change takes effect on the very next request (role is read per request)', async () => {
@@ -335,7 +356,9 @@ describe('User management edge cases (server-enforced)', () => {
   describe('admin edits of name and email', () => {
     it('changes email with uniqueness (any case), signs the user out, unverifies and audits before/after', async () => {
       const token = await insertSession(db.db, TEST_IDS.CANDIDATE_ID, SECRET);
-      const taken = await req(founder, `/api/users/${TEST_IDS.CANDIDATE_ID}/details`, 'PATCH', { email: 'CO@test.com' });
+      const taken = await req(founder, `/api/users/${TEST_IDS.CANDIDATE_ID}/details`, 'PATCH', {
+        email: 'CO@test.com',
+      });
       expect(taken.status).toBe(409);
       expect((await json(taken)).error!.message).toMatch(/co@test.com already has an account/);
 
@@ -357,7 +380,9 @@ describe('User management edge cases (server-enforced)', () => {
     it('renames with the shared name rules', async () => {
       const bad = await req(founder, `/api/users/${TEST_IDS.CANDIDATE_ID}/details`, 'PATCH', { fullName: 'A\u200Bb' });
       expect(bad.status).toBe(400);
-      const good = await req(founder, `/api/users/${TEST_IDS.CANDIDATE_ID}/details`, 'PATCH', { fullName: 'Mary-Jane O’Brien' });
+      const good = await req(founder, `/api/users/${TEST_IDS.CANDIDATE_ID}/details`, 'PATCH', {
+        fullName: 'Mary-Jane O’Brien',
+      });
       expect((await json(good)).data.fullName).toBe('Mary-Jane O’Brien');
     });
 
@@ -417,13 +442,15 @@ describe('User management edge cases (server-enforced)', () => {
     it('pages, sorts, filters and counts; search treats % and _ literally', async () => {
       const res = await req(founder, '/api/users/search?pageSize=2&page=1&sort=name');
       expect(res.status).toBe(200);
-      const page = (await json<{
-        items: UserData[];
-        total: number;
-        page: number;
-        pageSize: number;
-        counts: { total: number; byRole: Record<string, number>; byStatus: Record<string, number> };
-      }>(res)).data;
+      const page = (
+        await json<{
+          items: UserData[];
+          total: number;
+          page: number;
+          pageSize: number;
+          counts: { total: number; byRole: Record<string, number>; byStatus: Record<string, number> };
+        }>(res)
+      ).data;
       expect(page.items).toHaveLength(2);
       expect(page.total).toBe(page.counts.total);
       expect(Object.values(page.counts.byRole).reduce((a, b) => a + b, 0)).toBe(page.counts.total);
@@ -431,9 +458,11 @@ describe('User management edge cases (server-enforced)', () => {
       const sorted = [...page.items].map((u) => u.fullName.toLowerCase());
       expect(sorted).toEqual([...sorted].sort());
 
-      const invited = (await json<{ items: UserData[]; total: number }>(
-        await req(founder, '/api/users/search?status=INVITED&role=CANDIDATE&pageSize=100'),
-      )).data;
+      const invited = (
+        await json<{ items: UserData[]; total: number }>(
+          await req(founder, '/api/users/search?status=INVITED&role=CANDIDATE&pageSize=100'),
+        )
+      ).data;
       expect(invited.items.every((u) => u.status === 'INVITED' && u.role === 'CANDIDATE')).toBe(true);
 
       const bySearch = (await json<{ items: UserData[] }>(await req(founder, '/api/users/search?search=BULK1'))).data;
@@ -448,12 +477,14 @@ describe('User management edge cases (server-enforced)', () => {
     it('detail returns profile, last login, booking counts and the account’s audit trail', async () => {
       const res = await req(founder, `/api/users/${TEST_IDS.CANDIDATE_ID}/detail`);
       expect(res.status).toBe(200);
-      const d = (await json<{
-        user: UserData & { lastLoginAt: string | null };
-        profile: { userId: string };
-        stats: { bookingsTotal: number; upcomingBookings: number; evaluations: number };
-        audit: Array<{ action: string; diff: Record<string, unknown> }>;
-      }>(res)).data;
+      const d = (
+        await json<{
+          user: UserData & { lastLoginAt: string | null };
+          profile: { userId: string };
+          stats: { bookingsTotal: number; upcomingBookings: number; evaluations: number };
+          audit: Array<{ action: string; diff: Record<string, unknown> }>;
+        }>(res)
+      ).data;
       expect(d.user.id).toBe(TEST_IDS.CANDIDATE_ID);
       expect(d.profile.userId).toBe(TEST_IDS.CANDIDATE_ID);
       expect(d.stats).toEqual({ bookingsTotal: 0, upcomingBookings: 0, evaluations: 0 });

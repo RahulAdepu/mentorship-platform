@@ -1,4 +1,6 @@
 import { createRequestId, isValidEmail, isValidOtp, normalizeEmail } from '@/lib/validators';
+import { validateEmailAddress, validatePersonName } from '../../../shared/identity';
+import { isValidTimeZone } from '../../../shared/profile';
 import { CANONICAL_TIMEZONE, detectUserTimezone } from '@/lib/timezone';
 import { hasPermission, isAdminRole } from '@/lib/rbac';
 import { plural } from '@/lib/plural';
@@ -31,7 +33,10 @@ import type {
   WaitlistRecord,
 } from '@/types/domain';
 import type {
+  ApiErrorCode,
   ApiResult,
+  InviteUserResultDTO,
+  UserStatusChangeDTO,
   CancelBookingPayload,
   CreateBookingPayload,
   CreateSwitchRequestPayload,
@@ -624,12 +629,16 @@ export abstract class LocalCoreAdapter {
     return user;
   }
 
-  protected revokeUserSessions(userId: string): void {
+  /** Ends every session of a user; returns how many there were. */
+  protected revokeUserSessions(userId: string): number {
+    let n = 0;
     for (const [token, sess] of this.sessions.entries()) {
       if (sess.userId === userId) {
         this.sessions.delete(token);
+        n += 1;
       }
     }
+    return n;
   }
 
   protected countActiveFounders(): number {
@@ -640,9 +649,17 @@ export abstract class LocalCoreAdapter {
     return count;
   }
 
-  protected recordAudit(actor: UserDTO, action: string, entityType: string, entityId: string, summary: string): void {
+  protected recordAudit(
+    actor: UserDTO,
+    action: string,
+    entityType: string,
+    entityId: string,
+    summary: string,
+    diff: Record<string, unknown> = {},
+  ): void {
+    const id = `aud_${createRequestId().slice(0, 8)}`;
     this.auditEvents.unshift({
-      id: `aud_${createRequestId().slice(0, 8)}`,
+      id,
       timestampUtc: new Date().toISOString(),
       actorId: actor.id,
       actorRole: actor.role,
@@ -651,11 +668,18 @@ export abstract class LocalCoreAdapter {
       entityId,
       summary,
     });
+    this.auditDiffs.set(id, diff);
     if (this.auditEvents.length > 200) {
-      this.auditEvents.length = 200;
+      for (const dropped of this.auditEvents.splice(200)) this.auditDiffs.delete(dropped.id);
     }
   }
 
+  /** Before/after details of audit entries (the Worker keeps them in audit_logs.diff_sanitized). */
+  protected auditDiffs = new Map<string, Record<string, unknown>>();
+  /** Last invite email per address, for the 60 s resend cool-down (mirrors the Worker). */
+  protected lastInviteSent = new Map<string, number>();
+
+  /** Mirrors assertCanChange in api/src/routes/users.ts (same order, same messages). */
   protected checkModifyTarget(
     actor: UserDTO,
     target: UserDTO | undefined,
@@ -663,65 +687,96 @@ export abstract class LocalCoreAdapter {
     nextStatus?: UserStatus,
   ): Extract<ApiResult<never>, { ok: false }> | null {
     const requestId = createRequestId();
-    if (!hasPermission(actor.role, 'users.manage')) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'FORBIDDEN', message: 'You do not have permission for this action.' },
-      };
+    const deny = (code: 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT', message: string) => ({
+      ok: false as const,
+      requestId,
+      error: { code, message },
+    });
+    if (!hasPermission(actor.role, 'users.manage'))
+      return deny('FORBIDDEN', 'You do not have permission for this action.');
+    if (!target) return deny('NOT_FOUND', 'User not found.');
+    if (target.role === 'FOUNDER' && actor.role !== 'FOUNDER') {
+      return deny('FORBIDDEN', 'Only a Founder can change a Founder account.');
     }
-    if (!target) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'NOT_FOUND', message: 'User not found.' },
-      };
+    const losesFounder =
+      (nextRole !== undefined && nextRole !== 'FOUNDER') || (nextStatus !== undefined && nextStatus === 'SUSPENDED');
+    if (losesFounder && target.role === 'FOUNDER' && target.status === 'ACTIVE' && this.countActiveFounders() <= 1) {
+      return deny('CONFLICT', 'This is the only active Founder. Transfer ownership or add another Founder first.');
     }
-    if (actor.role === 'CO_FOUNDER') {
-      if (target.role === 'FOUNDER') {
-        return {
-          ok: false,
-          requestId,
-          error: {
-            code: 'FORBIDDEN',
-            message: 'Co-Founders cannot modify or suspend a Founder account.',
-          },
-        };
+    if (target.id === actor.id) {
+      if (nextStatus !== undefined) {
+        return deny('FORBIDDEN', 'You cannot change your own account status. Ask another administrator.');
       }
-      if (nextRole === 'FOUNDER') {
-        return {
-          ok: false,
-          requestId,
-          error: {
-            code: 'FORBIDDEN',
-            message: 'Only a Founder can assign the Founder role.',
-          },
-        };
-      }
+      if (nextRole !== undefined)
+        return deny('FORBIDDEN', 'You cannot change your own role. Ask another administrator.');
     }
-    if (target.role === 'FOUNDER' && target.status === 'ACTIVE') {
-      const demoting = nextRole !== undefined && nextRole !== 'FOUNDER';
-      const suspending = nextStatus !== undefined && nextStatus !== 'ACTIVE';
-      if ((demoting || suspending) && this.countActiveFounders() <= 1) {
-        return {
-          ok: false,
-          requestId,
-          error: {
-            code: 'CONFLICT',
-            message: 'Cannot demote or suspend the last active Founder. Transfer ownership first.',
-          },
-        };
-      }
-    }
-    // Checked after the last-Founder rule so that case keeps its more specific answer.
-    if (target.id === actor.id && nextStatus === 'SUSPENDED') {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'FORBIDDEN', message: 'You cannot suspend your own account.' },
-      };
+    if (nextRole === 'FOUNDER' && actor.role !== 'FOUNDER') {
+      return deny('FORBIDDEN', 'Only a Founder can promote to Founder.');
     }
     return null;
+  }
+
+  protected existsMessage(u: UserDTO): string {
+    const status = { ACTIVE: 'active', INVITED: 'invited', SUSPENDED: 'suspended' }[u.status];
+    const role = { FOUNDER: 'Founder', CO_FOUNDER: 'Co-Founder', INTERVIEWER: 'Interviewer', CANDIDATE: 'Candidate' }[
+      u.role
+    ];
+    return `${u.email} already has an account (${status} ${role}).`;
+  }
+
+  /** Queues another invite email unless one went out in the last minute. Returns an error message or null. */
+  protected resendInviteTo(actor: UserDTO, user: UserDTO): string | null {
+    const last = this.lastInviteSent.get(user.email);
+    if (last && Date.now() - last < 60_000) {
+      return `An invite was sent to ${user.email} less than a minute ago. Try again shortly.`;
+    }
+    this.lastInviteSent.set(user.email, Date.now());
+    this.enqueue('EMAIL', 'user.invited', `${user.id}|${Date.now()}`, user.email);
+    this.recordAudit(actor, 'users.resendInvite', 'user', user.id, `Re-sent the invite to ${user.email}`, {
+      email: user.email,
+    });
+    return null;
+  }
+
+  /** Creates an INVITED account from already-validated values. */
+  protected createInvitedUser(
+    actor: UserDTO,
+    email: string,
+    fullName: string,
+    role: Role,
+    timezone: string,
+    bulk = false,
+  ) {
+    const user: UserDTO = {
+      id: `usr_${createRequestId().slice(0, 8)}`,
+      email,
+      fullName,
+      role,
+      emailVerified: false,
+      status: 'INVITED',
+      timezone,
+      lastLoginAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    this.users.set(user.id, user);
+    this.lastInviteSent.set(email, Date.now());
+    this.enqueue('EMAIL', 'user.invited', user.id, user.email);
+    this.recordAudit(actor, 'users.invite', 'user', user.id, `Invited ${email} as ${role}${bulk ? ' (bulk)' : ''}`, {
+      after: { email, fullName, role, status: 'INVITED' },
+    });
+    return user;
+  }
+
+  /** Confirmed bookings still ahead where the user is the candidate or the interviewer. */
+  protected upcomingBookingCount(userId: string): number {
+    const now = Date.now();
+    let n = 0;
+    for (const b of this.bookings.values()) {
+      if (b.status !== 'CONFIRMED' || (b.candidateId !== userId && b.interviewerId !== userId)) continue;
+      const slot = this.slots.get(b.slotId);
+      if (slot && Date.parse(slot.startUtc) > now) n += 1;
+    }
+    return n;
   }
 
   async health(): Promise<ApiResult<HealthDTO>> {
@@ -944,69 +999,44 @@ export abstract class LocalCoreAdapter {
     return { ok: true, requestId, data: list };
   }
 
-  async inviteUser(token: string, payload: InviteUserPayload): Promise<ApiResult<UserDTO>> {
+  async inviteUser(token: string, payload: InviteUserPayload): Promise<ApiResult<InviteUserResultDTO>> {
     const requestId = createRequestId();
     const actor = this.resolveActor(token);
-    if (!actor) {
-      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
-    }
+    const failWith = (code: ApiErrorCode, message: string) => ({
+      ok: false as const,
+      requestId,
+      error: { code, message },
+    });
+    if (!actor) return failWith('UNAUTHORIZED', 'Authentication required.');
     if (!hasPermission(actor.role, 'users.manage')) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'FORBIDDEN', message: 'You do not have permission to invite users.' },
-      };
+      return failWith('FORBIDDEN', 'You do not have permission to invite users.');
     }
 
-    const email = normalizeEmail(payload.email);
-    const fullName = sanitizeName(payload.fullName);
-    if (!isValidEmail(email) || fullName.length < 2) {
-      return {
-        ok: false,
-        requestId,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Provide a valid email and full name (at least 2 characters).',
-        },
-      };
-    }
-    if (!VALID_ROLES.includes(payload.role)) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid role selected.' },
-      };
-    }
+    const email = validateEmailAddress(payload.email);
+    if (!email.ok) return failWith('VALIDATION_ERROR', email.message);
+    const fullName = validatePersonName(payload.fullName, 'Full name');
+    if (!fullName.ok) return failWith('VALIDATION_ERROR', fullName.message);
+    if (!VALID_ROLES.includes(payload.role)) return failWith('VALIDATION_ERROR', 'Choose a role.');
     if (actor.role === 'CO_FOUNDER' && payload.role === 'FOUNDER') {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'FORBIDDEN', message: 'Only a Founder can invite another Founder.' },
-      };
+      return failWith('FORBIDDEN', 'Only a Founder can invite another Founder.');
     }
-    if (this.findUserByEmail(email)) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'CONFLICT', message: 'A user with this email already exists.' },
-      };
+    const timezone = payload.timezone || CANONICAL_TIMEZONE;
+    if (!isValidTimeZone(timezone)) {
+      return failWith('VALIDATION_ERROR', 'Timezone must be a valid IANA zone, e.g. Asia/Kolkata.');
     }
 
-    const newUser: UserDTO = {
-      id: `usr_${createRequestId().slice(0, 8)}`,
-      email,
-      fullName,
-      role: payload.role,
-      emailVerified: false,
-      status: 'INVITED',
-      timezone: payload.timezone || CANONICAL_TIMEZONE,
-      lastLoginAt: null,
-    };
-    this.users.set(newUser.id, newUser);
-    this.enqueue('EMAIL', 'user.invited', newUser.id, newUser.email);
-    this.recordAudit(actor, 'users.invite', 'user', newUser.id, `Invited ${newUser.email} as ${newUser.role}`);
+    const existing = this.findUserByEmail(email.value);
+    if (existing) {
+      if (existing.status !== 'INVITED' || (existing.role === 'FOUNDER' && actor.role !== 'FOUNDER')) {
+        return failWith('CONFLICT', this.existsMessage(existing));
+      }
+      const refused = this.resendInviteTo(actor, existing);
+      if (refused) return failWith('RATE_LIMITED', refused);
+      return { ok: true, requestId, data: { ...existing, inviteResent: true } };
+    }
 
-    return { ok: true, requestId, data: { ...newUser } };
+    const user = this.createInvitedUser(actor, email.value, fullName.value, payload.role, timezone);
+    return { ok: true, requestId, data: { ...user } };
   }
 
   async updateUserRole(token: string, payload: UpdateUserRolePayload): Promise<ApiResult<UserDTO>> {
@@ -1016,16 +1046,13 @@ export abstract class LocalCoreAdapter {
       return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
     }
     if (!VALID_ROLES.includes(payload.role)) {
-      return {
-        ok: false,
-        requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid role selected.' },
-      };
+      return { ok: false, requestId, error: { code: 'VALIDATION_ERROR', message: 'Invalid role.' } };
     }
 
     const target = this.users.get(payload.userId);
     const denied = this.checkModifyTarget(actor, target, payload.role, undefined);
     if (denied) return denied;
+    if (target!.role === payload.role) return { ok: true, requestId, data: { ...target! } };
 
     const updated: UserDTO = { ...target!, role: payload.role };
     this.users.set(updated.id, updated);
@@ -1035,11 +1062,12 @@ export abstract class LocalCoreAdapter {
       'user',
       updated.id,
       `Changed ${updated.email} role from ${target!.role} to ${payload.role}`,
+      { before: { role: target!.role }, after: { role: payload.role } },
     );
     return { ok: true, requestId, data: { ...updated } };
   }
 
-  async updateUserStatus(token: string, payload: UpdateUserStatusPayload): Promise<ApiResult<UserDTO>> {
+  async updateUserStatus(token: string, payload: UpdateUserStatusPayload): Promise<ApiResult<UserStatusChangeDTO>> {
     const requestId = createRequestId();
     const actor = this.resolveActor(token);
     if (!actor) {
@@ -1057,21 +1085,32 @@ export abstract class LocalCoreAdapter {
     const denied = this.checkModifyTarget(actor, target, undefined, payload.status);
     if (denied) return denied;
 
-    const updated: UserDTO = { ...target!, status: payload.status };
-    this.users.set(updated.id, updated);
-
-    if (payload.status === 'SUSPENDED') {
-      this.revokeUserSessions(updated.id);
+    const neverSignedIn = !target!.lastLoginAt && !target!.emailVerified;
+    const nextStatus: UserStatus =
+      payload.status === 'ACTIVE' && target!.status === 'SUSPENDED' && neverSignedIn ? 'INVITED' : payload.status;
+    const upcomingBookings = this.upcomingBookingCount(target!.id);
+    if (target!.status === nextStatus || (payload.status === 'ACTIVE' && target!.status === 'INVITED')) {
+      return { ok: true, requestId, data: { ...target!, upcomingBookings, sessionsRevoked: 0 } };
     }
+
+    const updated: UserDTO = { ...target!, status: nextStatus };
+    this.users.set(updated.id, updated);
+    const sessionsRevoked = nextStatus === 'SUSPENDED' ? this.revokeUserSessions(updated.id) : 0;
 
     this.recordAudit(
       actor,
       'users.updateStatus',
       'user',
       updated.id,
-      `Changed ${updated.email} status to ${payload.status}`,
+      `Changed ${updated.email} status to ${nextStatus}`,
+      {
+        before: { status: target!.status },
+        after: { status: nextStatus },
+        sessionsRevoked,
+        upcomingBookings,
+      },
     );
-    return { ok: true, requestId, data: { ...updated } };
+    return { ok: true, requestId, data: { ...updated, upcomingBookings, sessionsRevoked } };
   }
 
   async transferOwnership(
@@ -1144,24 +1183,30 @@ export abstract class LocalCoreAdapter {
       return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
     }
 
-    const fullName = sanitizeName(payload.fullName);
+    const name = validatePersonName(payload.fullName, 'Full name');
+    if (!name.ok) {
+      return { ok: false, requestId, error: { code: 'VALIDATION_ERROR', message: name.message } };
+    }
     const timezone = sanitizeName(payload.timezone);
-    if (fullName.length < 2) {
+    if (timezone && !isValidTimeZone(timezone)) {
       return {
         ok: false,
         requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'Full name must be at least 2 characters.' },
+        error: { code: 'VALIDATION_ERROR', message: 'Timezone must be a valid IANA zone, e.g. Asia/Kolkata.' },
       };
     }
 
     // Explicitly allowlist editable fields ONLY — blocks mass-assignment of role/status/id/emailVerified.
     const updated: UserDTO = {
       ...actor,
-      fullName,
+      fullName: name.value,
       timezone: timezone || actor.timezone,
     };
     this.users.set(updated.id, updated);
-    this.recordAudit(actor, 'profile.updateSelf', 'user', actor.id, 'Updated own profile details');
+    this.recordAudit(actor, 'profile.updateSelf', 'user', actor.id, 'Updated own profile details', {
+      before: { fullName: actor.fullName, timezone: actor.timezone },
+      after: { fullName: updated.fullName, timezone: updated.timezone },
+    });
 
     return { ok: true, requestId, data: { ...updated } };
   }

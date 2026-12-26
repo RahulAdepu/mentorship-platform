@@ -28,7 +28,15 @@ import type {
   CreateSwitchRequestPayload,
   ExportReportPayload,
   GenerateSaturdaySlotsPayload,
+  BulkInvitePayload,
+  BulkInviteResultDTO,
   InviteUserPayload,
+  InviteUserResultDTO,
+  SearchUsersQuery,
+  UpdateUserDetailsPayload,
+  UserDetailDTO,
+  UserPageDTO,
+  UserStatusChangeDTO,
   JoinWaitlistPayload,
   ListUsersFilters,
   ManualBookingPayload,
@@ -171,14 +179,42 @@ export class D1ApiAdapter implements ApiAdapter {
       '/api/users' + this.qs({ role: filters?.role, status: filters?.status, search: filters?.search }),
     );
   }
+  searchUsers(_token: string, query: SearchUsersQuery) {
+    return this.get<UserPageDTO>(
+      '/api/users/search' +
+        this.qs({
+          search: query.search?.trim(),
+          role: query.role,
+          status: query.status,
+          sort: query.sort,
+          page: query.page ? String(query.page) : undefined,
+          pageSize: query.pageSize ? String(query.pageSize) : undefined,
+        }),
+    );
+  }
   inviteUser(_token: string, payload: InviteUserPayload) {
-    return this.post<UserDTO>('/api/users/invite', payload);
+    return this.post<InviteUserResultDTO>('/api/users/invite', payload);
+  }
+  bulkInviteUsers(_token: string, payload: BulkInvitePayload) {
+    return this.post<BulkInviteResultDTO>('/api/users/invite/bulk', payload);
+  }
+  resendInvite(_token: string, userId: string) {
+    return this.post<InviteUserResultDTO>(`/api/users/${encodeURIComponent(userId)}/resend-invite`);
+  }
+  revokeInvite(_token: string, userId: string) {
+    return this.del<{ id: string; removed: true }>(`/api/users/${encodeURIComponent(userId)}`);
+  }
+  updateUserDetails(_token: string, { userId, ...patch }: UpdateUserDetailsPayload) {
+    return this.patch<UserDTO>(`/api/users/${encodeURIComponent(userId)}/details`, patch);
+  }
+  getUserDetail(_token: string, userId: string) {
+    return this.get<UserDetailDTO>(`/api/users/${encodeURIComponent(userId)}/detail`);
   }
   updateUserRole(_token: string, payload: UpdateUserRolePayload) {
     return this.patch<UserDTO>(`/api/users/${payload.userId}/role`, payload);
   }
   updateUserStatus(_token: string, payload: UpdateUserStatusPayload) {
-    return this.patch<UserDTO>(`/api/users/${payload.userId}/status`, payload);
+    return this.patch<UserStatusChangeDTO>(`/api/users/${payload.userId}/status`, payload);
   }
   transferOwnership(_token: string, payload: TransferOwnershipPayload) {
     return this.post<{ previousOwner: UserDTO; newOwner: UserDTO }>('/api/users/transfer-ownership', payload);

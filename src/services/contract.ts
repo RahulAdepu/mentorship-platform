@@ -91,6 +91,77 @@ export interface InviteUserPayload {
   timezone?: string;
 }
 
+/** Users page: one page of users plus counts per role and status (GET /api/users/search). */
+export type UserSort = 'newest' | 'oldest' | 'name' | 'email' | 'lastLogin';
+
+export interface SearchUsersQuery {
+  search?: string;
+  role?: Role | 'ALL';
+  status?: UserStatus | 'ALL';
+  sort?: UserSort;
+  /** 1-based. */
+  page?: number;
+  /** 1-100, default 25. */
+  pageSize?: number;
+}
+
+export interface UserCountsDTO {
+  total: number;
+  byRole: Record<Role, number>;
+  byStatus: Record<UserStatus, number>;
+}
+
+export interface UserPageDTO {
+  items: UserDTO[];
+  /** Users matching the filters (all pages). */
+  total: number;
+  page: number;
+  pageSize: number;
+  /** All users, unfiltered. */
+  counts: UserCountsDTO;
+}
+
+/** An invite to an address that is already a pending invite re-sends it: inviteResent is true. */
+export type InviteUserResultDTO = UserDTO & { inviteResent?: boolean };
+
+export interface BulkInvitePayload {
+  role: Role;
+  invites: Array<{ fullName: string; email: string }>;
+}
+
+export type BulkInviteOutcome = 'INVITED' | 'RESENT' | 'EXISTS' | 'INVALID';
+
+export interface BulkInviteResultDTO {
+  results: Array<{ email: string; fullName: string; outcome: BulkInviteOutcome; message?: string; userId?: string }>;
+  invited: number;
+  resent: number;
+  failed: number;
+}
+
+/** Admin edit of another user's name and/or email (omitted fields are unchanged). */
+export interface UpdateUserDetailsPayload {
+  userId: string;
+  fullName?: string;
+  email?: string;
+}
+
+export interface UserStatusChangeDTO extends UserDTO {
+  /** Confirmed bookings still ahead for this person (kept when suspending). */
+  upcomingBookings?: number;
+  sessionsRevoked?: number;
+}
+
+export interface UserAuditEntryDTO extends AuditEventDTO {
+  diff: Record<string, unknown>;
+}
+
+export interface UserDetailDTO {
+  user: UserDTO;
+  profile: UserProfileDTO;
+  stats: { bookingsTotal: number; upcomingBookings: number; evaluations: number };
+  audit: UserAuditEntryDTO[];
+}
+
 export interface UpdateUserRolePayload {
   userId: string;
   role: Role;
@@ -243,9 +314,16 @@ export interface ApiAdapter {
 
   // Phase 2 — Identity & RBAC
   listUsers(token: string, filters?: ListUsersFilters): Promise<ApiResult<UserDTO[]>>;
-  inviteUser(token: string, payload: InviteUserPayload): Promise<ApiResult<UserDTO>>;
+  searchUsers(token: string, query: SearchUsersQuery): Promise<ApiResult<UserPageDTO>>;
+  inviteUser(token: string, payload: InviteUserPayload): Promise<ApiResult<InviteUserResultDTO>>;
+  bulkInviteUsers(token: string, payload: BulkInvitePayload): Promise<ApiResult<BulkInviteResultDTO>>;
+  resendInvite(token: string, userId: string): Promise<ApiResult<InviteUserResultDTO>>;
+  /** Removes a pending invite (never an account with history). */
+  revokeInvite(token: string, userId: string): Promise<ApiResult<{ id: string; removed: true }>>;
+  updateUserDetails(token: string, payload: UpdateUserDetailsPayload): Promise<ApiResult<UserDTO>>;
+  getUserDetail(token: string, userId: string): Promise<ApiResult<UserDetailDTO>>;
   updateUserRole(token: string, payload: UpdateUserRolePayload): Promise<ApiResult<UserDTO>>;
-  updateUserStatus(token: string, payload: UpdateUserStatusPayload): Promise<ApiResult<UserDTO>>;
+  updateUserStatus(token: string, payload: UpdateUserStatusPayload): Promise<ApiResult<UserStatusChangeDTO>>;
   transferOwnership(
     token: string,
     payload: TransferOwnershipPayload,

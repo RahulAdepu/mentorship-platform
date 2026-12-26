@@ -137,7 +137,8 @@ export function validateEmailAddress(raw: unknown): Checked<string> {
   const [local, rawDomain] = at as [string, string];
   if (!local) return fail('Enter the part before the @.');
   if (!rawDomain) return fail('Enter the domain after the @, like example.com.');
-  if (local.length > EMAIL_LOCAL_MAX) return fail(`The part before the @ must be at most ${EMAIL_LOCAL_MAX} characters.`);
+  if (local.length > EMAIL_LOCAL_MAX)
+    return fail(`The part before the @ must be at most ${EMAIL_LOCAL_MAX} characters.`);
   if (!ASCII.test(local)) return fail('Use only English letters, digits and . _ + - before the @.');
   if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) {
     return fail("Before the @, an email can't start or end with a dot or have two dots in a row.");
@@ -263,7 +264,15 @@ function splitDelimited(line: string): string[] {
 /** Reads "Name <email>", "Name, email", "email, Name" or tab-separated lines. */
 function readInviteLine(raw: string): { fullName: string; email: string } {
   const angle = /^(.*?)<([^<>]*)>\s*,?\s*$/.exec(raw);
-  if (angle) return { fullName: angle[1]!.trim().replace(/^"(.*)"$/, '$1').replace(/,$/, '').trim(), email: angle[2]!.trim() };
+  if (angle)
+    return {
+      fullName: angle[1]!
+        .trim()
+        .replace(/^"(.*)"$/, '$1')
+        .replace(/,$/, '')
+        .trim(),
+      email: angle[2]!.trim(),
+    };
   const fields = splitDelimited(raw).filter((f) => f !== '');
   const emailIndex = fields.findIndex((f) => f.includes('@'));
   if (emailIndex < 0) return { fullName: fields.join(' '), email: '' };

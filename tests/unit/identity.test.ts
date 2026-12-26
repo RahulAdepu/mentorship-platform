@@ -28,7 +28,7 @@ describe('validatePersonName', () => {
     ['digits with letters (legal-name edge case)', 'X Æ A-12'],
     ['title and initials', 'Dr. J. R. R. Tolkien'],
     ['suffix with comma', 'Martin Luther King, Jr.'],
-    ["Dutch particle starting with an apostrophe", "Gerard 't Hooft"],
+    ['Dutch particle starting with an apostrophe', "Gerard 't Hooft"],
     ['Catalan middle dot', 'Gal·la Puig'],
     ['Japanese katakana middle dot', 'ジョン・スミス'],
     ['single letter', 'Q'],
@@ -133,7 +133,11 @@ describe('validateEmailAddress', () => {
     ['non-ASCII local part', 'néha@example.com', /English letters/],
     ['quoted local part', '"neha sharma"@example.com', /spaces|character/],
     ['65-character local part', `${'a'.repeat(65)}@example.com`, /at most 64/],
-    ['over 254 characters', `a@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(63)}.${'e'.repeat(63)}.com`, /at most 254/],
+    [
+      'over 254 characters',
+      `a@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(63)}.${'e'.repeat(63)}.com`,
+      /at most 254/,
+    ],
     ['markup', '<script>@example.com', /character/],
   ];
   it.each(rejected)('rejects %s', (_label, input, message) => {
@@ -194,7 +198,12 @@ describe('validatePhone', () => {
 describe('profile schema uses the shared rules', () => {
   const base = { headline: '', bio: '', location: '', skills: [], experience: [], education: [] };
   it('normalises name and phone, validates timezone against Intl', () => {
-    const r = validateMyProfile({ ...base, fullName: '  José   Ñúñez ', phone: '+91 98765 43210', timezone: 'Asia/Kolkata' });
+    const r = validateMyProfile({
+      ...base,
+      fullName: '  José   Ñúñez ',
+      phone: '+91 98765 43210',
+      timezone: 'Asia/Kolkata',
+    });
     expect(r.ok && r.data.fullName).toBe('José Ñúñez');
     expect(r.ok && r.data.phone).toBe('+919876543210');
     expect(validateMyProfile({ ...base, timezone: 'Mars/Olympus' })).toMatchObject({ ok: false });
@@ -211,7 +220,11 @@ describe('profile schema uses the shared rules', () => {
 
 describe('inviteUserSchema', () => {
   it('canonicalises and validates an invite', () => {
-    const r = inviteUserSchema.safeParse({ email: ' Neha@Example.com ', fullName: ' Neha  Sharma ', role: 'CANDIDATE' });
+    const r = inviteUserSchema.safeParse({
+      email: ' Neha@Example.com ',
+      fullName: ' Neha  Sharma ',
+      role: 'CANDIDATE',
+    });
     expect(r.success && r.data).toEqual({ email: 'neha@example.com', fullName: 'Neha Sharma', role: 'CANDIDATE' });
     const bad = inviteUserSchema.safeParse({ email: 'x', fullName: '<b>', role: 'ADMIN' });
     expect(bad.success).toBe(false);
@@ -249,7 +262,10 @@ describe('parseBulkInvite', () => {
   });
 
   it('caps a paste at 200 invites', () => {
-    const text = Array.from({ length: 201 }, (_, i) => `User ${String.fromCharCode(65 + (i % 26))} <u${i}@example.com>`).join('\n');
+    const text = Array.from(
+      { length: 201 },
+      (_, i) => `User ${String.fromCharCode(65 + (i % 26))} <u${i}@example.com>`,
+    ).join('\n');
     const lines = parseBulkInvite(text);
     expect(lines.filter((l) => !l.error)).toHaveLength(200);
     expect(lines.at(-1)?.error).toMatch(/200/);
