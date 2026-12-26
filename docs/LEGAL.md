@@ -21,22 +21,22 @@ What legal material the platform has, where it lives, and how to keep it current
 
 ## What exists and where
 
-| Item                 | Location                                                                | Notes                                                                                                      |
-| -------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| License              | [`LICENSE`](../LICENSE)                                                 | Viewing only; no right to use, copy, modify, distribute or sell; no warranty.                              |
-| Notice               | [`NOTICE`](../NOTICE)                                                   | Copyright line and pointer to third-party notices.                                                         |
-| Third-party notices  | [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)                   | Generated; every npm package, version and license, runtime vs tooling.                                     |
-| package.json         | `"license": "UNLICENSED"`, `"private": true`, `"author"`                | `UNLICENSED` is npm's value for "no license granted"; `private` blocks accidental publish.                 |
-| Legal pages (public) | `src/features/legal/`                                                   | Routes `/#/legal`, `/#/legal/terms`, `privacy`, `cookies`, `acceptable-use`, `accessibility`, `copyright`. |
-| Shared facts         | `src/features/legal/legalInfo.ts`                                       | Owner, GitHub URL, dates, minimum age, governing law, document list.                                       |
-| Page text            | `src/features/legal/documents.tsx`                                      | One array of sections per document.                                                                        |
-| Footer               | `src/components/layout/SiteFooter.tsx`                                  | On the signed-in shell, the login page and the legal pages.                                                |
-| Consent line         | `src/features/auth/LoginPage.tsx`                                       | "By continuing you agree to the Terms of Service and Privacy Policy."                                      |
-| security.txt         | [`public/.well-known/security.txt`](../public/.well-known/security.txt) | RFC 9116; GitHub contact; **Expires 2027-12-25** — renew before then.                                      |
-| Security policy      | [`docs/SECURITY.md`](SECURITY.md)                                       | How to report, scope, safe harbour, supported versions.                                                    |
-| robots.txt           | [`public/robots.txt`](../public/robots.txt)                             | Keeps `/api/` and `/auth/` out of crawlers.                                                                |
-| Glossary             | [`docs/GLOSSARY.md`](GLOSSARY.md)                                       | Standard terms and writing conventions.                                                                    |
-| Tests                | `tests/unit/legal.test.tsx`, `e2e/full/10-responsive.spec.ts`           | Routes render signed out, footer links, security.txt fields, Vercel rewrite, 390px layout.                 |
+| Item                 | Location                                                                      | Notes                                                                                                                                           |
+| -------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| License              | [`LICENSE`](../LICENSE)                                                       | Viewing only; no right to use, copy, modify, distribute or sell; no warranty.                                                                   |
+| Notice               | [`NOTICE`](../NOTICE)                                                         | Copyright line and pointer to third-party notices.                                                                                              |
+| Third-party notices  | [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)                         | Generated; every npm package, version and license, runtime vs tooling.                                                                          |
+| package.json         | `"license": "UNLICENSED"`, `"private": true`, `"author"`                      | `UNLICENSED` is npm's value for "no license granted"; `private` blocks accidental publish.                                                      |
+| Legal pages (public) | `src/features/legal/`                                                         | Routes `/#/legal`, `/#/legal/terms`, `privacy`, `cookies`, `acceptable-use`, `accessibility`, `copyright`.                                      |
+| Shared facts         | `src/features/legal/legalInfo.ts`                                             | Owner, GitHub URL, dates, minimum age, governing law, document list.                                                                            |
+| Page text            | `src/features/legal/documents.tsx`                                            | One array of sections per document.                                                                                                             |
+| Footer               | `src/components/layout/SiteFooter.tsx`                                        | On the signed-in shell, the login page and the legal pages.                                                                                     |
+| Consent              | `src/features/auth/LoginPage.tsx`, `src/features/auth/RequestAccessPanel.tsx` | Sign-in card: "By continuing you agree to the Terms of Service and Privacy Policy." Access-request consent checkbox links both pages (new tab). |
+| security.txt         | [`public/.well-known/security.txt`](../public/.well-known/security.txt)       | RFC 9116; GitHub contact; **Expires 2027-12-25** — renew before then.                                                                           |
+| Security policy      | [`docs/SECURITY.md`](SECURITY.md)                                             | How to report, scope, safe harbour, supported versions.                                                                                         |
+| robots.txt           | [`public/robots.txt`](../public/robots.txt)                                   | Keeps `/api/` and `/auth/` out of crawlers.                                                                                                     |
+| Glossary             | [`docs/GLOSSARY.md`](GLOSSARY.md)                                             | Standard terms and writing conventions.                                                                                                         |
+| Tests                | `tests/unit/legal.test.tsx`, `e2e/full/10-responsive.spec.ts`                 | Routes render signed out, footer links, security.txt fields, Vercel rewrite, 390px layout.                                                      |
 
 `vercel.json`'s SPA fallback excludes `.well-known` and `robots.txt`, so those are served as the static files from
 `public/` (Vite copies `public/` into `dist/`).
