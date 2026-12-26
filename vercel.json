@@ -5,9 +5,9 @@
   "installCommand": "npm ci",
   "framework": "vite",
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://mentorship-platform-api.adepurahul04.workers.dev/api/:path*" },
-    { "source": "/auth/:path*", "destination": "https://mentorship-platform-api.adepurahul04.workers.dev/auth/:path*" },
-    { "source": "/health", "destination": "https://mentorship-platform-api.adepurahul04.workers.dev/health" },
+    { "source": "/api/:path*", "destination": "https://mentorship-api-staging.adepurahul04.workers.dev/api/:path*" },
+    { "source": "/auth/:path*", "destination": "https://mentorship-api-staging.adepurahul04.workers.dev/auth/:path*" },
+    { "source": "/health", "destination": "https://mentorship-api-staging.adepurahul04.workers.dev/health" },
     { "source": "/((?!assets|api|auth|health).*)", "destination": "/index.html" }
   ],
   "headers": [

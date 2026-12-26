@@ -9,7 +9,7 @@ description: Ship changes of the mentorship platform to staging - run every pre-
 - API: Worker `mentorship-api-staging` at `https://mentorship-api-staging.adepurahul04.workers.dev`, D1 database `mentorship-staging`.
 - `vercel.json` rewrites `/api/*`, `/auth/*`, `/health` to the staging Worker, so the browser uses one origin (session cookie is `SameSite=Lax`). Vercel env: `VITE_API_MODE=d1` and **no** `VITE_API_URL` (an invalid value is ignored and falls back to same-origin, but leave it absent).
 
-**Production** (top-level config in `wrangler.toml`, database `mentorship-prod`, `deploy-production.yml`) is live. Never deploy it, apply its migrations or set its secrets without the owner's explicit approval.
+**Production** (top-level config in `wrangler.toml`, database `mentorship-prod`, `deploy-production.yml`) is deployed but not serving yet (the site proxies to staging). Never deploy it, apply its migrations or set its secrets without the owner's explicit approval.
 
 ## 1. Pre-push checks
 
