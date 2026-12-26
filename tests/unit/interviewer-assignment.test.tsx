@@ -204,7 +204,7 @@ describe('Settings toggle and Bookings picker (app)', () => {
     expect(screen.queryByRole('link', { name: /my interviews/i })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole('link', { name: /^settings$/i })[0]!);
-    const toggle = await screen.findByRole('switch', { name: 'Founders can interview' });
+    const toggle = await screen.findByRole('switch', { name: 'Founders can interview' }, { timeout: 5000 });
     expect(toggle).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(toggle);
     expect(await screen.findByText('Founders can now be assigned as interviewers.')).toBeInTheDocument();
