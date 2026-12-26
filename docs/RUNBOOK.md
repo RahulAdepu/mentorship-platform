@@ -118,6 +118,17 @@ People who are not on the platform can ask for access after proving their email 
 - **Spam wave:** deny in bulk (select rows → Deny selected), then consider turning on Turnstile (ACCESS_REQUESTS.md "Turning on Cloudflare Turnstile").
 - **Retention:** the daily cleanup marks PENDING requests older than 30 days EXPIRED and deletes decided ones after 180 days and anti-abuse counters after 2 days; the `retention_cron` log line has an `accessRequests` object with the counts.
 
+### Merge duplicate accounts
+
+One person with two accounts: the Founder merges them in the admin portal → **Users & RBAC** → **Merge accounts** (step-by-step guide, rules and limits: [ACCOUNT_MERGE.md](ACCOUNT_MERGE.md)). The duplicate's bookings, scorecards, profile and other records move to the kept account in one atomic step; clashing bookings are cancelled by rule; the duplicate is suspended with a tombstone email and its old address becomes a sign-in alias of the kept account. Every merge writes two CRITICAL `users.merge` audit entries and a row in `account_merges`.
+
+- **"The accounts have different roles":** change one account's role first (Users → role dropdown), then merge.
+- **"Changed since you previewed":** someone signed in or edited one of the accounts; review the refreshed preview and confirm again.
+- **List recent merges:** `npx wrangler d1 execute mentorship-staging --env staging --remote --command "SELECT created_at, keep_id, remove_id, removed_email FROM account_merges ORDER BY created_at DESC LIMIT 20;"`
+- **Sign-in addresses of an account:** `SELECT email FROM user_email_aliases WHERE user_id = '<id>';`
+- **Give an alias address to someone else:** `DELETE FROM user_email_aliases WHERE email = 'old@example.com';` (the kept account then stops accepting it), then invite the address normally.
+- **Undo a merge by mistake:** there is no button; follow the manual recovery steps in [ACCOUNT_MERGE.md](ACCOUNT_MERGE.md#why-there-is-no-undo-and-manual-recovery) after taking a backup.
+
 ## Incident Response
 
 ### Free-Tier Limit Hit

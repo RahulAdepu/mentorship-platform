@@ -34,8 +34,12 @@ Sources of truth:
 | `system_settings`         | `key`                       | —      | Global runtime policy (open/close, cutoffs, rubric)       |
 | `access_requests`         | `id`                        | `acr`  | Requests to join from verified emails (migration 0011)    |
 | `access_request_attempts` | `id`                        | `ara`  | HMAC-keyed anti-abuse counters for access requests        |
+| `user_email_aliases`      | `email` (NOCASE)            | —      | Old emails of merged-away accounts (migration 0012)       |
+| `account_merges`          | `id`                        | `mrg`  | One row per account merge: guard + recovery record        |
 
 `users.timezone_source` (migration 0009, `TEXT NOT NULL DEFAULT 'default'`, CHECK `default|auto|manual`) records where `users.timezone` came from; rows whose zone was not India at migration time were backfilled to `manual`. See [API_CONTRACT.md](API_CONTRACT.md#time-zones-migration-0009).
+
+`users.merged_into_id` (`REFERENCES users(id)`) and `users.merged_at` (migration 0012, ADD COLUMN, NULL by default) mark an account merged into another one; such a row is `SUSPENDED` with the email `merged+<id>@invalid.local` and is hidden from user lists unless asked for. `user_email_aliases` holds its old address for the kept account; triggers keep an address unique across `users.email` and the aliases (`EMAIL_IS_ALIAS`). `account_merges` (`UNIQUE(remove_id)`) records each merge. Every users foreign key has a merge rule (`USER_FK_RULES` in `api/src/services/merge.ts`, enforced by a test). See [ACCOUNT_MERGE.md](ACCOUNT_MERGE.md).
 
 `audit_logs.severity` (migration 0010, `TEXT NOT NULL DEFAULT 'HIGH'`, CHECK `CRITICAL|HIGH|MEDIUM`) is set from the action (`shared/audit-severity.ts`); existing rows were backfilled by action. Indexes `idx_audit_severity(severity, timestamp_utc)` and `idx_audit_actor(actor_id, timestamp_utc)` back the audit filters. Old sessions, sign-in codes, sent emails and audit entries are deleted daily (`api/src/services/retention.ts`; periods in [RUNBOOK.md](RUNBOOK.md#audit-log-and-data-retention)), so "append-only" means entries are never edited, only expired after 2 years.
 

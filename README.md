@@ -2,6 +2,8 @@
 
 Lightweight, mobile-first web application for managing Saturday mentorship interviews, evaluations, technical demos, Change Requests (CRs), notifications, and reporting across four role-based portals: **Founder**, **Co-Founder**, **Interviewer**, and **Candidate**.
 
+- **Account merge:** the Founder can merge two accounts of the same person (Users → Merge accounts); bookings, scorecards, profile and the rest move to the kept account and the old email keeps signing in to it. See [docs/ACCOUNT_MERGE.md](docs/ACCOUNT_MERGE.md).
+
 ## Architecture
 
 ```mermaid
@@ -120,3 +122,4 @@ See [docs/DATA_MIGRATION.md](docs/DATA_MIGRATION.md) for full instructions.
 | [Test Plan](docs/TEST_PLAN.md)           | Test coverage and verification log            |
 | [Deployment](docs/DEPLOYMENT.md)         | Vercel + Cloudflare Workers deployment        |
 | [Schedule](docs/SCHEDULE_SETTINGS.md)    | Seats per slot, panel breaks, 12h/24h times   |
+| [Account merge](docs/ACCOUNT_MERGE.md)   | Merging duplicate accounts, rules, recovery   |

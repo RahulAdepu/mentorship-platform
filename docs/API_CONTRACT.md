@@ -56,15 +56,16 @@ Error:
 
 ## Phase 2 Implemented Endpoints (Identity & RBAC)
 
-| Action                    | Allowed Roles           | Ownership / Security Rule                                                              |
-| :------------------------ | :---------------------- | :------------------------------------------------------------------------------------- |
-| `users.list`              | `FOUNDER`, `CO_FOUNDER` | Filtered sanitized `UserDTO[]`                                                         |
-| `users.invite`            | `FOUNDER`, `CO_FOUNDER` | Co-Founder cannot invite `FOUNDER`                                                     |
-| `users.updateRole`        | `FOUNDER`, `CO_FOUNDER` | Co-Founder cannot modify Founder or grant `FOUNDER`; cannot demote last active Founder |
-| `users.updateStatus`      | `FOUNDER`, `CO_FOUNDER` | Immediate session revocation on `SUSPENDED`; cannot suspend last active Founder        |
-| `users.transferOwnership` | `FOUNDER` only          | Requires exact confirmation email match; demotes previous owner to `CO_FOUNDER`        |
-| `profile.updateSelf`      | Any authenticated       | Allowlists `fullName` & `timezone` only (blocks mass-assignment)                       |
-| `audit.listIdentity`      | `FOUNDER`, `CO_FOUNDER` | Returns sanitized identity audit events                                                |
+| Action                    | Allowed Roles           | Ownership / Security Rule                                                                                                                          |
+| :------------------------ | :---------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `users.list`              | `FOUNDER`, `CO_FOUNDER` | Filtered sanitized `UserDTO[]`                                                                                                                     |
+| `users.invite`            | `FOUNDER`, `CO_FOUNDER` | Co-Founder cannot invite `FOUNDER`                                                                                                                 |
+| `users.updateRole`        | `FOUNDER`, `CO_FOUNDER` | Co-Founder cannot modify Founder or grant `FOUNDER`; cannot demote last active Founder                                                             |
+| `users.updateStatus`      | `FOUNDER`, `CO_FOUNDER` | Immediate session revocation on `SUSPENDED`; cannot suspend last active Founder                                                                    |
+| `users.transferOwnership` | `FOUNDER` only          | Requires exact confirmation email match; demotes previous owner to `CO_FOUNDER`                                                                    |
+| `profile.updateSelf`      | Any authenticated       | Allowlists `fullName` & `timezone` only (blocks mass-assignment)                                                                                   |
+| `audit.listIdentity`      | `FOUNDER`, `CO_FOUNDER` | Returns sanitized identity audit events                                                                                                            |
+| `users.merge`             | `FOUNDER` only          | `GET /api/users/merge/preview`, `POST /api/users/merge`: typed email + versions; 409 with fresh preview ([ACCOUNT_MERGE.md](ACCOUNT_MERGE.md#api)) |
 
 ### Time zones (migration 0009)
 

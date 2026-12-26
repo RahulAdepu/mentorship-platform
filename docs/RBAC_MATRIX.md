@@ -34,3 +34,4 @@ All authorization MUST be enforced server-side using the session-resolved `user.
 | `reports.export`           |   Yes   |    Yes     |      No       |      No       | Formula-safe CSV export, audited                            |
 | `audit.view`               |   Yes   |    Yes     |      No       |      No       | Append-only, secrets redacted                               |
 | `notifications.manage`     |   Yes   |    Yes     |      No       |      No       | Queue inspection & manual retry                             |
+| `users.merge`              |   Yes   |     No     |      No       |      No       | Founder only; never a Founder or yourself; same role        |
