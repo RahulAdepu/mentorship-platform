@@ -126,6 +126,31 @@ test.describe('Every page at desktop and phone width', () => {
     await context.close();
   });
 
+  test('legal pages signed out, at desktop and phone width', async ({ browser }) => {
+    const LEGAL = ['terms', 'privacy', 'cookies', 'acceptable-use', 'accessibility', 'copyright'];
+    for (const viewport of WIDTHS) {
+      const context = await newUserContext(browser, undefined, { viewport });
+      const page = await context.newPage();
+      for (const slug of LEGAL) {
+        await page.goto(`/#/legal/${slug}`);
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        await expect(page.getByRole('navigation', { name: 'On this page' })).toBeVisible();
+        await expect(page.getByRole('contentinfo')).toContainText('All rights reserved.');
+        await expectNoHorizontalOverflow(page, `legal ${slug} @${viewport.width}`);
+        await expectAccessibleControls(page, `legal ${slug}`);
+        await shot(page, `legal-${slug}-${viewport.width}`);
+      }
+      await context.close();
+    }
+  });
+
+  test('security.txt and robots.txt are served as plain files', async ({ request }) => {
+    const sec = await request.get('/.well-known/security.txt');
+    expect(sec.ok()).toBe(true);
+    expect(await sec.text()).toContain('Contact: https://github.com/RahulAdepu');
+    expect(await (await request.get('/robots.txt')).text()).toContain('User-agent: *');
+  });
+
   test('login page at phone width', async ({ browser }) => {
     const context = await newUserContext(browser, undefined, { viewport: { width: 390, height: 844 } });
     const page = await context.newPage();
