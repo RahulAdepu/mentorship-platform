@@ -26,7 +26,6 @@ export type ExportKind = 'bookings' | 'evaluations' | 'interviewers';
  * (the browser's zone, synced on sign-in) or 'manual' (chosen in My Profile; never auto-overwritten).
  */
 export type TimezoneSource = 'default' | 'auto' | 'manual';
-export const TIMEZONE_SOURCES: readonly TimezoneSource[] = ['default', 'auto', 'manual'];
 
 export type Permission =
   | 'ownership.manage'
@@ -50,7 +49,9 @@ export type Permission =
   | 'reports.export'
   | 'audit.view'
   | 'notifications.manage'
-  | 'users.merge';
+  | 'users.merge'
+  | 'ops.backups_view'
+  | 'ops.backups_run';
 
 export interface CriterionScore {
   criterionId: string;

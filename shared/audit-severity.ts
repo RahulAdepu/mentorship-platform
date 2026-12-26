@@ -33,6 +33,8 @@ export const AUDIT_ACTION_SEVERITY = {
   'settings.update': 'CRITICAL',
   'reports.export': 'CRITICAL',
   'notifications.retry': 'CRITICAL',
+  // A founder started a database backup by hand (docs/BACKUPS.md): copies everyone's data
+  'ops.backupManual': 'CRITICAL',
   'slots.generateSaturday': 'CRITICAL',
   'slots.update': 'CRITICAL',
   // Access requests: an approval creates an account (CRITICAL), a denial is a decision about a person
@@ -72,6 +74,8 @@ export const AUDIT_ACTION_SEVERITY = {
   'request.submitted': 'MEDIUM',
   'profile.timezoneAuto': 'MEDIUM',
   'retention.cleanup': 'MEDIUM',
+  // A backup run finished or failed (docs/BACKUPS.md); written by the system
+  'ops.backup': 'MEDIUM',
 } as const satisfies Record<string, AuditSeverity>;
 
 export type KnownAuditAction = keyof typeof AUDIT_ACTION_SEVERITY;
@@ -80,10 +84,6 @@ export function auditSeverityOf(action: string): AuditSeverity {
   return Object.prototype.hasOwnProperty.call(AUDIT_ACTION_SEVERITY, action)
     ? AUDIT_ACTION_SEVERITY[action as KnownAuditAction]
     : DEFAULT_AUDIT_SEVERITY;
-}
-
-export function isAuditSeverity(value: unknown): value is AuditSeverity {
-  return typeof value === 'string' && (AUDIT_SEVERITIES as readonly string[]).includes(value);
 }
 
 /** Actions with the given severity, sorted (used by the migration-agreement test and filters). */

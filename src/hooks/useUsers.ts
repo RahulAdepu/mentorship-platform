@@ -39,15 +39,7 @@ export function useUserDetail(token: string | null, userId: string | null) {
   });
 }
 
-export function useAuditLog(token: string | null) {
-  return useQuery({
-    queryKey: ['audit-log'],
-    queryFn: () => apiClient.listIdentityAudit(token!).then(unwrap),
-    enabled: !!token,
-  });
-}
-
-/** Every user change refreshes the lists, the open detail drawer and the audit preview. */
+/** Every user change refreshes the lists, the open detail drawer and the Identity audit tab. */
 function useUserMutation<P, R>(fn: (payload: P) => Promise<R>) {
   const qc = useQueryClient();
   return useMutation({

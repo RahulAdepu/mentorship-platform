@@ -179,7 +179,6 @@ export interface MergeResultDTO {
 
 /** A merged-away account's email is replaced with this, so the real address is free again. */
 export const tombstoneEmail = (userId: string) => `merged+${userId}@invalid.local`;
-export const isTombstoneEmail = (email: string) => /^merged\+[^@]+@invalid\.local$/i.test(email);
 
 /** Empty for the purpose of "fill empty fields from the duplicate". */
 export function isEmptyProfileValue(value: unknown): boolean {
