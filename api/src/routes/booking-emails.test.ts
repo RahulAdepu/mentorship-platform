@@ -19,8 +19,8 @@ vi.stubGlobal(
 
 const SECRET = 'test-session-secret-at-least-32-chars';
 // Seeded slots on the next Saturday: slot 1 04:30Z = 10:00 AM IST, slot 2 06:00Z = 11:30 AM IST.
-const SLOT1_IST = '10:00 AM – 11:00 AM IST';
-const SLOT2_IST = '11:30 AM – 12:30 PM IST';
+const SLOT1_IST = '10–11 AM IST';
+const SLOT2_IST = '11:30 AM–12:30 PM IST';
 
 let db: Awaited<ReturnType<typeof createTestDb>>;
 let app: ReturnType<typeof createTestApp>;
@@ -78,10 +78,10 @@ describe('booking emails carry the booked time', () => {
 
     const [mail] = await deliver();
     expect(mail!.to).toBe('candidate@test.com');
-    expect(mail!.subject).toMatch(/^Interview confirmed: \w{3} \d{1,2} \w{3}, 10:00 AM IST$/);
+    expect(mail!.subject).toMatch(/^Interview confirmed: \w{3}, \w{3} \d{1,2} · 10–11 AM IST$/);
     expect(mail!.text).toContain('Hi Test Candidate,');
     expect(mail!.text).toContain(SLOT1_IST);
-    expect(mail!.text).toMatch(/Your time: 11:30 PM – 12:30 AM EST, Fri \d{1,2} \w{3}/);
+    expect(mail!.text).toMatch(/Your time: Fri, \w{3} \d{1,2} · 11:30 PM–12:30 AM \(\+1\) EST/);
     expect(mail!.text).toContain('Duration: 60 minutes');
     expect(mail!.text).toContain('Interviewer: To be assigned');
     expect(mail!.text).toContain('https://app.example.com');
@@ -113,7 +113,7 @@ describe('booking emails carry the booked time', () => {
     expect(mail!.to).toBe('interviewer@test.com');
     expect(mail!.subject).toMatch(/^Interview assigned: Test Candidate, /);
     expect(mail!.text).toContain(SLOT1_IST);
-    expect(mail!.text).toMatch(/Your time: 4:30 AM – 5:30 AM GMT/);
+    expect(mail!.text).toMatch(/Your time: \w{3}, \w{3} \d{1,2} · 4:30–5:30 AM GMT/);
   });
 
   it('candidate reschedule: the moved email shows the new time; the old interviewer is told', async () => {
@@ -135,7 +135,7 @@ describe('booking emails carry the booked time', () => {
 
     const mails = await deliver();
     const moved = mails.find((m) => m.to === 'candidate@test.com')!;
-    expect(moved.subject).toMatch(/^Interview moved: .*11:30 AM IST$/);
+    expect(moved.subject).toMatch(/^Interview moved: .*11:30 AM–12:30 PM IST$/);
     expect(moved.text).toContain(SLOT2_IST);
     expect(moved.text).not.toContain(SLOT1_IST);
     const released = mails.find((m) => m.to === 'interviewer@test.com')!;

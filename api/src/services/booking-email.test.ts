@@ -34,9 +34,22 @@ function ctx(over: Partial<BookingEmailContext> = {}): BookingEmailContext {
 describe('formatInterviewTime', () => {
   it('shows IST and the other zone with its own date when they differ', () => {
     const t = formatInterviewTime(START, END, 'America/New_York');
-    expect(t.ist).toBe('Saturday, 2 Jan 2027, 10:00 AM – 11:00 AM IST');
-    expect(t.local).toBe('11:30 PM – 12:30 AM EST, Fri 1 Jan');
-    expect(t.short).toBe('Sat 2 Jan, 10:00 AM IST');
+    expect(t.ist).toBe('Saturday, January 2, 2027 · 10–11 AM IST');
+    expect(t.local).toBe('Fri, Jan 1 · 11:30 PM–12:30 AM (+1) EST');
+    expect(t.short).toBe('Sat, Jan 2 · 10–11 AM IST');
+  });
+
+  it('uses the same range style as the web app', () => {
+    // 45-minute slot, shared AM/PM, :00 dropped; crossing noon keeps both periods.
+    expect(formatInterviewTime('2027-01-02T04:00:00.000Z', '2027-01-02T04:45:00.000Z').short).toBe(
+      'Sat, Jan 2 · 9:30–10:15 AM IST',
+    );
+    expect(formatInterviewTime('2027-01-02T06:00:00.000Z', '2027-01-02T07:00:00.000Z').ist).toBe(
+      'Saturday, January 2, 2027 · 11:30 AM–12:30 PM IST',
+    );
+    expect(formatInterviewTime('2027-01-02T09:30:00.000Z', '2027-01-02T10:30:00.000Z', 'America/Toronto').local).toBe(
+      'Sat, Jan 2 · 4:30–5:30 AM EST',
+    );
   });
 
   it('omits the second time for India and for unknown zones', () => {
@@ -47,8 +60,8 @@ describe('formatInterviewTime', () => {
   });
 
   it('handles half-hour-off and day-ahead zones', () => {
-    expect(formatInterviewTime(START, END, 'Europe/London').local).toBe('4:30 AM – 5:30 AM GMT, Sat 2 Jan');
-    expect(formatInterviewTime(START, END, 'Asia/Tokyo').local).toMatch(/^1:30 PM – 2:30 PM .+, Sat 2 Jan$/);
+    expect(formatInterviewTime(START, END, 'Europe/London').local).toBe('Sat, Jan 2 · 4:30–5:30 AM GMT');
+    expect(formatInterviewTime(START, END, 'Asia/Tokyo').local).toMatch(/^Sat, Jan 2 · 1:30–2:30 PM \S+$/);
   });
 });
 
@@ -60,15 +73,15 @@ describe('renderBookingEmail', () => {
       'CANDIDATE',
       'https://app.example.com',
     )!;
-    expect(e.subject).toBe('Interview confirmed: Sat 2 Jan, 10:00 AM IST');
+    expect(e.subject).toBe('Interview confirmed: Sat, Jan 2 · 10–11 AM IST');
     expect(e.text).toContain('Hi Asha Rao,');
-    expect(e.text).toContain('When: Saturday, 2 Jan 2027, 10:00 AM – 11:00 AM IST');
-    expect(e.text).toContain('Your time: 11:30 PM – 12:30 AM EST, Fri 1 Jan');
+    expect(e.text).toContain('When: Saturday, January 2, 2027 · 10–11 AM IST');
+    expect(e.text).toContain('Your time: Fri, Jan 1 · 11:30 PM–12:30 AM (+1) EST');
     expect(e.text).toContain('Duration: 60 minutes');
     expect(e.text).toContain('Interviewer: Ivy Iyer');
     expect(e.text).toContain('https://app.example.com');
     expect(e.html).toContain('<a href="https://app.example.com">');
-    expect(e.html).toContain('10:00 AM – 11:00 AM IST');
+    expect(e.html).toContain('10–11 AM IST');
   });
 
   it('says the interviewer is to be assigned and drops the second time for IST users', () => {
@@ -90,10 +103,10 @@ describe('renderBookingEmail', () => {
       'INTERVIEWER',
       null,
     )!;
-    expect(e.subject).toBe('Interview assigned: Asha Rao, Sat 2 Jan, 10:00 AM IST');
+    expect(e.subject).toBe('Interview assigned: Asha Rao, Sat, Jan 2 · 10–11 AM IST');
     expect(e.text).toContain('Hi Ivy,');
     expect(e.text).toContain('Candidate: Asha Rao');
-    expect(e.text).toContain('Your time: 4:30 AM – 5:30 AM GMT, Sat 2 Jan');
+    expect(e.text).toContain('Your time: Sat, Jan 2 · 4:30–5:30 AM GMT');
     expect(e.text).toContain('Candidate note: System design');
   });
 

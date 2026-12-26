@@ -8,8 +8,15 @@ import { eq, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
-
-export const IST_ZONE = 'Asia/Kolkata';
+import {
+  IST_ZONE,
+  formatDay,
+  formatSlot,
+  formatTimeRange,
+  isIndiaTimeZone,
+  safeTimeZone,
+  zoneAbbr,
+} from '../../../shared/datetime';
 
 export type RecipientRole = 'CANDIDATE' | 'INTERVIEWER';
 
@@ -98,65 +105,27 @@ export async function loadBookingEmailContexts(
   return new Map(rows.map((r) => [r.bookingId, toContext(r)]));
 }
 
-// ── Time formatting ─────────────────────────────────────────────────────────
-
-function safeZone(tz: string | null | undefined): string {
-  if (!tz) return IST_ZONE;
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
-    return tz;
-  } catch {
-    return IST_ZONE;
-  }
-}
-
-function parts(date: Date, timeZone: string, opts: Intl.DateTimeFormatOptions): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const p of new Intl.DateTimeFormat('en-US', { timeZone, ...opts }).formatToParts(date)) out[p.type] = p.value;
-  return out;
-}
-
-/** "10:00 AM" (built from parts: ICU versions differ on the space before AM/PM). */
-function clock(date: Date, tz: string): string {
-  const p = parts(date, tz, { hour: 'numeric', minute: '2-digit', hour12: true });
-  return `${p.hour}:${p.minute} ${(p.dayPeriod ?? '').toUpperCase()}`;
-}
-
-/** "Saturday, 3 Jan 2027" */
-function longDay(date: Date, tz: string): string {
-  const p = parts(date, tz, { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
-  return `${p.weekday}, ${p.day} ${p.month} ${p.year}`;
-}
-
-/** "Sat 3 Jan" */
-function shortDay(date: Date, tz: string): string {
-  const p = parts(date, tz, { weekday: 'short', day: 'numeric', month: 'short' });
-  return `${p.weekday} ${p.day} ${p.month}`;
-}
-
-function zoneName(date: Date, tz: string): string {
-  return parts(date, tz, { timeZoneName: 'short' }).timeZoneName ?? tz;
-}
+// ── Time formatting (shared/datetime.ts: the web app shows the same ranges) ──
 
 export interface InterviewTime {
-  /** "Saturday, 3 Jan 2027, 10:00 AM – 11:00 AM IST" */
+  /** "Saturday, January 2, 2027 · 9–10 AM IST" */
   ist: string;
-  /** "11:30 PM – 12:30 AM EST, Fri 2 Jan", or null when the zone shows the same wall-clock time as IST. */
+  /** "Fri, Jan 1 · 10:30–11:30 PM EST", or null when the zone shows the same day and time as IST. */
   local: string | null;
-  /** "Sat 3 Jan, 10:00 AM IST" for subject lines. */
+  /** "Sat, Jan 2 · 9–10 AM IST" for subject lines. */
   short: string;
 }
 
 export function formatInterviewTime(startUtc: string, endUtc: string, timeZone?: string | null): InterviewTime {
-  const start = new Date(startUtc);
-  const end = new Date(endUtc);
-  const tz = safeZone(timeZone);
-  const ist = `${longDay(start, IST_ZONE)}, ${clock(start, IST_ZONE)} – ${clock(end, IST_ZONE)} IST`;
-  const sameAsIst = clock(start, tz) === clock(start, IST_ZONE) && shortDay(start, tz) === shortDay(start, IST_ZONE);
-  const local = sameAsIst
-    ? null
-    : `${clock(start, tz)} – ${clock(end, tz)} ${zoneName(start, tz)}, ${shortDay(start, tz)}`;
-  return { ist, local, short: `${shortDay(start, IST_ZONE)}, ${clock(start, IST_ZONE)} IST` };
+  const tz = safeTimeZone(timeZone);
+  const istRange = formatTimeRange(startUtc, endUtc, IST_ZONE);
+  const local = formatSlot(startUtc, endUtc, tz);
+  const sameAsIst = isIndiaTimeZone(tz) || local === formatSlot(startUtc, endUtc, IST_ZONE);
+  return {
+    ist: `${formatDay(startUtc, IST_ZONE, 'long')} · ${istRange} IST`,
+    local: sameAsIst ? null : `${local} ${zoneAbbr(tz, startUtc)}`,
+    short: `${formatDay(startUtc, IST_ZONE)} · ${istRange} IST`,
+  };
 }
 
 /** "about 2 hours", "about 45 minutes" */
