@@ -33,6 +33,8 @@ Sources of truth:
 | `audit_logs`           | `id`                        | `aud`  | Append-only redacted audit trail                          |
 | `system_settings`      | `key`                       | —      | Global runtime policy (open/close, cutoffs, rubric)       |
 
+`users.timezone_source` (migration 0009, `TEXT NOT NULL DEFAULT 'default'`, CHECK `default|auto|manual`) records where `users.timezone` came from; rows whose zone was not India at migration time were backfilled to `manual`. See [API_CONTRACT.md](API_CONTRACT.md#time-zones-migration-0009).
+
 Columns are snake_case in D1 and camelCase in the API; see `api/src/db/schema.ts` for each table's columns and indexes. The Sheets-era `candidates` and `interviewers` tabs have no D1 table.
 
 Data from the legacy Google Sheet is imported once with `scripts/migrate-sheets-to-d1.ts`; see [DATA_MIGRATION.md](DATA_MIGRATION.md).

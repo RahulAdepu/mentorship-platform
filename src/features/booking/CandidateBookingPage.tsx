@@ -108,7 +108,9 @@ export function CandidateBookingPage() {
           idempotencyKey,
         });
         setBookTarget(null);
-        setActionSuccess(`Interview confirmed for ${data.slotLabel} · ${formatSlot(data.slotStartUtc, data.slotEndUtc, zone)}.`);
+        setActionSuccess(
+          `Interview confirmed for ${data.slotLabel} · ${formatSlot(data.slotStartUtc, data.slotEndUtc, zone)}.`,
+        );
       }
     } catch (err) {
       setActionError(getErrorMessage(err));

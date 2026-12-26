@@ -66,6 +66,16 @@ Error:
 | `profile.updateSelf`      | Any authenticated       | Allowlists `fullName` & `timezone` only (blocks mass-assignment)                       |
 | `audit.listIdentity`      | `FOUNDER`, `CO_FOUNDER` | Returns sanitized identity audit events                                                |
 
+### Time zones (migration 0009)
+
+`UserDTO` carries `timezone` and `timezoneSource`: `default` (the untouched Asia/Kolkata every account starts with), `auto` (set from the browser) or `manual` (picked in My Profile).
+
+- `PATCH /api/me/timezone` `{ timezone }` (any authenticated): the app sends the browser's IANA zone after sign-in and on session load. Applied only when the stored source is `default` or `auto` and the zone differs (aliases such as Asia/Calcutta count as equal); the guard is in the UPDATE. Responds `{ user: UserDTO, applied: boolean }`. Unknown, empty, non-string or over-long zones: `400 VALIDATION_ERROR`. Audit action `profile.timezoneAuto` when applied.
+- `PATCH /api/users/profile` and `PUT /api/me/profile`: a `timezone` different from the stored one sets the source to `manual`; it is then never auto-replaced.
+- Invites and sign-ups always start as `default`, even when an invite passes a zone.
+
+Displayed times: the web app shows every time in the viewer's browser zone, or IST when the "Show IST" switch in the top bar is on (remembered in localStorage; hidden for viewers in India). Formatting is shared with the emails (`shared/datetime.ts`): slots read "Sat, Jan 2 · 9–10 AM", "11 AM–12 PM", "11 PM–12 AM (+1)"; en-US wording and a 12-hour clock everywhere. Booking emails show "When" in IST and "Your time" in the recipient's stored zone.
+
 ## Phase 4 Implemented Endpoints (Booking & Schedule Controls)
 
 | Action                   | Allowed Roles                        | Security / Integrity Rule                                                |
