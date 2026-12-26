@@ -73,6 +73,13 @@ describe('Site footer', () => {
     expect(gh).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
+  it('the login page asks for agreement to the Terms and Privacy Policy', async () => {
+    openSignedOut('#/login');
+    const line = (await screen.findByText(/by continuing you agree to the/i)).closest('p')!;
+    expect(within(line).getByRole('link', { name: 'Terms of Service' })).toHaveAttribute('href', '#/legal/terms');
+    expect(within(line).getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '#/legal/privacy');
+  });
+
   it('is on every legal page too', async () => {
     openSignedOut('#/legal/terms');
     await screen.findByRole('heading', { level: 1, name: 'Terms of Service' });

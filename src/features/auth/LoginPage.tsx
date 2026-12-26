@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { CalendarClock, KeyRound, Mail, ShieldCheck, UserPlus } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
@@ -247,6 +247,20 @@ export function LoginPage() {
               </form>
             )}
           </Card>
+        )}
+
+        {mode === 'signin' && (
+          <p className="mt-4 text-center text-xs text-ink-muted">
+            By continuing you agree to the{' '}
+            <Link to="/legal/terms" className="font-medium underline underline-offset-2 hover:text-ink">
+              Terms of Service
+            </Link>{' '}
+            and{' '}
+            <Link to="/legal/privacy" className="font-medium underline underline-offset-2 hover:text-ink">
+              Privacy Policy
+            </Link>
+            .
+          </p>
         )}
 
         {isLocalDevAdapter && (

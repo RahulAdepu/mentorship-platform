@@ -513,7 +513,28 @@ function RequestForm({
           checked={consent}
           onChange={(e) => setConsent(e.target.checked)}
         />
-        <span>I agree that administrators may see my name, email and message to review this request.</span>
+        <span>
+          I agree that administrators may see my name, email and message to review this request, and to the{' '}
+          {/* New tab, so the half-filled request is not lost. */}
+          <a
+            href="#/legal/terms"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-brand-700 underline underline-offset-2 dark:text-brand-300"
+          >
+            Terms of Service
+          </a>{' '}
+          and{' '}
+          <a
+            href="#/legal/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-brand-700 underline underline-offset-2 dark:text-brand-300"
+          >
+            Privacy Policy
+          </a>
+          .
+        </span>
       </label>
       {status.turnstileSiteKey && <Turnstile siteKey={status.turnstileSiteKey} onToken={setTurnstileToken} />}
       <Button
