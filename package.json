@@ -4,6 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "description": "Lightweight, mobile-first Mentorship Interview & Operations Platform",
+  "author": "Rahul Adepu (https://github.com/RahulAdepu)",
+  "license": "UNLICENSED",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -16,7 +18,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "knip": "npx --yes knip@5"
+    "knip": "npx --yes knip@5",
+    "notices": "node scripts/third-party-notices.mjs && prettier --write THIRD_PARTY_NOTICES.md"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.3.6",

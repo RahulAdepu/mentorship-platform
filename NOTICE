@@ -1,0 +1,13 @@
+Mentorship Interview & Operations Platform
+Copyright (c) 2026 Rahul Adepu (https://github.com/RahulAdepu). All rights reserved.
+
+This product is proprietary. See LICENSE for the terms (viewing only; no license
+to use, copy, modify, distribute or sell is granted).
+
+This product includes third-party open-source software. Each package remains
+under its own license. The full list of packages, versions and licenses is in
+THIRD_PARTY_NOTICES.md, generated from package-lock.json by:
+
+    npm run notices
+
+Developer and point of contact: Rahul Adepu - https://github.com/RahulAdepu

@@ -1,0 +1,42 @@
+Copyright (c) 2026 Rahul Adepu (https://github.com/RahulAdepu)
+All rights reserved.
+
+PROPRIETARY SOFTWARE LICENSE NOTICE
+
+This repository, including its source code, documentation, designs, user-interface
+text, database schema, tests and other materials (together, the "Software"), is the
+proprietary work of Rahul Adepu ("the Author"). It is a personal project. It is not
+offered for sale, and it is not open-source software.
+
+1. Viewing only. The Software is made publicly visible on GitHub so that people can
+   read it. Under the GitHub Terms of Service you may view the repository and fork it
+   on GitHub. No other right is granted.
+
+2. No license granted. Except as stated in section 1, no license or other right is
+   granted, by implication, estoppel or otherwise, to use, copy, modify, merge,
+   publish, distribute, sublicense, deploy, host, sell, or create derivative works of
+   the Software, in whole or in part, for any purpose, commercial or non-commercial.
+
+3. Permission requests. To ask for permission to use any part of the Software, open
+   an issue or contact the Author through https://github.com/RahulAdepu. Permission
+   exists only if it is given in writing by the Author.
+
+4. Third-party components. The Software depends on third-party open-source packages
+   that are licensed by their own authors under their own terms. Those terms apply to
+   those packages and are listed in THIRD_PARTY_NOTICES.md. Nothing in this notice
+   limits rights you have under those licenses for those packages.
+
+5. Trademarks and names. No right is granted to use the name "Rahul Adepu", or any
+   name, logo or branding of the Software or of the service built from it.
+
+6. No warranty. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+   EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT.
+
+7. Limitation of liability. TO THE FULLEST EXTENT PERMITTED BY LAW, IN NO EVENT SHALL
+   THE AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+   ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH
+   THE SOFTWARE OR THE USE OF OR OTHER DEALINGS IN THE SOFTWARE.
+
+8. Any use of the Software that is not expressly permitted by this notice or by a
+   written permission from the Author is an infringement of the Author's copyright.
