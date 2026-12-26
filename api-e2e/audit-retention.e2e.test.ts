@@ -13,6 +13,10 @@ const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString();
 let founder: Client;
 
 beforeAll(async () => {
+  // Earlier suites signed the founder in many times: age those codes past the 5-minute rate window.
+  await localSql(
+    `UPDATE auth_challenges SET created_at = '2000-01-01T00:00:00.000Z' WHERE email = '${FOUNDER}' AND consumed_at IS NOT NULL`,
+  );
   founder = await signIn(FOUNDER);
 });
 
