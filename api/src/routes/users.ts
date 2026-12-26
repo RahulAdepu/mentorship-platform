@@ -8,6 +8,7 @@ import { normalizeEmail, sanitize } from '../lib/validate';
 import { ok } from '../lib/response';
 import { toUserDTO } from '../lib/user-dto';
 import { appendAudit, auditStatement } from '../db/audit';
+import { listAuditPage } from '../services/audit-query';
 import { authorize, isAdmin } from '../middleware/rbac';
 import { enqueueNotifications, notificationStatements } from '../services/notifications';
 import { isInterviewerAssignedToCandidate, loadProfileRow, toProfileDTO } from '../services/profiles';
@@ -714,6 +715,7 @@ export function usersRoutes() {
           entityType: a.entityType,
           entityId: a.entityId,
           summary: a.summary,
+          severity: a.severity,
           diff,
         };
       }),
@@ -818,25 +820,8 @@ export function usersRoutes() {
   app.get('/audit', async (c) => {
     const actor = c.get('actor');
     authorize(actor.role, 'audit.view');
-    const db = getDb(c.env.DB);
-
-    const rows = await db
-      .select({
-        id: schema.auditLogs.id,
-        timestampUtc: schema.auditLogs.timestampUtc,
-        actorId: schema.auditLogs.actorId,
-        actorRole: schema.auditLogs.actorRole,
-        action: schema.auditLogs.action,
-        entityType: schema.auditLogs.entityType,
-        entityId: schema.auditLogs.entityId,
-        summary: schema.auditLogs.summary,
-      })
-      .from(schema.auditLogs)
-      .orderBy(desc(schema.auditLogs.timestampUtc))
-      .limit(200)
-      .all();
-
-    return ok(c, rows);
+    // Filters (severity, action, actor, entity, dates) and pages: services/audit-query.ts.
+    return listAuditPage(c, getDb(c.env.DB));
   });
 
   return app;

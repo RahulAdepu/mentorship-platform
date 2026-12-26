@@ -74,6 +74,18 @@ Error:
 - `PATCH /api/users/profile` and `PUT /api/me/profile`: a `timezone` different from the stored one sets the source to `manual`; it is then never auto-replaced.
 - Invites and sign-ups always start as `default`, even when an invite passes a zone.
 
+### Audit log (migration 0010)
+
+`GET /api/users/audit` (`audit.view`: Founder, Co-Founder) returns the newest entries first; `data` is still the array and each item now carries `severity` (`CRITICAL` | `HIGH` | `MEDIUM`, from the action: `shared/audit-severity.ts`). Optional query parameters, combinable:
+
+- `severity`: one level or a comma list (`CRITICAL,HIGH`), case-insensitive
+- `action`: an exact action (`users.updateRole`) or a prefix ending in a dot (`users.`)
+- `actorId`, `entityType` (lowercase, e.g. `user`, `bookings`)
+- `from`, `to`: UTC days `YYYY-MM-DD`, both inclusive; `from` must not be after `to`
+- `limit` (default 200, max 1000) and `cursor` (the envelope's `nextCursor`, null on the last page)
+
+Malformed values: `400 VALIDATION_ERROR`. `GET /api/users/:id/detail` audit items also carry `severity`. Levels and retention: [RUNBOOK.md](RUNBOOK.md#audit-log-and-data-retention).
+
 Displayed times: the web app shows every time in the viewer's browser zone, or IST when the "Show IST" switch in the top bar is on (remembered in localStorage; hidden for viewers in India). Formatting is shared with the emails (`shared/datetime.ts`): slots read "Sat, Jan 2 · 9–10 AM", "11 AM–12 PM", "11 PM–12 AM (+1)"; en-US wording and a 12-hour clock everywhere. Booking emails show "When" in IST and "Your time" in the recipient's stored zone.
 
 ## Phase 4 Implemented Endpoints (Booking & Schedule Controls)

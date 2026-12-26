@@ -270,10 +270,16 @@ export const auditLogs = sqliteTable(
     entityId: text('entity_id').notNull(),
     summary: text('summary').notNull().default(''),
     diffSanitized: text('diff_sanitized').notNull().default('{}'),
+    /** CRITICAL | HIGH | MEDIUM, from the action (shared/audit-severity.ts; migration 0010). */
+    severity: text('severity', { enum: ['CRITICAL', 'HIGH', 'MEDIUM'] })
+      .notNull()
+      .default('HIGH'),
   },
   (t) => [
     index('idx_audit_action').on(t.action, t.timestampUtc),
     index('idx_audit_entity').on(t.entityType, t.entityId),
+    index('idx_audit_severity').on(t.severity, t.timestampUtc),
+    index('idx_audit_actor').on(t.actorId, t.timestampUtc),
   ],
 );
 

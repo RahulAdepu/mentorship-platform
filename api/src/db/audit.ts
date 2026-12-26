@@ -1,3 +1,4 @@
+import { auditSeverityOf } from '../../../shared/audit-severity';
 import type { ActorInfo } from '../env';
 import { generateId } from '../lib/crypto';
 import type { DrizzleDb } from './drizzle';
@@ -13,7 +14,10 @@ function redact(obj: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
-/** The audit insert, for callers that put it in the same D1 batch as the change it records. */
+/**
+ * The audit insert, for callers that put it in the same D1 batch as the change it records.
+ * Severity comes from the action (shared/audit-severity.ts); call sites never pass it.
+ */
 export function auditStatement(
   db: DrizzleDb,
   actor: ActorInfo | null,
@@ -33,6 +37,7 @@ export function auditStatement(
     entityId,
     summary: summary.slice(0, 300),
     diffSanitized: JSON.stringify(redact(diff)),
+    severity: auditSeverityOf(action),
   });
 }
 

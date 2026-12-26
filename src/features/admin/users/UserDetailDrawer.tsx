@@ -14,6 +14,7 @@ import { useResendInvite, useRevokeInvite, useUpdateUserDetails, useUserDetail }
 import type { UserDTO } from '@/types/domain';
 import { formatPhone, validateEmailAddress, validatePersonName } from '../../../../shared/identity';
 import { STATUS_BADGE_TONE } from './userUi';
+import { AuditSeverityBadge } from '@/features/ops/AuditSeverityBadge';
 
 /** Side drawer with one user's account, profile, booking counts and audit history. */
 export function UserDetailDrawer({
@@ -242,7 +243,10 @@ export function UserDetailDrawer({
                 <ol className="divide-y divide-border">
                   {data.audit.map((a) => (
                     <li key={a.id} className="py-2">
-                      <p className="break-words text-ink">{a.summary}</p>
+                      <p className="flex items-start gap-2 break-words text-ink">
+                        <AuditSeverityBadge entry={a} />
+                        <span className="min-w-0">{a.summary}</span>
+                      </p>
                       <p className="text-xs text-ink-muted">
                         {formatDateTime(a.timestampUtc, zone)} · by {ROLE_LABELS[a.actorRole] ?? a.actorRole}
                       </p>

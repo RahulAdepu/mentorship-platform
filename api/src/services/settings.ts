@@ -44,6 +44,8 @@ export function settingsQuery(db: DrizzleDb) {
 export function parseSettings(rows: Array<{ key: string; value: string }>): PlatformSettings {
   const stored: Record<string, unknown> = {};
   for (const r of rows) {
+    // Only platform settings; internal bookkeeping rows (e.g. retentionLastRunAt) are not settings.
+    if (!Object.prototype.hasOwnProperty.call(DEFAULTS, r.key)) continue;
     stored[r.key] = tryParse(r.value);
   }
   return { ...DEFAULTS, ...stored } as PlatformSettings;

@@ -67,6 +67,47 @@ npx wrangler d1 execute mentorship-prod --command "SELECT count(*) FROM bookings
 npx wrangler d1 info mentorship-prod
 ```
 
+### Audit log and data retention
+
+**Why the audit log exists.** It answers "who changed what, and when" for disputes (a cancelled booking, a changed score), for security (a role change, a suspension, a sign-in from an account that should be idle) and for undoing mistakes. Entries are sanitized: tokens, codes and secrets are stored as `[REDACTED]`.
+
+**Importance levels** (column `audit_logs.severity`, migration 0010). Set automatically from the action; the one mapping is `shared/audit-severity.ts`:
+
+| Level    | What                                           | Examples                                                                                                                                                                      |
+| -------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Critical | Changes who can do what, or what everyone sees | role changes, suspend/reactivate, email/name changes, invite revoked, ownership transfer, founder bootstrap, settings, report exports, email requeue, slot generation/updates |
+| High     | Records people depend on day to day            | bookings (create, cancel, reschedule, manual, switches), waitlist, attendance, evaluations, profile edits, invites, demos, change requests                                    |
+| Medium   | Routine activity                               | sign-in (code or Google), sign-out, automatic time-zone updates, `retention.cleanup`                                                                                          |
+
+Filter them in Tech Ops → Audit trail (chips per level, action, record, dates) or `GET /api/users/audit?severity=CRITICAL,HIGH&action=users.&from=2026-12-01&to=2026-12-31` (docs/API_CONTRACT.md). New actions must be added to `shared/audit-severity.ts` (a test fails otherwise; unknown actions default to High). If you change a level, existing rows keep their old level unless you add a migration with an `UPDATE`.
+
+**Daily cleanup** (`api/src/services/retention.ts`). The 5-minute cron runs it once per UTC day, on the first tick at or after 03:00 UTC (08:30 IST); the day is claimed in `system_settings` key `retentionLastRunAt`, so overlapping runs cannot both clean up and a missed tick is caught up later the same day.
+
+| Data                              | Deleted when                                                                                           |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Sessions                          | expired or revoked more than 30 days ago                                                               |
+| Sign-in codes (`auth_challenges`) | expired or used more than 7 days ago                                                                   |
+| Emails (`notifications`)          | status SENT (delivered or skipped) and more than 90 days old; FAILED, DEAD_LETTER and PENDING are kept |
+| Audit log                         | older than 2 years (730 days), every level                                                             |
+
+Users, bookings, evaluations, profiles, slots and settings are never deleted. Deletes run in batches of 500 rows, at most 10 batches per table per day (≤ 5,000 rows a table), well inside the D1 free tier and the Worker CPU limit; anything left waits for the next day (`capped` in the log). Each run logs one line, for example:
+
+```json
+{
+  "event": "retention_cron",
+  "sessions": 12,
+  "otpCodes": 40,
+  "notifications": 230,
+  "auditLogs": 0,
+  "total": 282,
+  "batches": 5,
+  "capped": [],
+  "ms": 38
+}
+```
+
+and, only when it deleted something, writes one Medium `retention.cleanup` audit entry. To change a period or the batch limits, edit `RETENTION` / `RETENTION_BATCH_SIZE` / `RETENTION_MAX_BATCHES` in `api/src/services/retention.ts` (and this table), then deploy. To run it now: locally `curl "http://localhost:8787/__scheduled?cron=0+3+*+*+*"` with `wrangler dev --test-scheduled`; remotely, delete the claim so the next tick runs it: `DELETE FROM system_settings WHERE key = 'retentionLastRunAt';`.
+
 ## Incident Response
 
 ### Free-Tier Limit Hit

@@ -1,4 +1,4 @@
-import type { TimezoneSource } from '../../shared/types';
+import type { AuditSeverity, TimezoneSource } from '../../shared/types';
 
 export type Role = 'FOUNDER' | 'CO_FOUNDER' | 'INTERVIEWER' | 'CANDIDATE';
 
@@ -242,6 +242,8 @@ export interface AuditEventDTO {
   entityType: string;
   entityId: string;
   summary: string;
+  /** CRITICAL | HIGH | MEDIUM. Older responses may omit it; use auditSeverityOf(action) then. */
+  severity?: AuditSeverity;
 }
 
 export interface PanelBreakSetting {

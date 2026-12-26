@@ -3,17 +3,24 @@ import { getDb } from './db/drizzle';
 import { instrumentD1, isDbStatsEnabled } from './lib/db-stats';
 import { processNotificationQueue } from './routes/notifications';
 import { enqueueDueReminders } from './services/reminders';
+import { runDailyRetention } from './services/retention';
+
+/**
+ * Cron string that forces the retention cleanup now. Only reachable through wrangler dev's
+ * /__scheduled?cron=... (local tests); deployed triggers are just the 5-minute one.
+ */
+export const RETENTION_CRON = '0 3 * * *';
 
 /**
  * Cron trigger handler (wrangler.toml: every 5 minutes). Queues interview reminders, then delivers
  * the notification queue (which the admin UI promises happens automatically), so a reminder goes
- * out in the same run that queued it.
+ * out in the same run that queued it. Once a day it also deletes expired data (services/retention.ts).
  */
-export async function scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-  ctx.waitUntil(runScheduled(env));
+export async function scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+  ctx.waitUntil(runScheduled(env, { cron: controller.cron }));
 }
 
-export async function runScheduled(env: Env): Promise<void> {
+export async function runScheduled(env: Env, opts: { cron?: string; now?: Date } = {}): Promise<void> {
   // Local measurement only (docs/PERFORMANCE.md): count this run's D1 work and log it.
   const instrumented = isDbStatsEnabled(env) ? instrumentD1(env.DB) : null;
   const d1 = instrumented?.db ?? env.DB;
@@ -31,6 +38,12 @@ export async function runScheduled(env: Env): Promise<void> {
     console.log(JSON.stringify({ event: 'notifications_cron', ...result }));
   } catch (err) {
     console.error(JSON.stringify({ event: 'notifications_cron_failed', error: (err as Error).message }));
+  }
+  try {
+    // Last, so cleanup never delays delivery. Logs its own 'retention_cron' line when it runs.
+    await runDailyRetention(db, { now: opts.now, force: opts.cron === RETENTION_CRON });
+  } catch (err) {
+    console.error(JSON.stringify({ event: 'retention_cron_failed', error: (err as Error).message }));
   }
   if (instrumented) {
     console.log(JSON.stringify({ event: 'db_stats', ms: Date.now() - startedAt, ...instrumented.stats }));

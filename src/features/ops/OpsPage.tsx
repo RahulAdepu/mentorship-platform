@@ -27,7 +27,8 @@ import {
   useUpdateDemo,
 } from '@/hooks/useOps';
 import { useNotifications, useRetryNotification, useProcessNotifications } from '@/hooks/useNotifications';
-import { useAuditLog, useUsers } from '@/hooks/useUsers';
+import { useUsers } from '@/hooks/useUsers';
+import { AuditLogPanel } from './AuditLogPanel';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { CHANGE_REQUEST_TRANSITIONS } from '@/lib/evaluations';
 import { istDateMinutesToUtcIso, parseHHMMToMinutes } from '@/lib/scheduling';
@@ -65,11 +66,9 @@ export function OpsPage() {
   const changesQuery = useChangeRequests(token);
   const demosQuery = useDemos(token);
   const notificationsQuery = useNotifications(token);
-  const auditQuery = useAuditLog(token);
   const { data: changes = [] } = changesQuery;
   const { data: demos = [] } = demosQuery;
   const { data: notifications = [] } = notificationsQuery;
-  const { data: audit = [] } = auditQuery;
   const { data: users = [] } = useUsers(token);
 
   const createChange = useCreateChangeRequest(token);
@@ -84,11 +83,10 @@ export function OpsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const tabQuery = { changes: changesQuery, demos: demosQuery, notifications: notificationsQuery, audit: auditQuery }[
-    tab
-  ];
-  const isLoading = tabQuery.isLoading;
-  const loadError = tabQuery.error;
+  // The audit tab loads (and reports errors) inside AuditLogPanel.
+  const tabQuery = { changes: changesQuery, demos: demosQuery, notifications: notificationsQuery, audit: null }[tab];
+  const isLoading = tabQuery?.isLoading ?? false;
+  const loadError = tabQuery?.error ?? null;
   const anyMutating =
     createChange.isPending ||
     updateChange.isPending ||
@@ -207,7 +205,7 @@ export function OpsPage() {
           />
 
           {loadError && (
-            <ErrorState title="Couldn't load this section" error={loadError} onRetry={() => void tabQuery.refetch()} />
+            <ErrorState title="Couldn't load this section" error={loadError} onRetry={() => void tabQuery?.refetch()} />
           )}
 
           {!loadError && tab === 'changes' && (
@@ -405,41 +403,7 @@ export function OpsPage() {
             </div>
           )}
 
-          {!loadError && tab === 'audit' && (
-            <Card className="overflow-x-auto p-0">
-              <table className="w-full min-w-[640px] text-left text-sm">
-                <caption className="sr-only">Most recent changes, newest first</caption>
-                <thead className="border-b border-border text-xs text-ink-muted">
-                  <tr>
-                    <th scope="col" className="px-4 py-3 font-medium">
-                      When
-                    </th>
-                    <th scope="col" className="px-4 py-3 font-medium">
-                      Who
-                    </th>
-                    <th scope="col" className="px-4 py-3 font-medium">
-                      Action
-                    </th>
-                    <th scope="col" className="px-4 py-3 font-medium">
-                      Details
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {audit.map((a) => (
-                    <tr key={a.id} className="align-top">
-                      <td className="whitespace-nowrap px-4 py-2.5 text-ink-muted">
-                        {formatDateTime(a.timestampUtc, zone)}
-                      </td>
-                      <td className="px-4 py-2.5 text-ink">{names.get(a.actorId) ?? humanize(a.actorRole)}</td>
-                      <td className="px-4 py-2.5 text-ink-muted">{a.action}</td>
-                      <td className="break-words px-4 py-2.5 text-ink">{a.summary}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </Card>
-          )}
+          {tab === 'audit' && <AuditLogPanel token={token} zone={zone} names={names} />}
         </>
       )}
 

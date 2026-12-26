@@ -27,6 +27,7 @@ import type {
   WaitlistStatus,
 } from '@/types/domain';
 import type { UpdateMyProfilePayload, UserProfileDTO } from '../../shared/profile';
+import type { AuditSeverity } from '../../shared/audit-severity';
 
 export type {
   ProfileEducation,
@@ -149,6 +150,25 @@ export interface UserStatusChangeDTO extends UserDTO {
   /** Confirmed bookings still ahead for this person (kept when suspending). */
   upcomingBookings?: number;
   sessionsRevoked?: number;
+}
+
+/** Filters for the audit log; every field optional. Dates are UTC days (YYYY-MM-DD), inclusive. */
+export interface AuditQuery {
+  severity?: AuditSeverity[];
+  /** Exact action, or a prefix ending in '.' (e.g. 'users.'). */
+  action?: string;
+  actorId?: string;
+  entityType?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+  cursor?: string | null;
+}
+
+export interface AuditPageDTO {
+  items: AuditEventDTO[];
+  /** Pass back as `cursor` for the next (older) page; null on the last page. */
+  nextCursor: string | null;
 }
 
 export interface UserAuditEntryDTO extends AuditEventDTO {
@@ -343,6 +363,8 @@ export interface ApiAdapter {
   /** Adopt the browser's zone unless the user chose one in My Profile (timezoneSource 'manual'). */
   syncTimezone(token: string, payload: SyncTimezonePayload): Promise<ApiResult<TimezoneSyncDTO>>;
   listIdentityAudit(token: string): Promise<ApiResult<AuditEventDTO[]>>;
+  /** Filtered, paged audit log (GET /api/users/audit with query parameters). */
+  searchAudit(token: string, query: AuditQuery): Promise<ApiResult<AuditPageDTO>>;
 
   // My Profile (self-service details / skills)
   getMyProfile(token: string): Promise<ApiResult<UserProfileDTO>>;

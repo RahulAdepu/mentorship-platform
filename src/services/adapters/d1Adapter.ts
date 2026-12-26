@@ -20,6 +20,8 @@ import type {
 import type {
   ApiAdapter,
   ApiResult,
+  AuditPageDTO,
+  AuditQuery,
   AssignInterviewerPayload,
   CancelBookingPayload,
   CreateBookingPayload,
@@ -229,6 +231,25 @@ export class D1ApiAdapter implements ApiAdapter {
   }
   listIdentityAudit(_token: string) {
     return this.get<AuditEventDTO[]>('/api/users/audit');
+  }
+  async searchAudit(_token: string, query: AuditQuery): Promise<ApiResult<AuditPageDTO>> {
+    // `data` is the array; the envelope carries nextCursor (api/src/services/audit-query.ts).
+    const res = await this.get<AuditEventDTO[]>(
+      '/api/users/audit' +
+        this.qs({
+          severity: query.severity?.length ? query.severity.join(',') : undefined,
+          action: query.action?.trim(),
+          actorId: query.actorId,
+          entityType: query.entityType,
+          from: query.from,
+          to: query.to,
+          limit: query.limit ? String(query.limit) : undefined,
+          cursor: query.cursor,
+        }),
+    );
+    if (!res.ok) return res;
+    const nextCursor = (res as { nextCursor?: string | null }).nextCursor ?? null;
+    return { ok: true, requestId: res.requestId, data: { items: res.data, nextCursor } };
   }
 
   // â”€â”€ My Profile â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

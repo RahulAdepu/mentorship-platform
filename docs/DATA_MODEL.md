@@ -35,6 +35,8 @@ Sources of truth:
 
 `users.timezone_source` (migration 0009, `TEXT NOT NULL DEFAULT 'default'`, CHECK `default|auto|manual`) records where `users.timezone` came from; rows whose zone was not India at migration time were backfilled to `manual`. See [API_CONTRACT.md](API_CONTRACT.md#time-zones-migration-0009).
 
+`audit_logs.severity` (migration 0010, `TEXT NOT NULL DEFAULT 'HIGH'`, CHECK `CRITICAL|HIGH|MEDIUM`) is set from the action (`shared/audit-severity.ts`); existing rows were backfilled by action. Indexes `idx_audit_severity(severity, timestamp_utc)` and `idx_audit_actor(actor_id, timestamp_utc)` back the audit filters. Old sessions, sign-in codes, sent emails and audit entries are deleted daily (`api/src/services/retention.ts`; periods in [RUNBOOK.md](RUNBOOK.md#audit-log-and-data-retention)), so "append-only" means entries are never edited, only expired after 2 years.
+
 Columns are snake_case in D1 and camelCase in the API; see `api/src/db/schema.ts` for each table's columns and indexes. The Sheets-era `candidates` and `interviewers` tabs have no D1 table.
 
 Data from the legacy Google Sheet is imported once with `scripts/migrate-sheets-to-d1.ts`; see [DATA_MIGRATION.md](DATA_MIGRATION.md).

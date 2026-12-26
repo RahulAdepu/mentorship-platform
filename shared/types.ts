@@ -102,3 +102,6 @@ export interface ApiError {
 }
 
 export type ApiResult<T> = { ok: true; requestId: string; data: T } | { ok: false; requestId: string; error: ApiError };
+
+/** Importance of an audit entry (mapping: shared/audit-severity.ts). */
+export type { AuditSeverity } from './audit-severity';

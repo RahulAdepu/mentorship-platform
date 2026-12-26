@@ -128,7 +128,8 @@ describe('Portals', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Deliver now' }));
     expect(await screen.findByText(/never sends email or calendar events/i)).toBeInTheDocument();
     openTab(/audit trail/i);
-    expect(screen.getByText('P2 Fix reminders')).toBeInTheDocument();
+    expect(await screen.findByText('P2 Fix reminders')).toBeInTheDocument();
+    expect(screen.getAllByText('High').length).toBeGreaterThan(0);
   });
 
   it('keeps candidates out of staff pages', async () => {

@@ -10,6 +10,7 @@ import {
   istDateMinutesToUtcIso,
 } from '@/lib/scheduling';
 import { validateRubric } from '@/lib/evaluations';
+import { auditSeverityOf } from '../../../shared/audit-severity';
 import { DEFAULT_PLATFORM_SETTINGS } from '@/services/schema';
 import type {
   AuditEventDTO,
@@ -34,6 +35,8 @@ import type {
 import type {
   ApiErrorCode,
   ApiResult,
+  AuditPageDTO,
+  AuditQuery,
   InviteUserResultDTO,
   UserStatusChangeDTO,
   CancelBookingPayload,
@@ -673,6 +676,7 @@ export abstract class LocalCoreAdapter {
       entityType,
       entityId,
       summary,
+      severity: auditSeverityOf(action),
     });
     this.auditDiffs.set(id, diff);
     if (this.auditEvents.length > 200) {
@@ -1262,6 +1266,29 @@ export abstract class LocalCoreAdapter {
       };
     }
     return { ok: true, requestId, data: this.auditEvents.map((e) => ({ ...e })) };
+  }
+
+  /** Same filters as GET /api/users/audit (api/src/services/audit-query.ts); cursor = offset. */
+  async searchAudit(token: string, query: AuditQuery): Promise<ApiResult<AuditPageDTO>> {
+    const all = await this.listIdentityAudit(token);
+    if (!all.ok) return all;
+    const from = query.from ? `${query.from}T00:00:00.000Z` : null;
+    const to = query.to ? `${query.to}T23:59:59.999Z` : null;
+    const action = query.action?.trim();
+    const matches = all.data.filter(
+      (e) =>
+        (!query.severity?.length || query.severity.includes(e.severity ?? auditSeverityOf(e.action))) &&
+        (!action || (action.endsWith('.') ? e.action.startsWith(action) : e.action === action)) &&
+        (!query.actorId || e.actorId === query.actorId) &&
+        (!query.entityType || e.entityType === query.entityType) &&
+        (!from || e.timestampUtc >= from) &&
+        (!to || e.timestampUtc <= to),
+    );
+    const offset = Number(query.cursor ?? 0) || 0;
+    const limit = query.limit ?? 200;
+    const items = matches.slice(offset, offset + limit);
+    const nextCursor = offset + limit < matches.length ? String(offset + limit) : null;
+    return { ok: true, requestId: all.requestId, data: { items, nextCursor } };
   }
 
   // --- Phase 4: Interview Booking & Schedule Controls ---
