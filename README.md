@@ -107,25 +107,26 @@ See [docs/DATA_MIGRATION.md](docs/DATA_MIGRATION.md) for full instructions.
 
 ## Documentation
 
-| Doc                                      | Description                                    |
-| ---------------------------------------- | ---------------------------------------------- |
-| [Architecture](docs/ARCHITECTURE.md)     | System design and component overview           |
-| [Audit](docs/AUDIT.md)                   | Pre-migration architecture audit (historical)  |
-| [Migration Plan](docs/MIGRATION_PLAN.md) | D1 migration plan (historical)                 |
-| [Cutover Plan](docs/CUTOVER.md)          | Step-by-step cutover and rollback procedures   |
-| [Runbook](docs/RUNBOOK.md)               | Common operations and incident response        |
-| [Free Tier Estimates](docs/FREE_TIER.md) | Usage projections and upgrade triggers         |
-| [Data Migration](docs/DATA_MIGRATION.md) | Google Sheets → D1 migration guide             |
-| [RBAC Matrix](docs/RBAC_MATRIX.md)       | Role-based permission matrix                   |
-| [Data Model](docs/DATA_MODEL.md)         | Database schema documentation                  |
-| [API Contract](docs/API_CONTRACT.md)     | API endpoint reference                         |
-| [Test Plan](docs/TEST_PLAN.md)           | Test coverage and verification log             |
-| [Deployment](docs/DEPLOYMENT.md)         | Vercel + Cloudflare Workers deployment         |
-| [Schedule](docs/SCHEDULE_SETTINGS.md)    | Seats per slot, panel breaks, 12h/24h times    |
-| [Account merge](docs/ACCOUNT_MERGE.md)   | Merging duplicate accounts, rules, recovery    |
-| [Legal](docs/LEGAL.md)                   | License, policies, footer, how to update them  |
-| [Security](docs/SECURITY.md)             | Reporting vulnerabilities, scope, safe harbour |
-| [Glossary](docs/GLOSSARY.md)             | Standard terms and UI writing conventions      |
+| Doc                                                      | Description                                                  |
+| -------------------------------------------------------- | ------------------------------------------------------------ |
+| [Architecture](docs/ARCHITECTURE.md)                     | System design and component overview                         |
+| [Audit](docs/AUDIT.md)                                   | Pre-migration architecture audit (historical)                |
+| [Migration Plan](docs/MIGRATION_PLAN.md)                 | D1 migration plan (historical)                               |
+| [Cutover Plan](docs/CUTOVER.md)                          | Step-by-step cutover and rollback procedures                 |
+| [Runbook](docs/RUNBOOK.md)                               | Common operations and incident response                      |
+| [Free Tier Estimates](docs/FREE_TIER.md)                 | Usage projections and upgrade triggers                       |
+| [Data Migration](docs/DATA_MIGRATION.md)                 | Google Sheets → D1 migration guide                           |
+| [RBAC Matrix](docs/RBAC_MATRIX.md)                       | Role-based permission matrix                                 |
+| [Data Model](docs/DATA_MODEL.md)                         | Database schema documentation                                |
+| [API Contract](docs/API_CONTRACT.md)                     | API endpoint reference                                       |
+| [Test Plan](docs/TEST_PLAN.md)                           | Test coverage and verification log                           |
+| [Deployment](docs/DEPLOYMENT.md)                         | Vercel + Cloudflare Workers deployment                       |
+| [Schedule](docs/SCHEDULE_SETTINGS.md)                    | Seats per slot, panel breaks, 12h/24h times                  |
+| [Account merge](docs/ACCOUNT_MERGE.md)                   | Merging duplicate accounts, rules, recovery                  |
+| [Interviewer assignment](docs/INTERVIEWER_ASSIGNMENT.md) | Who can interview, one interview at a time, founders setting |
+| [Legal](docs/LEGAL.md)                                   | License, policies, footer, how to update them                |
+| [Security](docs/SECURITY.md)                             | Reporting vulnerabilities, scope, safe harbour               |
+| [Glossary](docs/GLOSSARY.md)                             | Standard terms and UI writing conventions                    |
 
 ## License & legal
 
