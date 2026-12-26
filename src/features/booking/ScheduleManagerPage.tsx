@@ -522,8 +522,9 @@ export function ScheduleManagerPage() {
                                 <button
                                   type="button"
                                   aria-label={`Decrease capacity for ${slot.label}`}
+                                  disabled={slot.capacity <= Math.max(1, slot.bookedCount)}
                                   onClick={() => void handleCapacityDelta(slot, -1)}
-                                  className="ml-1 flex h-8 w-8 items-center justify-center rounded font-bold hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  className="ml-1 flex h-8 w-8 items-center justify-center rounded font-bold hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
                                 >
                                   −
                                 </button>

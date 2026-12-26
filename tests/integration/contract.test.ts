@@ -121,6 +121,7 @@ describe('API contract: local backend', () => {
     const [c1, c2] = [await person('asha', 'CANDIDATE'), await person('bilal', 'CANDIDATE')];
     const staff = await person('ines', 'INTERVIEWER');
     const [slot, later] = await interviews();
+    ok(await api.updateSlot(founder, { slotId: slot!.id, capacity: 2 })); // one seat by default; two candidates share it here
 
     expect(code(await api.createManualBooking(c1.token, { candidateId: c1.id, slotId: slot!.id }))).toBe('FORBIDDEN');
     expect(code(await api.createManualBooking(founder, { candidateId: staff.id, slotId: slot!.id }))).toBe(
@@ -339,7 +340,7 @@ describe('API contract: local backend', () => {
       bookingsByStatus: { NO_SHOW: 1, CANCELLED: 1, CONFIRMED: 0 },
       attendance: { NO_SHOW: 1, PENDING: 0 },
       seatsBooked: 1,
-      seatsOffered: slots.length * 2,
+      seatsOffered: slots.length * DEFAULT_PLATFORM_SETTINGS.defaultCapacityPerSlot,
       averageScore: null,
       interviewers: [{ name: 'ines Person', assigned: 1, completed: 0, evaluated: 0, averageScore: null }],
     });

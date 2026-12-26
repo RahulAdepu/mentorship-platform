@@ -271,7 +271,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   cancelCutoffHours: 12,
   bookingDeadlineHours: 24,
   maxActiveBookingsPerCandidate: 1,
-  defaultCapacityPerSlot: 2,
+  defaultCapacityPerSlot: 1,
   defaultBreaks: DEFAULT_PANEL_BREAKS.map((b) => ({ ...b })),
   defaultRubric: [
     { id: 'problem_solving', label: 'Problem Solving & Approach', maxScore: 5 },

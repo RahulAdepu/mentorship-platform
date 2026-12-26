@@ -317,10 +317,12 @@ export function CandidateBookingPage() {
                             }
                           >
                             {deadlinePassed
-                              ? 'CLOSED'
+                              ? 'Closed'
                               : slot.status === 'OPEN'
-                                ? `${slot.availableSeats} left`
-                                : slot.status}
+                                ? 'Available'
+                                : slot.status === 'FULL'
+                                  ? 'Full'
+                                  : slot.status}
                           </Badge>
                         </div>
                         <p className="mt-1 text-base font-semibold text-ink" data-testid="slot-time">

@@ -42,7 +42,8 @@ async function signIn(email: string) {
 async function openUsersPage() {
   await signIn('founder@example.com');
   fireEvent.click(screen.getAllByRole('link', { name: /users & rbac/i })[0]!);
-  await screen.findByRole('navigation', { name: 'Pagination' });
+  // The first render loads the whole app; give it room when the full suite runs in parallel.
+  await screen.findByRole('navigation', { name: 'Pagination' }, { timeout: 5000 });
 }
 
 /** Searches so a person is on screen whatever page they would be on (earlier tests add users). */

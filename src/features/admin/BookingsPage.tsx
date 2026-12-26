@@ -432,7 +432,7 @@ export function BookingsPage() {
                   { value: '', label: 'Choose a slot' },
                   ...openSlots.map((s) => ({
                     value: s.id,
-                    label: `${formatSlot(s.startUtc, s.endUtc, zone)} (${s.availableSeats} left)`,
+                    label: `${formatSlot(s.startUtc, s.endUtc, zone)} (${s.availableSeats} ${s.availableSeats === 1 ? 'seat' : 'seats'} left)`,
                   })),
                 ]}
               />

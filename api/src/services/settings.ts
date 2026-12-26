@@ -13,7 +13,7 @@ const DEFAULTS: PlatformSettings = {
   cancelCutoffHours: 12,
   bookingDeadlineHours: 24,
   maxActiveBookingsPerCandidate: 1,
-  defaultCapacityPerSlot: 2,
+  defaultCapacityPerSlot: 1,
   reminderLeadMinutes: 120,
   defaultBreaks: [
     { id: 'brk_morning', label: 'Morning Tea Break', startMinuteIst: 660, endMinuteIst: 675 },

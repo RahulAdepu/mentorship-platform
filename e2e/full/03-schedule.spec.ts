@@ -17,6 +17,9 @@ test.describe('Schedule & slots', () => {
     await expect(page.getByRole('heading', { name: 'Schedule & Slot Controls' })).toBeVisible();
     await waitForLoaded(page);
 
+    // Slots default to one seat.
+    await expect(page.getByLabel('Default capacity / slot')).toHaveValue('1');
+
     // Break editor validation (client side).
     await page.getByLabel('Break label').fill('');
     await page.getByRole('button', { name: 'Add break' }).click();
@@ -71,9 +74,15 @@ test.describe('Schedule & slots', () => {
       .click();
     await expect(page.getByText(new RegExp(`Generated \\d+ slots .* for ${SATURDAY}`))).toBeVisible();
 
-    // Slot 1 gets a single seat (used to test a full slot), Slot 2 is blocked.
+    // Slots get one seat by default (Slot 1 is used to test a full slot). Capacity can go up and back down,
+    // but never below one seat. Slot 2 is blocked.
+    const slot1Card = page.getByRole('button', { name: 'Decrease capacity for Slot 1' }).locator('..');
+    await expect(slot1Card).toContainText('0/1 booked');
+    await expect(page.getByRole('button', { name: 'Decrease capacity for Slot 1' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Increase capacity for Slot 1' }).click();
+    await expect(slot1Card).toContainText('0/2 booked');
     await page.getByRole('button', { name: 'Decrease capacity for Slot 1' }).click();
-    await expect(page.getByText('0/1 booked')).toBeVisible();
+    await expect(slot1Card).toContainText('0/1 booked');
     await page.getByRole('button', { name: 'Block Slot 2' }).click();
     await expect(page.getByText('Slot 2 is now BLOCKED.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Unblock Slot 2' })).toBeVisible();

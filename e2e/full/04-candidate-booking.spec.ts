@@ -27,10 +27,10 @@ test.describe('Candidate booking', () => {
     await expect(page.getByRole('tab', { name: saturdayLabel(SATURDAY) })).toHaveAttribute('aria-selected', 'true');
     await waitForLoaded(page);
 
-    // Blocked slot cannot be booked; the single-seat slot shows one seat left.
+    // Blocked slot cannot be booked; an open slot shows Available (no seat count for candidates).
     await expect(slot(page, 'Slot 2').getByRole('button')).toBeDisabled();
     await expect(slot(page, 'Slot 2').getByRole('button')).toHaveText('Unavailable');
-    await expect(slot(page, 'Slot 1')).toContainText('1 left');
+    await expect(slot(page, 'Slot 1')).toContainText('Available');
     await expect(slot(page, 'Slot 1')).toContainText(slotText(SATURDAY, '09:00').split(' · ')[1]!);
 
     await slot(page, 'Slot 1').getByRole('button', { name: 'Book slot' }).click();
@@ -73,7 +73,7 @@ test.describe('Candidate booking', () => {
     await waitForLoaded(page);
     await expect(slot(page, 'Slot 1').getByRole('button')).toHaveText('Full');
     await expect(slot(page, 'Slot 1').getByRole('button')).toBeDisabled();
-    await expect(slot(page, 'Slot 1')).toContainText('FULL');
+    await expect(slot(page, 'Slot 1')).toContainText('Full');
     await context.close();
   });
 
