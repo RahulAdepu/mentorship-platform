@@ -1,6 +1,7 @@
 // Writes THIRD_PARTY_NOTICES.md from package-lock.json: every installed package with its version and
 // declared license, split into what ships to users (runtime) and what is only used to build and test.
 // No dependencies; run with `npm run notices` after changing packages.
+/* global URL, console */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
