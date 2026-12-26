@@ -41,7 +41,8 @@ export function SiteFooter({ className }: { className?: string }) {
             rel="noopener noreferrer"
             className="font-medium text-ink-muted underline underline-offset-2 hover:text-ink"
           >
-            GitHub<span className="sr-only"> (opens in a new tab)</span>
+            <span className="sr-only">{LEGAL_INFO.owner} on </span>GitHub
+            <span className="sr-only"> (opens in a new tab)</span>
           </a>
         </p>
       </div>

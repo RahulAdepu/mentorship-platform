@@ -103,7 +103,10 @@ test('every role edits their own profile on the My Profile tab', async ({ page }
   await expect(page.getByText('Profile saved.')).toBeVisible();
   await expect(page.getByText('Staff engineer, system design interviews')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Skills' }).getByText('Expert')).toBeVisible();
-  await expect(page.getByRole('link', { name: /github/i })).toHaveAttribute('href', 'https://github.com/rohan');
+  await expect(page.getByRole('main').getByRole('link', { name: /github/i })).toHaveAttribute(
+    'href',
+    'https://github.com/rohan',
+  );
 
   // An assigned candidate's profile opens read-only from the schedule.
   await page.getByRole('link', { name: 'My Schedule' }).first().click();
