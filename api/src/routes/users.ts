@@ -6,6 +6,7 @@ import { readJsonObject } from '../lib/body';
 import { generateId } from '../lib/crypto';
 import { normalizeEmail, sanitize } from '../lib/validate';
 import { ok } from '../lib/response';
+import { toUserDTO } from '../lib/user-dto';
 import { appendAudit, auditStatement } from '../db/audit';
 import { authorize, isAdmin } from '../middleware/rbac';
 import { enqueueNotifications, notificationStatements } from '../services/notifications';
@@ -13,7 +14,7 @@ import { isInterviewerAssignedToCandidate, loadProfileRow, toProfileDTO } from '
 import { getDb, type DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
 import type { Role, UserStatus } from '../../../shared/types';
-import { isValidTimeZone } from '../../../shared/profile';
+import { isSameTimeZone, isValidTimeZone } from '../../../shared/datetime';
 import { BULK_INVITE_MAX, ROLES, validateEmailAddress, validatePersonName } from '../../../shared/identity';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
@@ -30,21 +31,6 @@ const ROLE_LABEL: Record<Role, string> = {
   CANDIDATE: 'Candidate',
 };
 const STATUS_LABEL: Record<UserStatus, string> = { ACTIVE: 'active', INVITED: 'invited', SUSPENDED: 'suspended' };
-
-function toUserDTO(u: UserRow) {
-  return {
-    id: u.id,
-    email: u.email,
-    fullName: u.fullName,
-    role: u.role,
-    emailVerified: !!u.emailVerified,
-    status: u.status,
-    timezone: u.timezone,
-    lastLoginAt: u.lastLoginAt || null,
-    createdAt: u.createdAt,
-    updatedAt: u.updatedAt,
-  };
-}
 
 const isRole = (v: unknown): v is Role => typeof v === 'string' && (ROLES as readonly string[]).includes(v);
 
@@ -64,7 +50,7 @@ async function findByEmail(db: DrizzleDb, email: string): Promise<UserRow | unde
   return db.select().from(schema.users).where(eq(schema.users.email, email)).get();
 }
 
-/** "x@y.com already has an account (Active Candidate)." — the 409 text for an existing address. */
+/** "x@y.com already has an account (Active Candidate)." â€” the 409 text for an existing address. */
 function existsMessage(u: UserRow): string {
   return `${u.email} already has an account (${STATUS_LABEL[u.status]} ${ROLE_LABEL[u.role]}).`;
 }
@@ -786,10 +772,12 @@ export function usersRoutes() {
       timezone = isValidTimeZone(actor.timezone) ? actor.timezone : DEFAULT_TIMEZONE;
     }
 
+    // A different zone picked by the person is a manual choice: auto-detection never replaces it.
+    const manual = Boolean(body.timezone) && !isSameTimeZone(timezone, actor.timezone);
     const now = new Date().toISOString();
     await db
       .update(schema.users)
-      .set({ fullName: name.value, timezone, updatedAt: now })
+      .set({ fullName: name.value, timezone, ...(manual ? { timezoneSource: 'manual' as const } : {}), updatedAt: now })
       .where(eq(schema.users.id, actor.id))
       .run();
     await appendAudit(db, actor, 'profile.updateSelf', 'user', actor.id, 'Updated own profile details', {

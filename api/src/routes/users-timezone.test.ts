@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { createTestApp, createTestDb, seedTestData, insertSession, authedRequest, TEST_IDS } from '../test-helpers';
-import { formatTimeInZone, formatDualTime } from '../../../src/lib/timezone';
+import { formatSlot, safeTimeZone } from '../../../shared/datetime';
 
 vi.stubGlobal(
   'fetch',
@@ -89,17 +89,158 @@ describe('Timezone validation', () => {
   });
 });
 
-describe('src/lib/timezone client helpers', () => {
-  const iso = '2026-01-03T04:30:00.000Z';
+describe('shared/datetime with a bad stored zone', () => {
+  const s = '2026-01-03T04:30:00.000Z';
+  const e = '2026-01-03T05:30:00.000Z';
 
-  it('falls back to Asia/Kolkata instead of throwing on an invalid zone', () => {
-    expect(() => formatTimeInZone(iso, 'Not/AZone')).not.toThrow();
-    expect(formatTimeInZone(iso, 'Not/AZone')).toBe(formatTimeInZone(iso, 'Asia/Kolkata'));
+  it('falls back to IST instead of throwing on an invalid zone', () => {
+    expect(safeTimeZone('Not/AZone')).toBe('Asia/Kolkata');
+    expect(() => formatSlot(s, e, 'Not/AZone')).not.toThrow();
+    expect(formatSlot(s, e, 'Not/AZone')).toBe(formatSlot(s, e, 'Asia/Kolkata'));
+  });
+});
+
+describe('Timezone source: default -> auto, manual is never overwritten', () => {
+  let db: Awaited<ReturnType<typeof createTestDb>>;
+  let app: ReturnType<typeof createTestApp>;
+  let founderToken: string;
+  let candidateToken: string;
+  let interviewerToken: string;
+
+  beforeAll(async () => {
+    db = await createTestDb();
+    app = createTestApp(db.db);
+    await seedTestData(db.db);
+    founderToken = await insertSession(db.db, TEST_IDS.FOUNDER_ID, SECRET);
+    candidateToken = await insertSession(db.db, TEST_IDS.CANDIDATE_ID, SECRET);
+    interviewerToken = await insertSession(db.db, TEST_IDS.INTERVIEWER_ID, SECRET);
+  });
+  afterAll(() => db.close());
+
+  const row = async (id: string) =>
+    (await db.db
+      .prepare('SELECT timezone, timezone_source AS source FROM users WHERE id = ?')
+      .bind(id)
+      .first<{ timezone: string; source: string }>())!;
+
+  const sync = (token: string, body: unknown) =>
+    app.request(authedRequest('/api/me/timezone', token, { method: 'PATCH', body: JSON.stringify(body) }));
+
+  type SyncBody = { data: { applied: boolean; user: { timezone: string; timezoneSource: string } } };
+
+  it('new and seeded accounts start as default (Asia/Kolkata)', async () => {
+    expect(await row(TEST_IDS.CANDIDATE_ID)).toEqual({ timezone: 'Asia/Kolkata', source: 'default' });
   });
 
-  it('formatDualTime treats an invalid user zone as IST', () => {
-    const r = formatDualTime(iso, 'Not/AZone');
-    expect(r.local).toBe(r.ist);
-    expect(r.sameAsIst).toBe(true);
+  it('adopts the browser zone while the stored one is the default', async () => {
+    const res = await sync(candidateToken, { timezone: 'America/Toronto' });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as SyncBody;
+    expect(body.data.applied).toBe(true);
+    expect(body.data.user).toMatchObject({ timezone: 'America/Toronto', timezoneSource: 'auto' });
+    expect(await row(TEST_IDS.CANDIDATE_ID)).toEqual({ timezone: 'America/Toronto', source: 'auto' });
+  });
+
+  it('is a no-op for the same zone, aliases included', async () => {
+    const res = await sync(candidateToken, { timezone: 'America/Toronto' });
+    expect(((await res.json()) as SyncBody).data.applied).toBe(false);
+  });
+
+  it('follows the browser again when an auto zone changes (the person moved)', async () => {
+    const res = await sync(candidateToken, { timezone: 'Europe/London' });
+    expect(((await res.json()) as SyncBody).data.applied).toBe(true);
+    expect(await row(TEST_IDS.CANDIDATE_ID)).toEqual({ timezone: 'Europe/London', source: 'auto' });
+  });
+
+  it('a zone picked in PATCH /api/users/profile becomes manual and is never auto-replaced', async () => {
+    const res = await app.request(
+      authedRequest('/api/users/profile', candidateToken, {
+        method: 'PATCH',
+        body: JSON.stringify({ fullName: 'Test Candidate', timezone: 'Asia/Tokyo' }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await row(TEST_IDS.CANDIDATE_ID)).toEqual({ timezone: 'Asia/Tokyo', source: 'manual' });
+
+    const again = await sync(candidateToken, { timezone: 'America/Toronto' });
+    expect(again.status).toBe(200);
+    const body = (await again.json()) as SyncBody;
+    expect(body.data.applied).toBe(false);
+    expect(body.data.user).toMatchObject({ timezone: 'Asia/Tokyo', timezoneSource: 'manual' });
+    expect(await row(TEST_IDS.CANDIDATE_ID)).toEqual({ timezone: 'Asia/Tokyo', source: 'manual' });
+  });
+
+  it('saving the profile without changing the zone does not make it manual', async () => {
+    await sync(interviewerToken, { timezone: 'America/Los_Angeles' });
+    const res = await app.request(
+      authedRequest('/api/users/profile', interviewerToken, {
+        method: 'PATCH',
+        body: JSON.stringify({ fullName: 'Test Interviewer', timezone: 'America/Los_Angeles' }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await row(TEST_IDS.INTERVIEWER_ID)).toEqual({ timezone: 'America/Los_Angeles', source: 'auto' });
+  });
+
+  it('a different zone saved in PUT /api/me/profile becomes manual', async () => {
+    const res = await app.request(
+      authedRequest('/api/me/profile', interviewerToken, {
+        method: 'PUT',
+        body: JSON.stringify({ timezone: 'Europe/Berlin' }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await row(TEST_IDS.INTERVIEWER_ID)).toEqual({ timezone: 'Europe/Berlin', source: 'manual' });
+    const again = await sync(interviewerToken, { timezone: 'America/Los_Angeles' });
+    expect(((await again.json()) as SyncBody).data.applied).toBe(false);
+  });
+
+  it.each([
+    ['an unknown zone', { timezone: 'Mars/Olympus' }],
+    ['an empty zone', { timezone: '' }],
+    ['a missing zone', {}],
+    ['a non-string zone', { timezone: 5 }],
+    ['an over-long zone', { timezone: `America/${'X'.repeat(80)}` }],
+  ])('rejects %s with 400 and changes nothing', async (_label, body) => {
+    const before = await row(TEST_IDS.FOUNDER_ID);
+    const res = await sync(founderToken, body);
+    expect(res.status).toBe(400);
+    expect(await row(TEST_IDS.FOUNDER_ID)).toEqual(before);
+  });
+
+  it('requires a session', async () => {
+    const res = await app.request(
+      new Request('http://localhost/api/me/timezone', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Origin: 'http://localhost' },
+        body: JSON.stringify({ timezone: 'America/Toronto' }),
+      }),
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it('invites stay default even when given a zone (it is a guess about the invitee)', async () => {
+    const res = await app.request(
+      authedRequest('/api/users/invite', founderToken, {
+        method: 'POST',
+        body: JSON.stringify({
+          email: 'tz-src@test.com',
+          fullName: 'Zone Source',
+          role: 'CANDIDATE',
+          timezone: 'Asia/Tokyo',
+        }),
+      }),
+    );
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { data: { timezone: string; timezoneSource: string } };
+    expect(body.data).toMatchObject({ timezone: 'Asia/Tokyo', timezoneSource: 'default' });
+  });
+
+  it('writes an audit entry when the zone is set from the browser', async () => {
+    const n = await db.db
+      .prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'profile.timezoneAuto' AND entity_id = ?")
+      .bind(TEST_IDS.CANDIDATE_ID)
+      .first<{ n: number }>();
+    expect(n!.n).toBe(2);
   });
 });

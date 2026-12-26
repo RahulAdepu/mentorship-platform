@@ -8,6 +8,7 @@ import { hashToken, hashWithPepper, generateId, generateOtp, timingSafeEqual } f
 import { normalizeEmail, isValidEmail } from '../lib/validate';
 import { coercePersonName } from '../../../shared/identity';
 import { ok } from '../lib/response';
+import { toUserDTO } from '../lib/user-dto';
 import { appendAudit } from '../db/audit';
 import { loadSettings } from '../services/settings';
 import { sendEmail, emailApiUrl } from '../services/email';
@@ -117,21 +118,6 @@ async function completeSignIn(
     user.status === 'INVITED' ? { method, activated: true } : { method },
   );
   return { sess, user: updatedUser };
-}
-
-function toUserDTO(u: typeof schema.users.$inferSelect) {
-  return {
-    id: u.id,
-    email: u.email,
-    fullName: u.fullName,
-    role: u.role,
-    emailVerified: !!u.emailVerified,
-    status: u.status,
-    timezone: u.timezone,
-    lastLoginAt: u.lastLoginAt || null,
-    createdAt: u.createdAt,
-    updatedAt: u.updatedAt,
-  };
 }
 
 async function createSession(

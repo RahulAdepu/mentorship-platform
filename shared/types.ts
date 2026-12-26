@@ -21,6 +21,12 @@ export type NotificationStatus = 'PENDING' | 'SENT' | 'FAILED' | 'DEAD_LETTER';
 export type CalendarSyncStatus = 'NOT_STARTED' | 'PENDING' | 'SYNCED' | 'FAILED';
 export type RegistrationMode = 'INVITE_ONLY' | 'OPEN_SELF_SIGNUP';
 export type ExportKind = 'bookings' | 'evaluations' | 'interviewers';
+/**
+ * Where users.timezone came from: 'default' (never set: Asia/Kolkata from signup or invite), 'auto'
+ * (the browser's zone, synced on sign-in) or 'manual' (chosen in My Profile; never auto-overwritten).
+ */
+export type TimezoneSource = 'default' | 'auto' | 'manual';
+export const TIMEZONE_SOURCES: readonly TimezoneSource[] = ['default', 'auto', 'manual'];
 
 export type Permission =
   | 'ownership.manage'

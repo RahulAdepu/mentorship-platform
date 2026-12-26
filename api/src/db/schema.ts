@@ -24,6 +24,10 @@ export const users = sqliteTable('users', {
     .notNull()
     .default('INVITED'),
   timezone: text('timezone').notNull().default('Asia/Kolkata'),
+  /** Where timezone came from (migration 0009): 'default' | 'auto' | 'manual'. */
+  timezoneSource: text('timezone_source', { enum: ['default', 'auto', 'manual'] })
+    .notNull()
+    .default('default'),
   lastLoginAt: text('last_login_at'),
   createdAt: text('created_at').notNull().$defaultFn(now),
   updatedAt: text('updated_at').notNull().$defaultFn(now),
