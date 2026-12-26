@@ -731,8 +731,22 @@ describe('bookings', () => {
       interviewerName: 'Ivy Interviewer',
     });
 
-    // bk2b is in the same slot, so the same interviewer would clash.
-    expectError(await founder.post(`/api/admin/bookings/${ids.bk2b}/assign`, { interviewerId: ids[INTERVIEWER] }), 409);
+    // bk2b is in the same slot, so the same interviewer would clash (each seat needs its own
+    // interviewer); the message names the time in IST and the other candidate.
+    const clash = await founder.post(`/api/admin/bookings/${ids.bk2b}/assign`, { interviewerId: ids[INTERVIEWER] });
+    expectError(clash, 409, 'CONFLICT');
+    expect(clash.body.error?.message).toMatch(
+      /^Ivy Interviewer already has an interview .+ IST \(with .+\)\. Choose another interviewer or time\.$/,
+    );
+    // Founders and co-founders are not interviewers unless foundersCanInterview is on
+    // (docs/INTERVIEWER_ASSIGNMENT.md).
+    for (const who of [ids.founder, ids[COFOUNDER]]) {
+      expectError(
+        await founder.post(`/api/admin/bookings/${ids.bk2b}/assign`, { interviewerId: who }),
+        400,
+        'VALIDATION_ERROR',
+      );
+    }
     expectError(
       await founder.post(`/api/admin/bookings/${ids.bk2b}/assign`, { interviewerId: ids[CANDIDATES[0]!] }),
       400,

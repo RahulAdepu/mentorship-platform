@@ -38,6 +38,8 @@ export function InterviewerSchedulePage() {
   const isLoading = loadingBookings || loadingDemos;
   const error = bookingsError ?? demosError;
 
+  // Founders reach this page only when 'Founders can interview' is on (docs/INTERVIEWER_ASSIGNMENT.md).
+  const isFounder = user?.role === 'FOUNDER' || user?.role === 'CO_FOUNDER';
   const mine = (bookings ?? []).filter((b: BookingDTO) => b.interviewerId === user?.id);
   const upcoming = mine.filter(isUpcoming);
   const past = mine.filter((b: BookingDTO) => !isUpcoming(b)).reverse();
@@ -124,7 +126,14 @@ export function InterviewerSchedulePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="My schedule" description="Interviews assigned to you, and demos you are part of." />
+      <PageHeader
+        title={isFounder ? 'My interviews' : 'My schedule'}
+        description={
+          isFounder
+            ? 'Interviews you are assigned to as an interviewer, and demos you are part of.'
+            : 'Interviews assigned to you, and demos you are part of.'
+        }
+      />
 
       {actionError && <Alert tone="error">{actionError}</Alert>}
       {notice && <Alert tone="success">{notice}</Alert>}
@@ -145,7 +154,14 @@ export function InterviewerSchedulePage() {
           <section className="space-y-3">
             <h2 className="text-base font-semibold text-ink">Upcoming interviews</h2>
             {upcoming.length === 0 ? (
-              <EmptyState title="Nothing assigned yet" description="You will get an email when an admin assigns you." />
+              <EmptyState
+                title="Nothing assigned yet"
+                description={
+                  isFounder
+                    ? 'Interviews you assign to yourself on Bookings appear here.'
+                    : 'You will get an email when an admin assigns you.'
+                }
+              />
             ) : (
               upcoming.map(renderBooking)
             )}

@@ -34,6 +34,10 @@ test.describe('Admin bookings', () => {
     await page.getByLabel('Interviewer for Bilal Candidate').selectOption({ label: 'Ivan Interviewer' });
     await expect(page.getByText('Interviewer assigned.')).toBeVisible();
     await expect(page.getByLabel('Interviewer for Bilal Candidate')).toHaveValue(/usr_/);
+    // Founders are not interviewers by default (docs/INTERVIEWER_ASSIGNMENT.md).
+    const options = await page.getByLabel('Interviewer for Chen Candidate').locator('option').allTextContents();
+    expect(options.some((o) => o.startsWith('Ivan Interviewer'))).toBe(true);
+    expect(options.join('|')).not.toMatch(/Farah Founder|Cora Cofounder/);
 
     // Book on Dora's behalf (she never booked herself).
     await page.getByRole('button', { name: 'Book for a candidate' }).click();

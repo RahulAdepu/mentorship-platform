@@ -21,6 +21,8 @@ export interface NavItem {
   roles: readonly Role[];
   /** Shows a live count next to the label (e.g. pending access requests). */
   badge?: 'accessRequests';
+  /** Shown only while this platform setting is on (e.g. founders' own interview list). */
+  requires?: 'foundersCanInterview';
 }
 
 const ADMINS: readonly Role[] = ['FOUNDER', 'CO_FOUNDER'];
@@ -36,6 +38,9 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: 'Access requests', to: '/admin/requests', icon: UserPlus, roles: ADMINS, badge: 'accessRequests' },
   { label: 'Tech Ops', to: '/ops', icon: Wrench, roles: ADMINS },
   { label: 'Reports', to: '/reports', icon: BarChart3, roles: ADMINS },
+  // Founders are not interviewers by default (docs/INTERVIEWER_ASSIGNMENT.md); with 'Founders can
+  // interview' on they get their own list of interviews assigned to them.
+  { label: 'My Interviews', to: '/interviewer', icon: Calendar, roles: ADMINS, requires: 'foundersCanInterview' },
   { label: 'Settings', to: '/admin/settings', icon: Settings, roles: ADMINS },
   { label: 'Candidate Home', to: '/candidate', icon: LayoutDashboard, roles: ['CANDIDATE'] },
   { label: 'Book Slot', to: '/candidate/slots', icon: Calendar, roles: ['CANDIDATE'] },
@@ -43,6 +48,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: 'My Profile', to: '/profile', icon: UserRound, roles: [...ADMINS, 'INTERVIEWER', 'CANDIDATE'] },
 ];
 
-export function getNavItemsForRole(role: Role): NavItem[] {
-  return NAV_ITEMS.filter((item) => item.roles.includes(role));
+export function getNavItemsForRole(role: Role, flags: { foundersCanInterview?: boolean } = {}): NavItem[] {
+  return NAV_ITEMS.filter((item) => item.roles.includes(role) && (!item.requires || Boolean(flags[item.requires])));
 }

@@ -107,6 +107,8 @@ export interface SelectOption {
   value: string;
   label: string;
   disabled?: boolean;
+  /** Tooltip for the option, e.g. why it is disabled. */
+  title?: string;
 }
 
 interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
@@ -142,7 +144,7 @@ const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
           {...props}
         >
           {options.map((opt) => (
-            <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+            <option key={opt.value} value={opt.value} disabled={opt.disabled} title={opt.title}>
               {opt.label}
             </option>
           ))}

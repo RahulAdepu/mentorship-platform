@@ -13,7 +13,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Select } from '@/components/ui/Select';
 import { Tabs } from '@/components/ui/Tabs';
 import { useAuth } from '@/features/auth/AuthContext';
-import { activeStaff, humanize, isUpcoming, statusTone } from '@/features/shared/format';
+import { humanize, isUpcoming, statusTone } from '@/features/shared/format';
 import { formatDateTime, formatSlot, formatTimeRange, groupByDay } from '@/lib/datetime';
 import { useDisplayZone } from '@/hooks/useDisplayZone';
 import { PageHeader } from '@/features/shared/PageHeader';
@@ -22,6 +22,8 @@ import { ViewProfileButton } from '@/features/profile/ViewProfileDialog';
 import { useAllBookings } from '@/hooks/useBookings';
 import { useSlots } from '@/hooks/useSlots';
 import { useUsers } from '@/hooks/useUsers';
+import { useSettings } from '@/hooks/useSettings';
+import { interviewerOptions } from './interviewerOptions';
 import {
   useAllWaitlists,
   useAllSwitchRequests,
@@ -57,6 +59,7 @@ export function BookingsPage() {
   const { data: switchesData = [] } = switchesQuery;
   const { data: usersData = [] } = useUsers(token);
   const { data: slotsData = [] } = useSlots(token);
+  const { data: settings } = useSettings(token);
 
   // Each tab shows its own list's loading / error state; the page waits for the bookings list.
   const loading = bookingsQuery.isLoading;
@@ -141,7 +144,6 @@ export function BookingsPage() {
       );
     return groupByDay(list, (b) => b.slotStartUtc, zone);
   }, [bookingsData, filter, zone]);
-  const staff = activeStaff(usersData);
   const candidates = usersData.filter((u) => u.role === 'CANDIDATE' && u.status !== 'SUSPENDED');
   const dialogDate = dialog?.kind === 'book' ? dialog.dateIst : undefined;
   const openSlots = slotsData.filter(
@@ -244,18 +246,13 @@ export function BookingsPage() {
                                     interviewerId ? 'Interviewer assigned.' : 'Interviewer removed.',
                                   );
                                 }}
-                                options={[
-                                  { value: '', label: 'Not assigned' },
-                                  ...staff.map((u) => ({ value: u.id, label: u.fullName })),
-                                  ...(b.interviewerId && !staff.some((u) => u.id === b.interviewerId)
-                                    ? [
-                                        {
-                                          value: b.interviewerId,
-                                          label: `${b.interviewerName ?? 'Unknown'} (inactive)`,
-                                        },
-                                      ]
-                                    : []),
-                                ]}
+                                options={interviewerOptions(
+                                  b,
+                                  usersData,
+                                  bookingsData,
+                                  settings?.foundersCanInterview,
+                                  zone,
+                                )}
                               />
                             </div>
                             <Button variant="secondary" onClick={() => open({ kind: 'cancel', booking: b })}>

@@ -50,6 +50,23 @@ test.describe('Settings', () => {
     await context.close();
   });
 
+  test("'Founders can interview' is off by default and can be switched", async ({ browser }) => {
+    const { context, page } = await openAs(browser, 'founder', '/admin/settings');
+    await waitForLoaded(page);
+    const toggle = page.getByRole('switch', { name: 'Founders can interview' });
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByRole('link', { name: 'My Interviews' })).toHaveCount(0);
+    await toggle.click();
+    await expect(page.getByText('Founders can now be assigned as interviewers.')).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('link', { name: 'My Interviews' }).first()).toBeVisible();
+    // Back to the default so later specs see only interviewers in the picker.
+    await toggle.click();
+    await expect(page.getByText('Founders are no longer offered as interviewers.')).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await context.close();
+  });
+
   test('closing bookings stops candidates from booking', async ({ browser }) => {
     const admin = await openAs(browser, 'founder', '/admin/settings');
     await waitForLoaded(admin.page);

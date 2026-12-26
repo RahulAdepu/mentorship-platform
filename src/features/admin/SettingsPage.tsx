@@ -11,6 +11,7 @@ import { Select } from '@/components/ui/Select';
 import { useAuth } from '@/features/auth/AuthContext';
 import { PageHeader } from '@/features/shared/PageHeader';
 import { getErrorMessage } from '@/lib/errorMessages';
+import { cn } from '@/lib/utils';
 import { useSettings, useUpdateSettings } from '@/hooks/useSettings';
 import type { PlatformSettings, RegistrationMode } from '@/types/domain';
 
@@ -52,7 +53,10 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Settings" description="Who can join, when they can book, and how interviews are scored." />
+      <PageHeader
+        title="Settings"
+        description="Who can join, who interviews, when candidates can book, and how interviews are scored."
+      />
 
       {actionError && <Alert tone="error">{actionError}</Alert>}
       {notice && <Alert tone="success">{notice}</Alert>}
@@ -109,6 +113,53 @@ export function SettingsPage() {
               >
                 Save registration
               </Button>
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Who can interview"
+              description="By default only accounts with the Interviewer role can be assigned to interviews. Each interviewer takes one interview at a time."
+            />
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1 space-y-1 text-sm">
+                <p id="founders-can-interview-label" className="font-medium text-ink">
+                  Founders can interview
+                </p>
+                <p id="founders-can-interview-hint" className="text-ink-muted">
+                  {settings.foundersCanInterview
+                    ? 'On: founders and co-founders also appear in the interviewer list on Bookings, marked "(Founder)".'
+                    : 'Off: founders and co-founders run the platform and are not offered as interviewers. Interviews already assigned to them stay until you change them.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(settings.foundersCanInterview)}
+                aria-label="Founders can interview"
+                aria-describedby="founders-can-interview-hint"
+                disabled={updateSettings.isPending}
+                onClick={() =>
+                  void save(
+                    { foundersCanInterview: !settings.foundersCanInterview },
+                    settings.foundersCanInterview
+                      ? 'Founders are no longer offered as interviewers.'
+                      : 'Founders can now be assigned as interviewers.',
+                  )
+                }
+                className={cn(
+                  'relative mt-1 inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
+                  settings.foundersCanInterview ? 'bg-brand-600' : 'bg-surface-muted ring-1 ring-inset ring-border',
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'inline-block h-5 w-5 rounded-full bg-white shadow transition-transform',
+                    settings.foundersCanInterview ? 'translate-x-[22px]' : 'translate-x-0.5',
+                  )}
+                />
+              </button>
             </div>
           </Card>
 

@@ -9,6 +9,7 @@ import { SiteFooter } from '@/components/layout/SiteFooter';
 import { ZoneBar } from '@/components/layout/ZoneBar';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useAccessRequestSummary } from '@/hooks/useAccessRequests';
+import { useSettings } from '@/hooks/useSettings';
 import { ROLE_LABELS } from '@/lib/rbac';
 import { applyDarkMode, isDarkModeActive } from '@/lib/theme';
 import { cn } from '@/lib/utils';
@@ -31,14 +32,15 @@ function NavCountBadge({ kind }: { kind: 'accessRequests' }) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { user, logout } = useAuth();
+  const { user, token, logout } = useAuth();
+  const { data: settings } = useSettings(token);
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(isDarkModeActive);
 
   if (!user) return null;
 
-  const navItems = getNavItemsForRole(user.role);
+  const navItems = getNavItemsForRole(user.role, { foundersCanInterview: settings?.foundersCanInterview });
   const mobileBottomItems = navItems.slice(0, 4);
 
   function toggleTheme() {
