@@ -279,6 +279,72 @@ describe('users', () => {
     );
   });
 
+  it('manages invites: case-insensitive duplicates, bulk, resend, edit, search, detail, revoke', async () => {
+    // Any case of an existing address is a 409 that names the account.
+    const dup = await founder.post('/api/users/invite', {
+      email: CANDIDATES[0]!.toUpperCase(),
+      fullName: 'Dup',
+      role: 'CANDIDATE',
+    });
+    expectError(dup, 409, 'CONFLICT');
+    expect(dup.body.error.message).toBe(`${CANDIDATES[0]} already has an account (active Candidate).`);
+    // Shared name rules reach the real Worker.
+    expectError(
+      await founder.post('/api/users/invite', { email: 'zw@e2e.test', fullName: 'Ad\u200Bmin', role: 'CANDIDATE' }),
+      400,
+    );
+
+    const bulk = okData(
+      await founder.post('/api/users/invite/bulk', {
+        role: 'CANDIDATE',
+        invites: [
+          { fullName: 'José Ñúñez', email: 'Mgmt.Jose@E2E.test' },
+          { fullName: '李小龙', email: 'mgmt-li@e2e.test' },
+          { fullName: '<b>', email: 'mgmt-bad@e2e.test' },
+          { fullName: 'Taken', email: CANDIDATES[1] },
+        ],
+      }),
+    );
+    expect(bulk.results.map((r: any) => r.outcome)).toEqual(['INVITED', 'INVITED', 'INVALID', 'EXISTS']);
+    const [jose, li] = bulk.results as Array<{ userId: string; email: string }>;
+    expect(jose!.email).toBe('mgmt.jose@e2e.test');
+
+    // Re-inviting a pending address re-sends, but not twice within a minute.
+    expectError(
+      await founder.post('/api/users/invite', { email: 'MGMT-LI@e2e.test', fullName: 'Li', role: 'CANDIDATE' }),
+      429,
+      'RATE_LIMITED',
+    );
+
+    const edited = okData(
+      await founder.patch(`/api/users/${li!.userId}/details`, {
+        fullName: '  Bruce   Lee ',
+        email: 'mgmt-bruce@e2e.test',
+      }),
+    );
+    expect(edited).toMatchObject({ fullName: 'Bruce Lee', email: 'mgmt-bruce@e2e.test', status: 'INVITED' });
+    expectError(await founder.patch(`/api/users/${li!.userId}/details`, { email: CANDIDATES[2] }), 409, 'CONFLICT');
+
+    const page = okData(await founder.get('/api/users/search?search=mgmt&sort=name&pageSize=10'));
+    expect(page.items.map((u: any) => u.email)).toEqual(['mgmt-bruce@e2e.test', 'mgmt.jose@e2e.test']);
+    expect(page.total).toBe(2);
+    expect(page.counts.total).toBeGreaterThanOrEqual(page.total);
+    expect(page.counts.byStatus.INVITED).toBeGreaterThanOrEqual(2);
+
+    const detail = okData(await founder.get(`/api/users/${li!.userId}/detail`));
+    expect(detail.stats).toEqual({ bookingsTotal: 0, upcomingBookings: 0, evaluations: 0 });
+    expect(detail.audit.map((a: any) => a.action)).toEqual(
+      expect.arrayContaining(['users.invite', 'users.updateDetails']),
+    );
+
+    // Active accounts are never hard-deleted; pending invites can be revoked.
+    expectError(await founder.del(`/api/users/${ids[CANDIDATES[0]!]}`), 409, 'CONFLICT');
+    for (const id of [jose!.userId, li!.userId]) {
+      expect(okData(await founder.del(`/api/users/${id}`))).toEqual({ id, removed: true });
+    }
+    expect(okData(await founder.get('/api/users/search?search=mgmt')).total).toBe(0);
+  });
+
   it('changes roles with founder protections', async () => {
     const id = ids[INTERVIEWER2]!;
     expect(okData(await founder.patch(`/api/users/${id}/role`, { role: 'CANDIDATE' })).role).toBe('CANDIDATE');
@@ -339,7 +405,9 @@ describe('users', () => {
     expectShape(me, SHAPES.user, 'UserDTO');
     expect(me).toMatchObject({ fullName: 'Candidate One', timezone: 'America/New_York' });
     expectError(await cand[0]!.patch('/api/users/profile', { fullName: 'Candidate One', timezone: 'Not/AZone' }), 400);
-    expectError(await cand[0]!.patch('/api/users/profile', { fullName: 'C' }), 400);
+    // One-letter names are real names now; a name needs letters and no invisible characters.
+    expectError(await cand[0]!.patch('/api/users/profile', { fullName: '12' }), 400);
+    expectError(await cand[0]!.patch('/api/users/profile', { fullName: 'Ad\u200Bmin' }), 400);
     // Mass assignment is ignored: role stays CANDIDATE.
     const after = okData(await cand[0]!.patch('/api/users/profile', { fullName: 'Candidate One', role: 'FOUNDER' }));
     expect(after.role).toBe('CANDIDATE');
@@ -1127,7 +1195,13 @@ describe('notifications', () => {
     expect(result.sent).toBeGreaterThan(5);
 
     const queue = okData(await founder.get('/api/notifications'));
-    const email = queue.filter((n: any) => n.channel === 'EMAIL');
+    // Invites revoked or moved to a new address were cancelled before delivery and never sent.
+    const cancelled = queue.filter(
+      (n: any) => n.status === 'DEAD_LETTER' && /^(Invite revoked|Superseded: email changed)$/.test(n.lastError),
+    );
+    expect(cancelled.length).toBeGreaterThan(0);
+    for (const n of cancelled) expect(await nonOtp(n.recipientEmail)).toHaveLength(0);
+    const email = queue.filter((n: any) => n.channel === 'EMAIL' && !cancelled.includes(n));
     expect(email.every((n: any) => n.status === 'SENT' && n.sentAt && n.attempts === 1)).toBe(true);
     // CALENDAR rows wait for a calendar integration and are not touched.
     expect(queue.filter((n: any) => n.channel === 'CALENDAR').every((n: any) => n.status === 'PENDING')).toBe(true);

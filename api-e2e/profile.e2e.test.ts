@@ -97,7 +97,7 @@ describe('GET/PUT /api/me/profile', () => {
       role: 'CANDIDATE',
       fullName: 'Pat C. Candidate',
       portfolioUrl: null,
-      phone: '+91 98765 00000',
+      phone: '+919876500000', // stored as E.164
     });
     const again = okData(await candidate.get('/api/me/profile'));
     expect(again.skills).toEqual(PROFILE.skills);
@@ -138,7 +138,7 @@ describe('GET/PUT /api/me/profile', () => {
 
 describe('GET /api/users/:id/profile', () => {
   it('lets founders read anyone, phone included', async () => {
-    expect(okData(await founder.get(`/api/users/${ids[P_CANDIDATE]}/profile`)).phone).toBe('+91 98765 00000');
+    expect(okData(await founder.get(`/api/users/${ids[P_CANDIDATE]}/profile`)).phone).toBe('+919876500000');
     okData(await founder.get(`/api/users/${ids[P_INTERVIEWER]}/profile`));
     expectError(await founder.get('/api/users/usr_missing/profile'), 404);
   });

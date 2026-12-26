@@ -69,7 +69,7 @@ setup('founder bootstraps the platform and everyone signs in', async ({ browser 
   await dialog.getByLabel('Full name').fill('X');
   await dialog.getByLabel('Email address').fill('bad');
   await dialog.getByRole('button', { name: 'Send invite' }).click();
-  await expect(dialog.getByText('Enter a valid email address.')).toBeVisible();
+  await expect(dialog.getByText('Email must contain exactly one @, like name@example.com.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
 
   for (const key of invitees) {
