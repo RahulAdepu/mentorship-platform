@@ -28,6 +28,20 @@ import type {
 } from '@/types/domain';
 import type { UpdateMyProfilePayload, UserProfileDTO } from '../../shared/profile';
 import type { AuditSeverity } from '../../shared/audit-severity';
+import type { MergeAccountsPayload, MergePreviewDTO, MergeResultDTO } from '../../shared/merge';
+
+export type {
+  MergeAccountsPayload,
+  MergeBlockerDTO,
+  MergeConflictDTO,
+  MergeMoveDTO,
+  MergePreviewDTO,
+  MergeResultDTO,
+  ProfileChoice,
+  ProfileChoices,
+  ProfileFieldDiffDTO,
+  ProfileMergeField,
+} from '../../shared/merge';
 import type {
   AccessRequestPageDTO,
   AccessRequestDTO,
@@ -114,6 +128,8 @@ export type ApiErrorCode =
 export interface ApiError {
   code: ApiErrorCode;
   message: string;
+  /** Extra data for some errors, e.g. a 409 from POST /api/users/merge carries a fresh preview. */
+  details?: { preview?: MergePreviewDTO };
 }
 
 export type ApiResult<T> = { ok: true; requestId: string; data: T } | { ok: false; requestId: string; error: ApiError };
@@ -163,6 +179,8 @@ export interface SearchUsersQuery {
   page?: number;
   /** 1-100, default 25. */
   pageSize?: number;
+  /** Include accounts merged into another one (hidden by default; docs/ACCOUNT_MERGE.md). */
+  showMerged?: boolean;
 }
 
 export interface UserCountsDTO {
@@ -239,6 +257,8 @@ export interface UserDetailDTO {
   profile: UserProfileDTO;
   stats: { bookingsTotal: number; upcomingBookings: number; evaluations: number };
   audit: UserAuditEntryDTO[];
+  /** Extra sign-in addresses (old emails of accounts merged into this one). */
+  aliases?: string[];
 }
 
 export interface UpdateUserRolePayload {
@@ -439,6 +459,10 @@ export interface ApiAdapter {
   listIdentityAudit(token: string): Promise<ApiResult<AuditEventDTO[]>>;
   /** Filtered, paged audit log (GET /api/users/audit with query parameters). */
   searchAudit(token: string, query: AuditQuery): Promise<ApiResult<AuditPageDTO>>;
+
+  // Account merge (docs/ACCOUNT_MERGE.md): Founder only
+  previewAccountMerge(token: string, keepId: string, removeId: string): Promise<ApiResult<MergePreviewDTO>>;
+  mergeAccounts(token: string, payload: MergeAccountsPayload): Promise<ApiResult<MergeResultDTO>>;
 
   // My Profile (self-service details / skills)
   getMyProfile(token: string): Promise<ApiResult<UserProfileDTO>>;

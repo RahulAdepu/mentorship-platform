@@ -24,6 +24,7 @@ export function UserDetailDrawer({
   canEdit,
   onClose,
   onMessage,
+  onMergeInto,
 }: {
   userId: string | null;
   token: string | null;
@@ -32,6 +33,8 @@ export function UserDetailDrawer({
   canEdit: boolean;
   onClose: () => void;
   onMessage: (message: string) => void;
+  /** Founder only: open the merge wizard with this account as the duplicate (docs/ACCOUNT_MERGE.md). */
+  onMergeInto?: (userId: string) => void;
 }) {
   const { zone } = useDisplayZone();
   const { data, isLoading, error, refetch } = useUserDetail(token, userId);
@@ -144,7 +147,21 @@ export function UserDetailDrawer({
                 <dt className="text-xs text-ink-muted">Timezone</dt>
                 <dd className="text-ink">{user.timezone}</dd>
               </div>
+              {data.aliases && data.aliases.length > 0 && (
+                <div className="col-span-2">
+                  <dt className="text-xs text-ink-muted">Also signs in with</dt>
+                  <dd className="break-all text-ink">{data.aliases.join(', ')}</dd>
+                </div>
+              )}
             </dl>
+
+            {user.mergedIntoId && (
+              <Alert tone="info" title="Merged account">
+                This account was merged into another account
+                {user.mergedAt ? ` on ${formatDateTime(user.mergedAt, zone)}` : ''}. It is kept for history only and can
+                no longer sign in or be changed.
+              </Alert>
+            )}
 
             {user.status === 'SUSPENDED' && data.stats.upcomingBookings > 0 && (
               <Alert tone="warning">
@@ -192,6 +209,11 @@ export function UserDetailDrawer({
                   <Button variant="secondary" size="sm" onClick={startEdit}>
                     Edit name or email
                   </Button>
+                  {onMergeInto && !isSelf && user.role !== 'FOUNDER' && (
+                    <Button variant="secondary" size="sm" onClick={() => onMergeInto(user.id)}>
+                      Merge into…
+                    </Button>
+                  )}
                   {user.status === 'INVITED' && (
                     <>
                       <Button

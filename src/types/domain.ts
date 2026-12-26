@@ -56,6 +56,9 @@ export interface UserDTO {
   /** Returned by the Worker; the demo backend sets it for accounts it creates. */
   createdAt?: string;
   updatedAt?: string;
+  /** Only on an account merged into another one (docs/ACCOUNT_MERGE.md). */
+  mergedIntoId?: string | null;
+  mergedAt?: string | null;
 }
 
 export interface InterviewSlotRecord extends BaseRecord {

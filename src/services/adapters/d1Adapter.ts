@@ -74,6 +74,7 @@ import type {
   SubmitAccessRequestPayload,
   VerifyAccessCodePayload,
 } from '@/services/contract';
+import type { MergeAccountsPayload, MergePreviewDTO, MergeResultDTO } from '../../../shared/merge';
 
 let warnedInvalidBaseUrl = false;
 
@@ -241,6 +242,7 @@ export class D1ApiAdapter implements ApiAdapter {
           role: query.role,
           status: query.status,
           sort: query.sort,
+          showMerged: query.showMerged ? '1' : undefined,
           page: query.page ? String(query.page) : undefined,
           pageSize: query.pageSize ? String(query.pageSize) : undefined,
         }),
@@ -263,6 +265,12 @@ export class D1ApiAdapter implements ApiAdapter {
   }
   getUserDetail(_token: string, userId: string) {
     return this.get<UserDetailDTO>(`/api/users/${encodeURIComponent(userId)}/detail`);
+  }
+  previewAccountMerge(_token: string, keepId: string, removeId: string) {
+    return this.get<MergePreviewDTO>(`/api/users/merge/preview${this.qs({ keep: keepId, remove: removeId })}`);
+  }
+  mergeAccounts(_token: string, payload: MergeAccountsPayload) {
+    return this.post<MergeResultDTO>('/api/users/merge', payload);
   }
   updateUserRole(_token: string, payload: UpdateUserRolePayload) {
     return this.patch<UserDTO>(`/api/users/${payload.userId}/role`, payload);

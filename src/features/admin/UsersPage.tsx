@@ -1,5 +1,15 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { ChevronLeft, ChevronRight, Crown, ListPlus, RefreshCw, Search, ShieldCheck, UserPlus } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Crown,
+  GitMerge,
+  ListPlus,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  UserPlus,
+} from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -30,6 +40,7 @@ import type { Role, UserDTO, UserStatus } from '@/types/domain';
 import { validateEmailAddress, validatePersonName } from '../../../shared/identity';
 import { BulkInviteDialog } from './users/BulkInviteDialog';
 import { UserDetailDrawer } from './users/UserDetailDrawer';
+import { MergeAccountsDialog } from './users/MergeAccountsDialog';
 import { ROLE_OPTIONS, STATUS_BADGE_TONE, STATUS_OPTIONS, useDebounced } from './users/userUi';
 
 const PAGE_SIZE = 25;
@@ -70,10 +81,22 @@ export function UsersPage() {
   const [statusTarget, setStatusTarget] = useState<UserDTO | null>(null);
   const [roleChange, setRoleChange] = useState<{ user: UserDTO; role: Role } | null>(null);
   const [detailUserId, setDetailUserId] = useState<string | null>(null);
+  // Account merge (docs/ACCOUNT_MERGE.md): Founder only; merged accounts are hidden unless shown.
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [mergeRemoveId, setMergeRemoveId] = useState<string | null>(null);
+  const [showMerged, setShowMerged] = useState(false);
 
   const query = useMemo(
-    () => ({ search: debouncedSearch, role: roleFilter, status: statusFilter, sort, page, pageSize: PAGE_SIZE }),
-    [debouncedSearch, roleFilter, statusFilter, sort, page],
+    () => ({
+      search: debouncedSearch,
+      role: roleFilter,
+      status: statusFilter,
+      sort,
+      page,
+      pageSize: PAGE_SIZE,
+      ...(showMerged ? { showMerged: true } : {}),
+    }),
+    [debouncedSearch, roleFilter, statusFilter, sort, page, showMerged],
   );
   const { data, isLoading: loading, error: loadError, refetch, isFetching } = useUserSearch(token, query);
   const users = data?.items ?? [];
@@ -96,6 +119,11 @@ export function UsersPage() {
   const resendMutation = useResendInvite(token);
 
   const canTransferOwnership = actor ? hasPermission(actor.role, 'ownership.manage') : false;
+  const canMergeAccounts = actor ? hasPermission(actor.role, 'users.merge') : false;
+  function openMerge(removeId: string | null = null) {
+    setMergeRemoveId(removeId);
+    setMergeOpen(true);
+  }
   const assignableRoles = useMemo(
     () => ROLE_OPTIONS.filter((opt) => (actor?.role === 'FOUNDER' ? true : opt.value !== 'FOUNDER')),
     [actor?.role],
@@ -122,6 +150,7 @@ export function UsersPage() {
 
   function canEditTarget(target: UserDTO): boolean {
     if (!actor) return false;
+    if (target.mergedIntoId) return false; // merged away: history only
     if (actor.role !== 'FOUNDER' && target.role === 'FOUNDER') return false;
     return hasPermission(actor.role, 'users.manage');
   }
@@ -301,6 +330,17 @@ export function UsersPage() {
     );
   }
 
+  function statusBadge(u: UserDTO) {
+    if (u.mergedIntoId) {
+      return (
+        <Badge tone="neutral" title="Merged into another account">
+          MERGED
+        </Badge>
+      );
+    }
+    return <Badge tone={STATUS_BADGE_TONE[u.status]}>{u.status}</Badge>;
+  }
+
   const firstShown = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const lastShown = Math.min(total, page * PAGE_SIZE);
   const statusVerb = statusTarget?.status === 'SUSPENDED' ? 'Reactivate' : 'Suspend';
@@ -325,6 +365,16 @@ export function UsersPage() {
           >
             Refresh
           </Button>
+          {canMergeAccounts && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => openMerge()}
+              leftIcon={<GitMerge className="h-4 w-4" aria-hidden="true" />}
+            >
+              Merge accounts
+            </Button>
+          )}
           <Button
             variant="secondary"
             size="sm"
@@ -403,6 +453,15 @@ export function UsersPage() {
             options={SORT_OPTIONS}
           />
         </div>
+        <label className="mt-3 flex w-fit cursor-pointer items-center gap-2 text-sm text-ink-muted">
+          <input
+            type="checkbox"
+            checked={showMerged}
+            onChange={(e) => resetPageAnd(setShowMerged)(e.target.checked)}
+            className="h-4 w-4 rounded border-border"
+          />
+          Show merged accounts
+        </label>
       </Card>
 
       {/* Users List */}
@@ -463,9 +522,7 @@ export function UsersPage() {
                       </p>
                     </td>
                     <td className="px-4 py-3">{roleSelect(u)}</td>
-                    <td className="px-4 py-3">
-                      <Badge tone={STATUS_BADGE_TONE[u.status]}>{u.status}</Badge>
-                    </td>
+                    <td className="px-4 py-3">{statusBadge(u)}</td>
                     <td className="truncate px-4 py-3 text-xs text-ink-muted">
                       {u.lastLoginAt ? formatDateTime(u.lastLoginAt, zone) : 'Never'}
                     </td>
@@ -516,7 +573,7 @@ export function UsersPage() {
                       {u.email}
                     </p>
                   </div>
-                  <Badge tone={STATUS_BADGE_TONE[u.status]}>{u.status}</Badge>
+                  {statusBadge(u)}
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   {roleSelect(u, true)}
@@ -707,6 +764,24 @@ export function UsersPage() {
         })()}
         onClose={() => setDetailUserId(null)}
         onMessage={announce}
+        onMergeInto={
+          canMergeAccounts
+            ? (id) => {
+                setDetailUserId(null);
+                openMerge(id);
+              }
+            : undefined
+        }
+      />
+
+      <MergeAccountsDialog
+        open={mergeOpen}
+        token={token}
+        actor={actor}
+        initialRemoveId={mergeRemoveId}
+        onClose={() => setMergeOpen(false)}
+        onMerged={announce}
+        onOpenUser={(id) => setDetailUserId(id)}
       />
 
       {/* Transfer Primary Ownership Modal */}

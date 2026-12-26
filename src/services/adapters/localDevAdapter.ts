@@ -8,6 +8,15 @@ import { BULK_INVITE_MAX, validateEmailAddress, validatePersonName } from '../..
 import { IST_ZONE, isSameTimeZone } from '@/lib/datetime';
 import { LocalCoreAdapter, sanitizeName, type LocalBookingRecord } from './localCoreAdapter';
 import {
+  aliasKey,
+  applyLocalMerge,
+  LocalMergeError,
+  planLocalMerge,
+  type LocalMergeStore,
+  type LocalProfile,
+} from './localMerge';
+import type { MergeAccountsPayload, MergePreviewDTO, MergeResultDTO } from '../../../shared/merge';
+import {
   ACCESS_MESSAGE_MAX,
   ACCESS_REQUEST_STATUSES,
   BULK_DECIDE_MAX,
@@ -896,6 +905,99 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
   // --- My Profile (mirrors api/src/routes/me.ts and GET /api/users/:id/profile) ---
   private profiles = new Map<string, StoredProfile>([[SAMPLE_PROFILE.userId, SAMPLE_PROFILE]]);
 
+  // --- Account merge (docs/ACCOUNT_MERGE.md; rules in localMerge.ts, mirroring the Worker) ---
+  /** Old email (canonical) of a merged-away account -> the account it now signs in to. */
+  private emailAliases: Map<string, string> = this.seedDuplicatePair();
+
+  /** Demo: Ananya Verma also signed up with a work address. Try Users → Merge accounts. Returns the empty alias map. */
+  private seedDuplicatePair(): Map<string, string> {
+    const id = 'usr_candidate_01_dup';
+    this.users.set(id, {
+      id,
+      email: 'ananya.verma.work@example.com',
+      fullName: 'Ananya Verma',
+      role: 'CANDIDATE',
+      emailVerified: true,
+      status: 'ACTIVE',
+      timezone: 'America/New_York',
+      timezoneSource: 'manual',
+      lastLoginAt: null,
+      createdAt: '2026-02-01T00:00:00.000Z',
+      updatedAt: '2026-02-01T00:00:00.000Z',
+    });
+    this.profiles.set(id, {
+      ...SAMPLE_PROFILE,
+      userId: id,
+      headline: 'Frontend engineer (work account)',
+      location: 'New York, USA',
+      phone: null,
+      skills: [{ name: 'React', level: 'ADVANCED' }],
+      experience: [],
+      education: [],
+    });
+    return new Map();
+  }
+
+  /** Sign-in and invite lookups also find an account by an alias (its merged-away old email). */
+  protected override findUserByEmail(email: string): UserDTO | undefined {
+    const direct = super.findUserByEmail(email);
+    if (direct) return direct;
+    const id = this.emailAliases.get(aliasKey(email));
+    return id ? this.users.get(id) : undefined;
+  }
+
+  previewAccountMerge(token: string, keepId: string, removeId: string): Promise<ApiResult<MergePreviewDTO>> {
+    return this.mergeCall(token, (actor) => planLocalMerge(this.mergeStore(), actor, keepId, removeId).preview);
+  }
+
+  mergeAccounts(token: string, payload: MergeAccountsPayload): Promise<ApiResult<MergeResultDTO>> {
+    return this.mergeCall(token, (actor) => applyLocalMerge(this.mergeStore(), actor, payload));
+  }
+
+  private async mergeCall<T>(token: string, fn: (actor: UserDTO) => T): Promise<ApiResult<T>> {
+    const requestId = createRequestId();
+    const actor = this.resolveActor(token);
+    if (!actor) return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
+    if (!hasPermission(actor.role, 'users.merge')) {
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'FORBIDDEN', message: 'You do not have permission for this action.' },
+      };
+    }
+    try {
+      return { ok: true, requestId, data: fn(actor) };
+    } catch (err) {
+      if (!(err instanceof LocalMergeError)) throw err;
+      return {
+        ok: false,
+        requestId,
+        error: { code: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) },
+      };
+    }
+  }
+
+  private mergeStore(): LocalMergeStore {
+    return {
+      users: this.users,
+      bookings: this.bookings,
+      slots: this.slots,
+      evaluations: this.evaluations,
+      waitlists: this.waitlists,
+      switchRequests: this.switchRequests,
+      changeRequests: this.changeRequests,
+      demos: this.demos,
+      profiles: this.profiles as unknown as Map<string, LocalProfile>,
+      aliases: this.emailAliases,
+      settings: this.settings,
+      closeBooking: (booking, reason) => void this.closeBooking(booking, 'CANCELLED', reason),
+      revokeSessions: (userId) => this.revokeUserSessions(userId),
+      dropChallenges: (email) => void this.challenges.delete(aliasKey(email)),
+      audit: (actor, entityId, summary, diff) =>
+        this.recordAudit(actor, 'users.merge', 'user', entityId, summary, diff),
+    };
+  }
+
   private withActor<T>(token: string, fn: (actor: UserDTO) => T): Promise<ApiResult<T>> {
     return this.guarded(token, 'results.view_own', fn); // every role holds results.view_own
   }
@@ -970,7 +1072,8 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
       const pageSize = Math.min(100, Math.max(1, Math.trunc(query.pageSize ?? 25) || 25));
       const page = Math.max(1, Math.trunc(query.page ?? 1) || 1);
       const search = (query.search ?? '').normalize('NFC').trim().toLowerCase().slice(0, 100);
-      const all = Array.from(this.users.values());
+      // Merged-away accounts are hidden unless asked for (like the Worker).
+      const all = Array.from(this.users.values()).filter((u) => query.showMerged || !u.mergedIntoId);
       const counts: UserCountsDTO = {
         total: all.length,
         byRole: { FOUNDER: 0, CO_FOUNDER: 0, INTERVIEWER: 0, CANDIDATE: 0 },
@@ -1174,6 +1277,7 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
       ).length;
       return {
         user: { ...user },
+        aliases: [...this.emailAliases].filter(([, id]) => id === userId).map(([email]) => email),
         profile: this.toProfileDTO(user, true),
         stats: { bookingsTotal: bookings.length, upcomingBookings: this.upcomingBookingCount(userId), evaluations },
         audit: this.auditEvents
