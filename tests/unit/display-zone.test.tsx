@@ -46,7 +46,7 @@ describe('Show IST switch', () => {
     expect(screen.getByTestId('zone-label')).toHaveTextContent('Times in Eastern Time (Toronto)');
     expect(screen.getByTestId('time')).toHaveTextContent('Fri, Jan 1 · 10:30–11:30 PM');
 
-    const toggle = screen.getByRole('switch', { name: 'Show times in IST' });
+    const toggle = screen.getByRole('switch', { name: 'Display times in IST' });
     expect(toggle).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(toggle);
 

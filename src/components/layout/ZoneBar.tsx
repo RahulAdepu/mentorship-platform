@@ -12,28 +12,32 @@ export function ZoneBar({ className }: { className?: string }) {
         <span className="truncate">Times in {label}</span>
       </p>
       {canToggle && (
-        <label className="flex shrink-0 cursor-pointer items-center gap-2 font-medium text-ink">
-          <span>Show IST</span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={showIst}
-            aria-label="Show times in IST"
-            onClick={() => setShowIst(!showIst)}
+        // The whole control is the switch (one tap target). Its name avoids the word "Show" so it never
+        // collides with page fields labelled "Show".
+        <button
+          type="button"
+          role="switch"
+          aria-checked={showIst}
+          aria-label="Display times in IST"
+          onClick={() => setShowIst(!showIst)}
+          className="flex min-h-[32px] shrink-0 items-center gap-2 rounded-md px-1 font-medium text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span aria-hidden="true">Show IST</span>
+          <span
+            aria-hidden="true"
             className={cn(
-              'relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'relative inline-flex h-5 w-9 items-center rounded-full transition-colors',
               showIst ? 'bg-brand-600' : 'bg-surface-muted ring-1 ring-inset ring-border',
             )}
           >
             <span
-              aria-hidden="true"
               className={cn(
                 'inline-block h-4 w-4 rounded-full bg-white shadow transition-transform',
                 showIst ? 'translate-x-[18px]' : 'translate-x-0.5',
               )}
             />
-          </button>
-        </label>
+          </span>
+        </button>
       )}
     </div>
   );
