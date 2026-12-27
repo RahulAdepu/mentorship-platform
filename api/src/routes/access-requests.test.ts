@@ -224,7 +224,7 @@ describe('only verified emails can ask', () => {
     }
     expect(new Set(bodies.map((b) => JSON.stringify(b))).size).toBe(1);
     // A member gets a "you already have an account" note, a suspended account gets nothing.
-    expect(sent.find((m) => m.to === 'candidate@test.com')?.subject).toMatch(/about your mentorship platform access/i);
+    expect(sent.find((m) => m.to === 'candidate@test.com')?.subject).toMatch(/already have an account/i);
     expect(sent.find((m) => m.to === 'suspended@test.com')).toBeUndefined();
     expect(
       await count(
@@ -577,9 +577,7 @@ describe('merge aliases (docs/ACCOUNT_MERGE.md)', () => {
     await addAlias('old.address@example.com');
     const res = await pub('POST', '/code', { email: 'Old.Address@example.com' });
     expect(res.status).toBe(200);
-    expect(sent.find((m) => m.to === 'old.address@example.com')?.subject).toMatch(
-      /about your mentorship platform access/i,
-    );
+    expect(sent.find((m) => m.to === 'old.address@example.com')?.subject).toMatch(/already have an account/i);
     expect(
       await count(
         `SELECT COUNT(*) AS n FROM auth_challenges WHERE purpose = 'ACCESS_REQUEST' AND email = 'old.address@example.com'`,

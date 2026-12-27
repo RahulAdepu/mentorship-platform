@@ -29,6 +29,7 @@ import * as schema from '../db/schema';
 import { authorize } from '../middleware/rbac';
 import { clientKey } from '../middleware/rate-limit';
 import { sendEmail, emailApiUrl } from '../services/email';
+import { renderAccessCodeEmail, renderAlreadyMemberEmail } from '../services/system-emails';
 import { enqueueNotifications } from '../services/notifications';
 import { appUrlFrom } from '../services/booking-email';
 import {
@@ -151,18 +152,8 @@ export function accessRequestPublicRoutes() {
       log('access_request_code', { requestId: c.get('requestId'), emailTag: tag, outcome: 'suppressed' });
     } else if (user || isFounderEmail) {
       log('access_request_code', { requestId: c.get('requestId'), emailTag: tag, outcome: 'member_notice' });
-      await afterResponse(c, () =>
-        sendEmail(
-          apiKey,
-          email.value,
-          'About your Mentorship Platform access request',
-          'Someone asked to request access to the Mentorship Platform with this email address, but it already has an account.\n' +
-            'Just sign in with this address (Continue with Google, or a one-time sign-in code). If this was not you, ignore this email.' +
-            (appUrl ? `\n\n${appUrl}` : ''),
-          from,
-          apiUrl,
-        ),
-      );
+      const mail = renderAlreadyMemberEmail(email.value, appUrl);
+      await afterResponse(c, () => sendEmail(apiKey, email.value, mail.subject, mail.text, from, apiUrl, mail.html));
     } else {
       const code = generateOtp();
       await db
@@ -176,17 +167,8 @@ export function accessRequestPublicRoutes() {
         })
         .run();
       log('access_request_code', { requestId: c.get('requestId'), emailTag: tag, outcome: 'code' });
-      await afterResponse(c, () =>
-        sendEmail(
-          apiKey,
-          email.value,
-          'Confirm your email to request access',
-          `Your access request code is: ${code}\n\nEnter it on the sign-in page to confirm this email address. ` +
-            'It expires in 10 minutes and cannot be used to sign in. If you did not ask for it, ignore this email.',
-          from,
-          apiUrl,
-        ),
-      );
+      const mail = renderAccessCodeEmail(code, email.value, appUrl);
+      await afterResponse(c, () => sendEmail(apiKey, email.value, mail.subject, mail.text, from, apiUrl, mail.html));
     }
     return ok(c, { sent: true, expiresInSeconds: CODE_TTL_SECONDS });
   });

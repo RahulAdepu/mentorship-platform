@@ -73,14 +73,14 @@ describe('renderBookingEmail', () => {
       'CANDIDATE',
       'https://app.example.com',
     )!;
-    expect(e.subject).toBe('Interview confirmed: Sat, Jan 2 · 10–11 AM IST');
+    expect(e.subject).toBe('Interview confirmed: Sat, Jan 2 · 10–11 AM IST ✅');
     expect(e.text).toContain('Hi Asha Rao,');
     expect(e.text).toContain('When: Saturday, January 2, 2027 · 10–11 AM IST');
     expect(e.text).toContain('Your time: Fri, Jan 1 · 11:30 PM–12:30 AM (+1) EST');
     expect(e.text).toContain('Duration: 60 minutes');
     expect(e.text).toContain('Interviewer: Ivy Iyer');
     expect(e.text).toContain('https://app.example.com');
-    expect(e.html).toContain('<a href="https://app.example.com">');
+    expect(e.html).toContain('href="https://app.example.com"');
     expect(e.html).toContain('10–11 AM IST');
   });
 
@@ -88,7 +88,7 @@ describe('renderBookingEmail', () => {
     const e = renderBookingEmail('booking.confirmed', ctx(), 'CANDIDATE', null)!;
     expect(e.text).toContain('Interviewer: To be assigned');
     expect(e.text).not.toContain('Your time');
-    expect(e.text).toContain('Reschedule or cancel in the app before the cutoff.');
+    expect(e.text).toContain('Reschedule or cancel in the app before the cutoff');
   });
 
   it("interviewer emails use the interviewer's zone and name the candidate", () => {

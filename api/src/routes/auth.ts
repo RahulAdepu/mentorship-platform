@@ -12,6 +12,8 @@ import { toUserDTO } from '../lib/user-dto';
 import { appendAudit } from '../db/audit';
 import { loadSettings } from '../services/settings';
 import { sendEmail, emailApiUrl } from '../services/email';
+import { renderOtpEmail } from '../services/system-emails';
+import { appUrlFrom } from '../services/booking-email';
 import { getDb } from '../db/drizzle';
 // Sign-in also accepts an alias: the old email of an account merged into this one (docs/ACCOUNT_MERGE.md).
 import { findUserByLoginEmail } from '../services/email-aliases';
@@ -258,13 +260,15 @@ export function authRoutes() {
     // the recipient address and never change the response, so the endpoint
     // cannot be used to probe which emails are registered.
     try {
+      const mail = renderOtpEmail(otpCode, { email, name: user?.fullName }, appUrlFrom(c.env));
       await sendEmail(
         c.env.RESEND_API_KEY,
         email,
-        'Your Mentorship Platform verification code',
-        `Your one-time verification code is: ${otpCode}\n\nThis code expires in 10 minutes. If you did not request it, ignore this email.`,
+        mail.subject,
+        mail.text,
         c.env.EMAIL_FROM || undefined,
         emailApiUrl(c.env),
+        mail.html,
       );
     } catch (err) {
       console.error(

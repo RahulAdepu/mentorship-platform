@@ -6,6 +6,7 @@ import { ok } from '../lib/response';
 import { appendAudit } from '../db/audit';
 import { authorize } from '../middleware/rbac';
 import { sendEmail, emailApiUrl } from '../services/email';
+import { renderGenericEmail } from '../services/system-emails';
 import {
   BOOKING_TEMPLATES,
   appUrlFrom,
@@ -40,55 +41,6 @@ function toNotificationDTO(n: typeof schema.notifications.$inferSelect) {
     sentAt: n.sentAt || null,
     createdAt: n.createdAt,
   };
-}
-
-export function renderEmailBody(template: string): { subject: string; body: string } {
-  switch (template) {
-    case 'user.invited':
-      return {
-        subject: 'You have been invited to the Mentorship Platform',
-        body: 'An account has been created for you. Sign in with this email address to get a one-time code.',
-      };
-    case 'booking.confirmed':
-      return {
-        subject: 'Interview confirmed',
-        body: 'Your mentorship interview is confirmed.\nYou can reschedule or cancel in the app before the cutoff.',
-      };
-    case 'booking.rescheduled':
-      return {
-        subject: 'Interview moved',
-        body: 'Your mentorship interview has a new time. Check the app for details.',
-      };
-    case 'booking.cancelled':
-      return { subject: 'Interview cancelled', body: 'Your interview has been cancelled.' };
-    case 'interviewer.assigned':
-      return {
-        subject: 'Interview assigned to you',
-        body: 'You have been assigned an interview. Check the app for details.',
-      };
-    case 'waitlist.offered':
-      return {
-        subject: 'An interview seat may be available',
-        body: 'A seat has opened. Book it in the app before it expires.',
-      };
-    case 'switch.rejected':
-      return {
-        subject: 'Your slot switch request was not approved',
-        body: 'Your original interview time still stands.',
-      };
-    case 'evaluation.published':
-      return {
-        subject: 'Your interview feedback is ready',
-        body: 'Feedback from your mentorship interview is now available. Sign in to read it.',
-      };
-    case 'ops.backup_failed':
-      return {
-        subject: 'Database backup failed',
-        body: 'The database backup did not finish. Open Tech Ops > Backups to see the error and run it again.',
-      };
-    default:
-      return { subject: `Notification: ${template}`, body: 'You have a new notification. Please sign in to the app.' };
-  }
 }
 
 export interface ProcessResult {
@@ -173,8 +125,7 @@ async function renderNotification(
       return { skip: 'booking not found' };
     }
   }
-  const generic = renderEmailBody(n.template);
-  return { subject: generic.subject, text: appUrl ? `${generic.body}\n\n${appUrl}` : generic.body };
+  return renderGenericEmail(n.template, appUrl);
 }
 
 /**

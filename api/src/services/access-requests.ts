@@ -28,6 +28,7 @@ import {
 } from '../../../shared/access-requests';
 import { loadSettings } from './settings';
 import { findUserByLoginEmail } from './email-aliases';
+import { appLink, oneLine, renderEmail, type RenderedEmail } from './email-layout';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -553,12 +554,68 @@ export async function denyRequest(
 // ---------------------------------------------------------------------------------------------
 // E-mails (rendered at send time from the current row)
 
-type Rendered = { skip: string } | { subject: string; text: string };
+type Rendered = { skip: string } | { subject: string; text: string; html: string };
 
 function formatUtcDate(iso: string): string {
   return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
     new Date(iso),
   );
+}
+
+const SIGN_OFF = 'Rooting for you,\nThe Mentorship Platform team';
+
+/** Hourly founder digest: how many requests are waiting, with a link to the review page. */
+export function renderDigestEmail(n: number, appUrl: string | null): RenderedEmail {
+  const waiting = n === 1 ? 'One person is' : `${n} people are`;
+  return renderEmail({
+    subject: `${n} access request${n === 1 ? '' : 's'} waiting for review`,
+    preheader: `${waiting} waiting for a yes or no.`,
+    heading: n === 1 ? 'One request needs you' : `${n} requests need you`,
+    intro: [
+      `${waiting} waiting for access to the Mentorship Platform. A quick review keeps the line moving.`,
+      'Review them under Access requests in the admin portal.',
+    ],
+    cta: { label: 'Review the requests', url: appLink(appUrl, '/#/admin/requests') },
+    reason: 'You are getting this digest because you are a Founder or Co-Founder on the Mentorship Platform.',
+  });
+}
+
+export function renderApprovedEmail(name: string | null, appUrl: string | null): RenderedEmail {
+  return renderEmail({
+    subject: "You're in! Your access to the Mentorship Platform was approved",
+    preheader: 'An administrator approved your request. Sign in to get started.',
+    heading: "You're in 🎉",
+    greeting: name ? `Hi ${oneLine(name, 120)},` : undefined,
+    intro: [
+      'Good news: an administrator approved your request.',
+      'Sign in with this email address (Continue with Google, or a one-time code sent to this address) and take a look around.',
+    ],
+    cta: { label: 'Sign in', url: appLink(appUrl) },
+    outro: [SIGN_OFF],
+    reason: 'You are getting this email because you asked for access to the Mentorship Platform.',
+  });
+}
+
+export function renderDeniedEmail(row: typeof schema.accessRequests.$inferSelect | undefined): RenderedEmail {
+  const shared = row && row.noteShared && row.decisionNote ? row.decisionNote : '';
+  const retry =
+    row?.decidedAt && DENIAL_COOLDOWN_DAYS > 0
+      ? `You can send a new request after ${formatUtcDate(new Date(Date.parse(row.decidedAt) + DENIAL_COOLDOWN_DAYS * DAY_MS).toISOString())}.`
+      : '';
+  return renderEmail({
+    subject: 'An update on your request to join the Mentorship Platform',
+    preheader: 'We reviewed your request. Here is where it landed.',
+    heading: 'About your request',
+    greeting: row ? `Hi ${oneLine(row.fullName, 120)},` : undefined,
+    intro: [
+      'Thank you for your interest. After review, an administrator could not approve your request for access at this time.',
+      ...(shared ? ['Note from the administrator:'] : []),
+    ],
+    // The note is shown in a callout; its text is plain in the text part, right after the intro line.
+    note: shared || undefined,
+    outro: [...(retry ? [retry] : []), SIGN_OFF],
+    reason: 'You are getting this email because you asked for access to the Mentorship Platform.',
+  });
 }
 
 export async function renderAccessRequestEmail(
@@ -567,44 +624,17 @@ export async function renderAccessRequestEmail(
   entityId: unknown,
   appUrl: string | null,
 ): Promise<Rendered> {
-  const link = appUrl ? `\n\n${appUrl}` : '';
   if (template === 'access_request.digest') {
     const n = await pendingCount(db);
     if (n === 0) return { skip: 'no pending access requests' };
-    return {
-      subject: `${n} access request${n === 1 ? '' : 's'} waiting for review`,
-      text:
-        `${n === 1 ? 'One person is' : `${n} people are`} waiting for access to the Mentorship Platform.\n` +
-        `Review them under Access requests in the admin portal.` +
-        (appUrl ? `\n\n${appUrl}/#/admin/requests` : ''),
-    };
+    return renderDigestEmail(n, appUrl);
   }
   const row =
     typeof entityId === 'string'
       ? await db.select().from(schema.accessRequests).where(eq(schema.accessRequests.id, entityId)).get()
       : undefined;
-  if (template === 'access_request.approved') {
-    return {
-      subject: 'Your access to the Mentorship Platform was approved',
-      text:
-        `Good news${row ? `, ${row.fullName}` : ''}: an administrator approved your request.\n` +
-        `Sign in with this email address (Continue with Google, or a one-time code sent to this address).` +
-        link,
-    };
-  }
-  // access_request.denied
-  const note = row && row.noteShared && row.decisionNote ? `\n\nNote from the administrator:\n${row.decisionNote}` : '';
-  const retry =
-    row?.decidedAt && DENIAL_COOLDOWN_DAYS > 0
-      ? `\n\nYou can send a new request after ${formatUtcDate(new Date(Date.parse(row.decidedAt) + DENIAL_COOLDOWN_DAYS * DAY_MS).toISOString())}.`
-      : '';
-  return {
-    subject: 'Your request to join the Mentorship Platform',
-    text:
-      `Thank you for your interest${row ? `, ${row.fullName}` : ''}. After review, an administrator could not approve your request for access at this time.` +
-      note +
-      retry,
-  };
+  if (template === 'access_request.approved') return renderApprovedEmail(row?.fullName ?? null, appUrl);
+  return renderDeniedEmail(row); // access_request.denied
 }
 
 /** Admins who get the hourly digest: active Founders and Co-Founders. */

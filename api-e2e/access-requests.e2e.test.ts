@@ -88,7 +88,7 @@ describe('Access requests', () => {
     expect(b.status).toBe(200);
     expect(a.body.data).toEqual(b.body.data);
     // The member gets a "you already have an account" note, not a code.
-    const notes = await waitForEmails(FOUNDER, (m) => /about your mentorship platform access request/i.test(m.subject));
+    const notes = await waitForEmails(FOUNDER, (m) => /already have an account/i.test(m.subject));
     expect(notes.length).toBeGreaterThan(0);
     expect(notes.at(-1)!.text).not.toMatch(/\b\d{6}\b/);
   });

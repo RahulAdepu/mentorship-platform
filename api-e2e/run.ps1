@@ -18,8 +18,9 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-$workerPort = 8791
-$sinkPort = 8792
+# Ports can be moved when something else holds them: API_E2E_WORKER_PORT / API_E2E_SINK_PORT.
+$workerPort = if ($env:API_E2E_WORKER_PORT) { [int]$env:API_E2E_WORKER_PORT } else { 8791 }
+$sinkPort = if ($env:API_E2E_SINK_PORT) { [int]$env:API_E2E_SINK_PORT } else { 8792 }
 $persist = Join-Path $env:TEMP 'api-e2e-d1'
 $logDir = Join-Path $env:TEMP 'api-e2e-logs'
 $origin = "http://localhost:$workerPort"

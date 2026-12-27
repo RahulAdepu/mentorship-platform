@@ -17,6 +17,7 @@ import {
   safeTimeZone,
   zoneAbbr,
 } from '../../../shared/datetime';
+import { escapeHtml, oneLine, renderEmail, type RenderedEmail } from './email-layout';
 
 export type RecipientRole = 'CANDIDATE' | 'INTERVIEWER';
 
@@ -34,12 +35,6 @@ export interface BookingEmailContext {
   interviewerName: string | null;
   interviewerEmail: string | null;
   interviewerTz: string | null;
-}
-
-export interface RenderedEmail {
-  subject: string;
-  text: string;
-  html: string;
 }
 
 /** Templates rendered from a booking (payload.entityId is the booking id). */
@@ -140,67 +135,33 @@ function untilText(startUtc: string, nowMs: number): string {
   return `about ${m} minutes`;
 }
 
-// ── Rendering ───────────────────────────────────────────────────────────────
+// ── Rendering (layout and escaping live in email-layout.ts) ─────────────────
 
-export function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+export { escapeHtml, type RenderedEmail };
+
+/** Details rows shared by every booking email: who, when (IST + own zone), how long. */
+function detailRows(
+  ctx: BookingEmailContext,
+  time: InterviewTime,
+  isInterviewer: boolean,
+  candidateName: string,
+  interviewerName: string,
+): Array<[string, string]> {
+  const rows: Array<[string, string]> = [['When', time.ist]];
+  if (time.local) rows.push(['Your time', time.local]);
+  rows.push(['Duration', `${ctx.durationMin} minutes`]);
+  if (isInterviewer) {
+    rows.unshift(['Candidate', candidateName]);
+    const topic = oneLine(ctx.topicNote, 300);
+    if (topic) rows.push(['Candidate note', topic]);
+  } else {
+    rows.push(['Interviewer', interviewerName || 'To be assigned']);
+  }
+  return rows;
 }
 
-/** One line of user-provided text for a plain-text body or subject (no line breaks). */
-function oneLine(value: string, max = 200): string {
-  return value
-    .replace(/[\r\n\t]+/g, ' ')
-    .trim()
-    .slice(0, max);
-}
-
-interface EmailModel {
-  subject: string;
-  greeting: string;
-  intro: string;
-  rows: Array<[string, string]>;
-  note?: string;
-  action?: string;
-}
-
-function toEmail(model: EmailModel, appUrl: string | null): RenderedEmail {
-  const text = [
-    model.greeting,
-    '',
-    model.intro,
-    '',
-    ...model.rows.map(([k, v]) => `${k}: ${v}`),
-    ...(model.note ? ['', model.note] : []),
-    ...(model.action ? ['', appUrl ? `${model.action}: ${appUrl}` : `${model.action}.`] : []),
-  ].join('\n');
-
-  const rowsHtml = model.rows
-    .map(
-      ([k, v]) =>
-        `<tr><td style="padding:4px 16px 4px 0;color:#555;vertical-align:top">${escapeHtml(k)}</td>` +
-        `<td style="padding:4px 0">${escapeHtml(v)}</td></tr>`,
-    )
-    .join('');
-  const html =
-    `<!DOCTYPE html><html><body style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222;line-height:1.5">` +
-    `<p>${escapeHtml(model.greeting)}</p>` +
-    `<p>${escapeHtml(model.intro)}</p>` +
-    `<table style="border-collapse:collapse">${rowsHtml}</table>` +
-    (model.note ? `<p><strong>${escapeHtml(model.note)}</strong></p>` : '') +
-    (model.action
-      ? appUrl
-        ? `<p><a href="${escapeHtml(appUrl)}">${escapeHtml(model.action)}</a></p>`
-        : `<p>${escapeHtml(model.action)}.</p>`
-      : '') +
-    `</body></html>`;
-
-  return { subject: oneLine(model.subject, 180), text, html };
-}
+const SIGN_OFF = 'Rooting for you,\nThe Mentorship Platform team';
+const BOOKING_REASON = 'You are getting this email because of an interview on the Mentorship Platform.';
 
 /**
  * Render a booking email for one recipient. `role` picks the wording and whose time zone is shown
@@ -221,93 +182,104 @@ export function renderBookingEmail(
   const interviewerName = ctx.interviewerName ? oneLine(ctx.interviewerName, 120) : '';
   const greetingName = isInterviewer ? interviewerName : candidateName;
 
-  const rows: Array<[string, string]> = [['When', time.ist]];
-  if (time.local) rows.push(['Your time', time.local]);
-  rows.push(['Duration', `${ctx.durationMin} minutes`]);
-  if (isInterviewer) {
-    rows.unshift(['Candidate', candidateName]);
-    const topic = oneLine(ctx.topicNote, 300);
-    if (topic) rows.push(['Candidate note', topic]);
-  } else {
-    rows.push(['Interviewer', interviewerName || 'To be assigned']);
-  }
-
   const superseded =
     ctx.status === 'RESCHEDULED'
       ? 'Update: this booking has since been moved to a new time. Check the app for your current interview.'
       : ctx.status === 'CANCELLED'
         ? 'Update: this booking has since been cancelled. Check the app for details.'
         : undefined;
-  const base = { greeting: greetingName ? `Hi ${greetingName},` : 'Hi,', rows };
+  const base = {
+    greeting: greetingName ? `Hi ${greetingName},` : 'Hi,',
+    rows: detailRows(ctx, time, isInterviewer, candidateName, interviewerName),
+    reason: BOOKING_REASON,
+    outro: [SIGN_OFF],
+    appUrl,
+  };
+  const cta = (label: string) => ({ label, url: appUrl });
+  const schedule = cta('Open your schedule');
 
   switch (template) {
     case 'booking.confirmed':
-      return toEmail(
-        {
-          ...base,
-          subject: isInterviewer
-            ? `Interview confirmed: ${candidateName}, ${time.short}`
-            : `Interview confirmed: ${time.short}`,
-          intro: isInterviewer
-            ? `An interview with ${candidateName} is confirmed.`
-            : 'Your mentorship interview is confirmed.',
-          note: superseded,
-          action: isInterviewer ? 'Open your schedule' : 'Reschedule or cancel in the app before the cutoff',
-        },
-        appUrl,
-      );
+      return renderEmail({
+        ...base,
+        subject: isInterviewer
+          ? `Interview confirmed: ${candidateName}, ${time.short}`
+          : `Interview confirmed: ${time.short} ✅`,
+        preheader: isInterviewer
+          ? 'It is on your schedule. Details below.'
+          : 'We will send a reminder about 2 hours before you start.',
+        heading: isInterviewer ? 'Locked in ✅' : "You're locked in ✅",
+        intro: isInterviewer
+          ? [`An interview with ${candidateName} is confirmed. Here are the details.`]
+          : [
+              'Your mentorship interview is confirmed. Nothing else to do: we will handle the rest and send a reminder about 2 hours before you start.',
+            ],
+        note: superseded,
+        cta: isInterviewer ? schedule : cta('Open my bookings'),
+        links: isInterviewer ? undefined : [{ label: 'Reschedule or cancel', url: appUrl }],
+        tips: isInterviewer
+          ? undefined
+          : {
+              title: 'How to prepare',
+              items: [
+                'Plans changed? Reschedule or cancel in the app before the cutoff.',
+                'Find a quiet spot with a stable connection.',
+                'Jot down the topics you want feedback on.',
+              ],
+            },
+      });
     case 'booking.rescheduled':
-      return toEmail(
-        {
-          ...base,
-          subject: `Interview moved: ${time.short}`,
-          intro: isInterviewer
-            ? `The interview with ${candidateName} has a new time.`
-            : 'Your mentorship interview has a new time.',
-          note: superseded,
-          action: isInterviewer ? 'Open your schedule' : 'View your booking',
-        },
-        appUrl,
-      );
+      return renderEmail({
+        ...base,
+        subject: `Interview moved: ${time.short} 🔄`,
+        preheader: 'Please update your calendar.',
+        heading: 'New time, same plan',
+        intro: isInterviewer
+          ? [`The interview with ${candidateName} has a new time. Please update your calendar.`]
+          : ['Your mentorship interview has a new time. Please update your calendar.'],
+        note: superseded,
+        cta: isInterviewer ? schedule : cta('Open my bookings'),
+      });
     case 'booking.reminder':
-      return toEmail(
-        {
-          ...base,
-          subject: isInterviewer
-            ? `Reminder: interview with ${candidateName} at ${time.short}`
-            : `Reminder: your interview starts at ${time.short}`,
-          intro: isInterviewer
-            ? `Your interview with ${candidateName} starts in ${untilText(ctx.startUtc, nowMs)}.`
-            : `Your mentorship interview starts in ${untilText(ctx.startUtc, nowMs)}.`,
-          action: isInterviewer ? 'Open your schedule' : 'Open the app',
-        },
-        appUrl,
-      );
+      return renderEmail({
+        ...base,
+        subject: isInterviewer
+          ? `Reminder: interview with ${candidateName} at ${time.short}`
+          : `Reminder: your interview starts at ${time.short}`,
+        preheader: `Starting in ${untilText(ctx.startUtc, nowMs)}.`,
+        heading: 'Almost showtime ⏰',
+        intro: isInterviewer
+          ? [`Your interview with ${candidateName} starts in ${untilText(ctx.startUtc, nowMs)}.`]
+          : [`Your mentorship interview starts in ${untilText(ctx.startUtc, nowMs)}. Deep breath, you have got this.`],
+        cta: isInterviewer ? schedule : cta('Open my bookings'),
+      });
     case 'booking.cancelled':
-      return toEmail(
-        {
-          ...base,
-          subject: isInterviewer
-            ? `Interview removed from your schedule: ${candidateName}, ${time.short}`
-            : `Interview cancelled: ${time.short}`,
-          intro: isInterviewer
-            ? `The interview with ${candidateName} below was cancelled or moved and is no longer on your schedule.`
-            : 'Your mentorship interview below has been cancelled.',
-          action: isInterviewer ? 'Open your schedule' : 'Book a new time in the app',
-        },
-        appUrl,
-      );
+      return renderEmail({
+        ...base,
+        subject: isInterviewer
+          ? `Interview removed from your schedule: ${candidateName}, ${time.short}`
+          : `Interview cancelled: ${time.short}`,
+        preheader: isInterviewer
+          ? 'This interview is no longer on your schedule.'
+          : 'No stress, you can book a new time.',
+        heading: isInterviewer ? 'Off your schedule' : 'This one is cancelled',
+        intro: isInterviewer
+          ? [`The interview with ${candidateName} below was cancelled or moved and is no longer on your schedule.`]
+          : [
+              'Your mentorship interview below has been cancelled. No stress, you can pick a new time whenever you are ready.',
+            ],
+        cta: isInterviewer ? schedule : cta('Book a new time'),
+      });
     case 'interviewer.assigned':
-      return toEmail(
-        {
-          ...base,
-          subject: `Interview assigned: ${candidateName}, ${time.short}`,
-          intro: `You have been assigned an interview with ${candidateName}.`,
-          note: superseded,
-          action: 'Open your schedule',
-        },
-        appUrl,
-      );
+      return renderEmail({
+        ...base,
+        subject: `Interview assigned: ${candidateName}, ${time.short}`,
+        preheader: 'It is on your schedule now.',
+        heading: 'You have a new interview',
+        intro: [`You have been assigned an interview with ${candidateName}. Here is what is coming up.`],
+        note: superseded,
+        cta: schedule,
+      });
     default:
       return null;
   }

@@ -88,7 +88,7 @@ describe('booking emails carry the booked time', () => {
 
     const [mail] = await deliver();
     expect(mail!.to).toBe('candidate@test.com');
-    expect(mail!.subject).toMatch(/^Interview confirmed: \w{3}, \w{3} \d{1,2} · 10–11 AM IST$/);
+    expect(mail!.subject).toMatch(/^Interview confirmed: \w{3}, \w{3} \d{1,2} · 10–11 AM IST ✅$/);
     expect(mail!.text).toContain('Hi Test Candidate,');
     expect(mail!.text).toContain(SLOT1_IST);
     expect(mail!.text).toMatch(/Your time: Fri, \w{3} \d{1,2} · 11:30 PM–12:30 AM \(\+1\) EST/);
@@ -145,7 +145,7 @@ describe('booking emails carry the booked time', () => {
 
     const mails = await deliver();
     const moved = mails.find((m) => m.to === 'candidate@test.com')!;
-    expect(moved.subject).toMatch(/^Interview moved: .*11:30 AM–12:30 PM IST$/);
+    expect(moved.subject).toMatch(/^Interview moved: .*11:30 AM–12:30 PM IST 🔄$/);
     expect(moved.text).toContain(SLOT2_IST);
     expect(moved.text).not.toContain(SLOT1_IST);
     const released = mails.find((m) => m.to === 'interviewer@test.com')!;
