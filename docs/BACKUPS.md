@@ -210,6 +210,8 @@ payment method even for free-tier use; the owner should check **Dashboard → R2
 
 ## Setup checklist (per environment)
 
+> **Current status (2026-12-26):** R2 is not yet enabled on the account, so the `BACKUPS` bindings for staging and production are commented out in `wrangler.toml` and backups are skipped there (the Backups tab shows "Backups not configured"). After step 2, uncomment those two blocks and deploy.
+
 1. Enable R2 on the account (dashboard), if not yet.
 2. Create the bucket **before deploying** (a deploy fails if a bound bucket does not exist):
    `npx wrangler r2 bucket create mentorship-backups-staging` (and `-prod`, `-dev`). Leave public access off.
