@@ -94,3 +94,19 @@ save it, built in `api/src/services/calendar.ts` (pure functions, RFC 5545):
 - An email about a booking that has since been moved or cancelled does not offer to add the old time.
 - Attachments go to Resend as base64 (`attachments` on `sendEmail`); the plain-text part lists the links too.
 - Tests: `api/src/services/calendar.test.ts`, `api/src/services/email-templates.test.ts`.
+
+## Brand logo and sender picture
+
+- Every HTML email starts with the logo and "Mentorship Platform". The logo is `public/brand/email-logo.png` (96 px PNG,
+  shown at 32 px), loaded from the app site (`<APP_URL origin>/brand/email-logo.png`). Without an app URL only the name is
+  shown. `public/brand/logo-512.png` is the same mark at 512 px.
+- The round picture next to the sender in Gmail is **not** part of the email. Gmail shows the profile photo of the Google
+  account that owns the sender address. To set it (free):
+  1. Make `noreply@mail.arvostra.com` able to receive mail: Cloudflare dashboard → arvostra.com → Email → Email Routing →
+     enable it for the `mail.arvostra.com` subdomain and add a rule forwarding `noreply@mail.arvostra.com` to your inbox.
+     Resend's DNS records (DKIM `resend._domainkey.mail`, the `send.mail` MX/SPF) are separate and stay as they are.
+  2. Create a Google account at accounts.google.com → Create account → "Use my current email address instead" →
+     `noreply@mail.arvostra.com`, and confirm the code that arrives through the forward.
+  3. In that account, set the profile picture to a square brand image (a 1024 px version without rounded corners works best,
+     since Google crops it to a circle). Gmail recipients see it within a day or so.
+- BIMI (the verified logo with a blue tick) needs DMARC enforcement and a paid VMC/CMC certificate, so it is not used.

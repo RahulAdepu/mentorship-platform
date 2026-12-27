@@ -115,7 +115,7 @@ describe('every email template', () => {
 
   it('escapes hostile names, notes and reasons in the HTML', () => {
     for (const [name, e] of emails) {
-      expect(e.html, name).not.toContain('<img');
+      expect(e.html, name).not.toContain('<img src=x');
       expect(e.html, name).not.toContain('onerror=alert(1)>');
     }
     const b = renderBookingEmail('booking.confirmed', ctx, 'INTERVIEWER', APP)!;
@@ -151,6 +151,17 @@ describe('every email template', () => {
     expect(c.text).toContain('Interviewer: To be assigned');
     expect(c.text).toMatch(/Your time: .* EST/);
     expect(c.text).toContain('about 2 hours before');
+  });
+
+  it('shows the brand logo from the app site, and only the name when there is no app URL', () => {
+    const base = { subject: 's', preheader: 'p', heading: 'h', intro: ['i'], reason: 'r' };
+    const withApp = renderEmail({ ...base, appUrl: 'https://app.example.com/some/path' });
+    expect(withApp.html).toContain('<img src="https://app.example.com/brand/email-logo.png"');
+    expect(withApp.html).toContain('Mentorship Platform</span>');
+    const without = renderEmail(base);
+    expect(without.html).not.toContain('<img');
+    expect(without.html).toContain('Mentorship Platform</span>');
+    expect(renderEmail({ ...base, appUrl: 'javascript:alert(1)' }).html).not.toContain('<img');
   });
 
   it('refuses non-http(s) links', () => {

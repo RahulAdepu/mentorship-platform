@@ -188,12 +188,35 @@ const STYLE = `
   .px { padding-left:20px !important; padding-right:20px !important; }
 }`;
 
+/**
+ * Brand header: logo + name at the top of every email. The logo is the PNG the web app hosts at
+ * /brand/email-logo.png (PNG because many mail apps block SVG). Without an http(s) app URL we show the
+ * name only, so an email never points at a broken image.
+ */
+function brandHeader(appUrl: string | null | undefined): string {
+  let logo = '';
+  try {
+    const u = appUrl ? new URL(appUrl) : null;
+    if (u && (u.protocol === 'https:' || u.protocol === 'http:')) {
+      const src = escapeHtml(`${u.origin}/brand/email-logo.png`);
+      logo = `<img src="${src}" width="32" height="32" alt="" style="display:inline-block;vertical-align:middle;border:0;border-radius:8px;margin-right:10px">`;
+    }
+  } catch {
+    logo = '';
+  }
+  return (
+    `<tr><td class="px" style="padding:24px 32px 0">${logo}` +
+    `<span class="tx" style="vertical-align:middle;font-size:15px;font-weight:700;letter-spacing:-0.01em;color:${COLOR.text}">Mentorship Platform</span>` +
+    `</td></tr>`
+  );
+}
+
 function htmlBody(c: EmailContent): string {
   const cta = c.cta?.url ? safeHref(c.cta.url) : null;
   const parts: string[] = [
     row(
       `<h1 class="tx" style="margin:0;font-size:26px;line-height:1.25;font-weight:700;color:${COLOR.text}">${escapeHtml(c.heading)}</h1>`,
-      '32px 32px 16px',
+      '20px 32px 16px',
     ),
   ];
   if (c.greeting) parts.push(row(paragraph(c.greeting)));
@@ -226,6 +249,7 @@ function htmlBody(c: EmailContent): string {
     `<tr><td align="center" style="padding:24px 12px;font-family:${FONT}">` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="card" ` +
     `style="max-width:560px;background:${COLOR.card};border:1px solid ${COLOR.border};border-radius:16px;text-align:left">` +
+    brandHeader(c.appUrl ?? c.cta?.url) +
     parts.join('') +
     footer +
     `</table></td></tr></table></body></html>`
