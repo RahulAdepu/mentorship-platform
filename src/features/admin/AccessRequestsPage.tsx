@@ -121,7 +121,7 @@ export function AccessRequestsPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         title="Access requests"
         description="People who confirmed their email and asked to join. Approving creates an invited account."
@@ -171,7 +171,7 @@ export function AccessRequestsPage() {
           </Button>
           <Button
             size="sm"
-            variant="danger"
+            variant="quietDanger"
             onClick={() => setDenyTarget({ kind: 'bulk', ids: [...selected] })}
             leftIcon={<UserX className="h-4 w-4" aria-hidden="true" />}
           >

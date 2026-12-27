@@ -52,7 +52,7 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         title="Settings"
         description="Who can join, who interviews, when candidates can book, and how interviews are scored."
@@ -71,7 +71,7 @@ export function SettingsPage() {
               description="Closing stops candidates from booking or rescheduling. Admins can still book for them."
               action={
                 <Button
-                  variant={settings.bookingsOpen ? 'danger' : 'primary'}
+                  variant={settings.bookingsOpen ? 'quietDanger' : 'primary'}
                   isLoading={updateSettings.isPending}
                   onClick={() =>
                     settings.bookingsOpen

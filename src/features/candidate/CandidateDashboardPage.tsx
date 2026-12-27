@@ -58,13 +58,13 @@ export function CandidateDashboardPage() {
   const pendingSwitches = switches.filter((s) => s.status === 'PENDING' || s.status === 'COUNTERPARTY_ACCEPTED');
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">
+          <h1 className="text-3xl font-semibold tracking-tight text-ink md:text-4xl">
             Welcome, {user?.fullName.split(' ')[0] ?? 'Candidate'}
           </h1>
-          <p className="mt-1 text-sm text-ink-muted">
+          <p className="mt-2 text-base text-ink-muted">
             Manage your Saturday interview, review published feedback, and track requests.
           </p>
         </div>
@@ -81,22 +81,22 @@ export function CandidateDashboardPage() {
       )}
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Card className="p-4">
-          <p className="text-xs font-medium text-ink-muted">Active booking</p>
-          <p className="mt-1 text-2xl font-bold text-ink">{activeBooking ? 1 : 0}</p>
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Card className="border-0 bg-surface-muted p-5">
+          <p className="text-sm text-ink-muted">Active booking</p>
+          <p className="mt-2 text-4xl font-semibold tracking-tight text-ink">{activeBooking ? 1 : 0}</p>
         </Card>
-        <Card className="p-4">
-          <p className="text-xs font-medium text-ink-muted">Completed</p>
-          <p className="mt-1 text-2xl font-bold text-ink">{completedCount}</p>
+        <Card className="border-0 bg-surface-muted p-5">
+          <p className="text-sm text-ink-muted">Completed</p>
+          <p className="mt-2 text-4xl font-semibold tracking-tight text-ink">{completedCount}</p>
         </Card>
-        <Card className="p-4">
-          <p className="text-xs font-medium text-ink-muted">Published results</p>
-          <p className="mt-1 text-2xl font-bold text-brand-600 dark:text-brand-400">{results.length}</p>
+        <Card className="border-0 bg-surface-muted p-5">
+          <p className="text-sm text-ink-muted">Published results</p>
+          <p className="mt-2 text-4xl font-semibold tracking-tight text-ink">{results.length}</p>
         </Card>
-        <Card className="p-4">
-          <p className="text-xs font-medium text-ink-muted">Waitlist and switches</p>
-          <p className="mt-1 text-2xl font-bold text-ink">
+        <Card className="border-0 bg-surface-muted p-5">
+          <p className="text-sm text-ink-muted">Waitlist and switches</p>
+          <p className="mt-2 text-4xl font-semibold tracking-tight text-ink">
             {activeWaitlists.length} / {pendingSwitches.length}
           </p>
         </Card>
@@ -104,7 +104,7 @@ export function CandidateDashboardPage() {
 
       {/* Upcoming / Active Interview */}
       {activeBooking ? (
-        <Card className="border-brand-200 bg-brand-50/40 dark:border-brand-800 dark:bg-brand-950/30">
+        <Card className="border-0 bg-surface-muted">
           <CardHeader
             title="Upcoming confirmed interview"
             description={`${activeBooking.slotLabel} · ${activeBooking.slotDurationMin} min`}

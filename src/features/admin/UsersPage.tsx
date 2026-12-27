@@ -163,7 +163,7 @@ export function UsersPage() {
   function statusButtonProps(u: UserDTO) {
     const isSelf = u.id === actor?.id;
     return {
-      variant: u.status === 'SUSPENDED' ? ('secondary' as const) : ('danger' as const),
+      variant: u.status === 'SUSPENDED' ? ('secondary' as const) : ('quietDanger' as const),
       size: 'sm' as const,
       disabled: !canToggleStatus(u) || busyUserId === u.id,
       isLoading: busyUserId === u.id && statusMutation.isPending,
@@ -298,8 +298,8 @@ export function UsersPage() {
         }}
         className={
           mobile
-            ? 'min-h-[44px] rounded-md border border-border bg-surface-elevated px-3 text-sm font-medium text-ink disabled:cursor-not-allowed disabled:opacity-60'
-            : 'min-h-[36px] rounded-md border border-border bg-surface-elevated px-2.5 text-xs font-medium text-ink disabled:cursor-not-allowed disabled:opacity-60'
+            ? 'min-h-[44px] rounded-xl border border-border bg-surface-elevated px-3 text-sm font-medium text-ink disabled:cursor-not-allowed disabled:opacity-60'
+            : 'min-h-[36px] rounded-xl border border-border bg-surface-elevated px-2.5 text-xs font-medium text-ink disabled:cursor-not-allowed disabled:opacity-60'
         }
       >
         {roleSelectOptions.map((opt) => (
@@ -321,7 +321,7 @@ export function UsersPage() {
         className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${
           active
             ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200'
-            : 'border-border bg-surface-elevated text-ink-muted hover:text-ink'
+            : 'border-transparent bg-surface-muted text-ink-muted hover:text-ink'
         }`}
       >
         {label}
@@ -347,18 +347,18 @@ export function UsersPage() {
   const upcoming = statusTargetDetail?.stats.upcomingBookings ?? 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight text-ink">Users and access</h1>
-          <p className="mt-1 text-sm text-ink-muted">
+          <h1 className="text-3xl font-semibold tracking-tight text-ink md:text-4xl">Users and access</h1>
+          <p className="mt-2 text-base text-ink-muted">
             Invite verified accounts, enforce role boundaries, and protect primary ownership.
           </p>
         </div>
         {tab === 'users' && (
           <div className="flex flex-wrap items-center gap-2">
             <Button
-              variant="secondary"
+              variant="ghost"
               size="sm"
               onClick={() => void refetch()}
               isLoading={isFetching && !loading}
@@ -409,9 +409,9 @@ export function UsersPage() {
           {canViewAudit && <TabsTrigger value="audit">Identity audit</TabsTrigger>}
         </TabsList>
 
-        <TabsContent value="users" className="mt-0 space-y-6">
+        <TabsContent value="users" className="mt-0 space-y-8">
           {/* Counts per status and role (all users); a chip filters the list. */}
-          <Card className="space-y-3 p-4">
+          <Card className="space-y-3 border-0 bg-transparent p-0">
             <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
               {countChip('all', 'All users', counts?.total, statusFilter === 'ALL' && roleFilter === 'ALL', () => {
                 setStatusAndReset('ALL');

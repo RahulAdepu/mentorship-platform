@@ -72,7 +72,7 @@ export function AdminDashboardPage() {
   ].filter((t) => t.n > 0);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         title="Admin and operations portal"
         description="What needs attention, and who is interviewing next."
@@ -99,7 +99,7 @@ export function AdminDashboardPage() {
 
       {loaded && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <Stat label="Upcoming interviews" value={upcoming.length} />
             <Stat label="Open seats" value={openSlots.reduce((sum, s) => sum + s.availableSeats, 0)} />
             <Stat label="On the waiting list" value={waiting} />

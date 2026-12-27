@@ -113,7 +113,7 @@ export function InterviewerSchedulePage() {
           {hasStarted(b) && b.status !== 'NO_SHOW' && (
             <Link
               to={`/interviewer/evaluations?booking=${b.id}`}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-brand-600 px-4 text-sm font-medium text-white hover:bg-brand-700"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-brand-600 px-5 text-sm font-medium text-white hover:bg-brand-700"
             >
               <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
               Scorecard
@@ -125,7 +125,7 @@ export function InterviewerSchedulePage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         title={isFounder ? 'My interviews' : 'My schedule'}
         description={

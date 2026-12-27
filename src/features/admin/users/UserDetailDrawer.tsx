@@ -231,7 +231,7 @@ export function UserDetailDrawer({
                         Resend invite
                       </Button>
                       {!isSelf && (
-                        <Button variant="danger" size="sm" onClick={() => setConfirmRevoke(true)}>
+                        <Button variant="quietDanger" size="sm" onClick={() => setConfirmRevoke(true)}>
                           Revoke invite
                         </Button>
                       )}

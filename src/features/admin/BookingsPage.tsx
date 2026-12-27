@@ -155,7 +155,7 @@ export function BookingsPage() {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         title="Bookings"
         description="Assign interviewers, book on a candidate's behalf, and handle waitlist and switch requests."

@@ -140,11 +140,11 @@ export function CandidateBookingPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">Book a Saturday interview</h1>
-          <p className="mt-1 text-sm text-ink-muted">Interviews run on Saturdays, India time.</p>
+          <h1 className="text-3xl font-semibold tracking-tight text-ink md:text-4xl">Book a Saturday interview</h1>
+          <p className="mt-2 text-base text-ink-muted">Interviews run on Saturdays, India time.</p>
         </div>
         <Button
           variant="secondary"
@@ -177,7 +177,7 @@ export function CandidateBookingPage() {
       )}
 
       {activeBooking && !rescheduleBooking && (
-        <Card className="border-brand-200 bg-brand-50/40 dark:border-brand-800 dark:bg-brand-950/30">
+        <Card className="border-0 bg-surface-muted">
           <CardHeader
             title="Your confirmed interview"
             description="One active booking at a time. Cancel or reschedule before the cutoff."
@@ -208,7 +208,7 @@ export function CandidateBookingPage() {
                     Reschedule
                   </Button>
                   <Button
-                    variant="danger"
+                    variant="quietDanger"
                     size="sm"
                     onClick={() => {
                       setCancelTarget(activeBooking);
@@ -236,7 +236,7 @@ export function CandidateBookingPage() {
               role="tab"
               aria-selected={active}
               onClick={() => setSelectedDate(sat)}
-              className={`min-h-[44px] rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
+              className={`min-h-[44px] rounded-full border px-5 py-2 text-sm font-medium transition-colors ${
                 active
                   ? 'border-brand-600 bg-brand-600 text-white'
                   : 'border-border bg-surface-elevated text-ink hover:bg-surface-muted'
@@ -284,10 +284,7 @@ export function CandidateBookingPage() {
 
                   if (isBreak) {
                     return (
-                      <div
-                        key={slot.id}
-                        className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-sm dark:border-amber-900 dark:bg-amber-950/30"
-                      >
+                      <div key={slot.id} className="flex items-center gap-3 rounded-xl bg-surface-muted p-4 text-sm">
                         <Coffee className="h-5 w-5 shrink-0 text-amber-600" aria-hidden="true" />
                         <div>
                           <p className="font-semibold text-ink">{slot.label}</p>

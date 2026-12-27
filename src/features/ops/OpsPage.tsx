@@ -183,7 +183,7 @@ export function OpsPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader
         title="Technical operations"
         description="Change requests, team demos, message delivery, the audit trail and database backups."

@@ -110,7 +110,7 @@ export function MyProfilePage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader title="My profile" description={description} />
       {body}
       <Modal

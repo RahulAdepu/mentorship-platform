@@ -101,11 +101,11 @@ export function LoginPage() {
     <div className="min-h-screen bg-surface">
       <DemoBanner />
       <main className="mx-auto flex min-h-[calc(100vh-44px)] max-w-md flex-col justify-center px-4 py-10">
-        <div className="mb-6 flex flex-col items-center text-center">
+        <div className="mb-8 flex flex-col items-center text-center">
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-brand-600 text-white shadow-card">
             <CalendarClock className="h-6 w-6" aria-hidden="true" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">Mentorship Interview Platform</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-ink md:text-3xl">Mentorship Interview Platform</h1>
           <p className="mt-1 text-sm text-ink-muted">
             Saturday interviews · 9 AM–8 PM IST
             {!showIst && <> · Times shown in {zoneLabel}</>}

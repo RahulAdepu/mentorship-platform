@@ -147,11 +147,11 @@ export function CandidateHistoryPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">History, results and requests</h1>
-          <p className="mt-1 text-sm text-ink-muted">
+          <h1 className="text-3xl font-semibold tracking-tight text-ink md:text-4xl">History, results and requests</h1>
+          <p className="mt-2 text-base text-ink-muted">
             View past interviews, published scorecards, slot-switch requests, and waiting lists.
           </p>
         </div>
@@ -183,7 +183,7 @@ export function CandidateHistoryPage() {
             role="tab"
             aria-selected={tab === key}
             onClick={() => setTab(key)}
-            className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-colors ${
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-full border px-5 py-2 text-sm font-medium transition-colors ${
               tab === key
                 ? 'border-brand-600 bg-brand-600 text-white'
                 : 'border-border bg-surface-elevated text-ink hover:bg-surface-muted'
@@ -200,7 +200,7 @@ export function CandidateHistoryPage() {
       ) : loadError ? (
         <ErrorState title="Couldn't load your records" error={loadError} onRetry={refetchAll} />
       ) : tab === 'history' ? (
-        <div className="space-y-6">
+        <div className="space-y-8">
           {/* Published Results */}
           <Card>
             <CardHeader
@@ -290,7 +290,7 @@ export function CandidateHistoryPage() {
           </Card>
         </div>
       ) : tab === 'switch' ? (
-        <div className="space-y-6">
+        <div className="space-y-8">
           <Card>
             <CardHeader
               title="Request a slot switch"
@@ -378,7 +378,7 @@ export function CandidateHistoryPage() {
           </Card>
         </div>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-8">
           <Card>
             <CardHeader
               title="Join a Saturday waiting list"

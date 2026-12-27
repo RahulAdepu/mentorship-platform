@@ -100,7 +100,7 @@ function LegalDocument({ meta }: { meta: LegalDocMeta }) {
                 <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                 Legal
               </p>
-              <h1 id="legal-title" className="mt-2 text-3xl font-bold tracking-tight text-ink">
+              <h1 id="legal-title" className="mt-2 text-3xl font-semibold tracking-tight text-ink md:text-4xl">
                 {meta.title}
               </h1>
               <p className="mt-2 text-sm text-ink-muted">{meta.summary}</p>
@@ -186,7 +186,7 @@ function LegalIndex() {
   return (
     <LegalLayout>
       <main id="main" className="mx-auto w-full max-w-3xl px-4 py-8 md:px-8">
-        <h1 className="text-3xl font-bold tracking-tight text-ink">Legal</h1>
+        <h1 className="text-3xl font-semibold tracking-tight text-ink md:text-4xl">Legal</h1>
         <p className="mt-2 text-sm text-ink-muted">
           Policies for the {LEGAL_INFO.serviceName}. Last updated {formatLegalDate(LEGAL_INFO.lastUpdated)}.
         </p>

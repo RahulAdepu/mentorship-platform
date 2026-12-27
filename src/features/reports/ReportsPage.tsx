@@ -80,7 +80,7 @@ export function ReportsPage() {
   const percent = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '–');
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader title="Reports" description="Interviews by date, with CSV downloads for spreadsheets." />
 
       <form onSubmit={apply} className="flex flex-wrap items-end gap-3">
@@ -115,7 +115,7 @@ export function ReportsPage() {
           <p className="text-sm text-ink-muted">
             Interviews from {report.fromDateIst} to {report.toDateIst}
           </p>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <Stat label="Bookings made" value={report.totalBookings} />
             <Stat
               label="Seats filled"

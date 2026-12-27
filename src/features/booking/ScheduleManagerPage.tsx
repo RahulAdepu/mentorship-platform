@@ -342,11 +342,11 @@ export function ScheduleManagerPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">Schedule and slot controls</h1>
-          <p className="mt-1 text-sm text-ink-muted">
+          <h1 className="text-3xl font-semibold tracking-tight text-ink md:text-4xl">Schedule and slot controls</h1>
+          <p className="mt-2 text-base text-ink-muted">
             Saturday-only IST scheduling with configurable timing, panel breaks, and open/close switch.
           </p>
         </div>
@@ -403,7 +403,7 @@ export function ScheduleManagerPage() {
               </div>
             </div>
             <Button
-              variant={settings.bookingsOpen ? 'danger' : 'primary'}
+              variant={settings.bookingsOpen ? 'quietDanger' : 'primary'}
               isLoading={saving}
               onClick={() => (settings.bookingsOpen ? setConfirming('close') : handleToggleBookingsOpen())}
             >
@@ -708,7 +708,7 @@ export function ScheduleManagerPage() {
                           key={slot.id}
                           className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 ${
                             isBreak
-                              ? 'border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30'
+                              ? 'border-transparent bg-surface-muted'
                               : slot.status === 'BLOCKED'
                                 ? 'border-border bg-surface-muted/70 opacity-80'
                                 : 'border-border bg-surface-elevated'
