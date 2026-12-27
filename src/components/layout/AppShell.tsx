@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { CalendarClock, LogOut, Menu, Moon, Sun, X } from 'lucide-react';
 import { getNavItemsForRole } from '@/app/navigation';
 import { Badge } from '@/components/ui/Badge';
@@ -37,6 +37,33 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(isDarkModeActive);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const { pathname } = useLocation();
+
+  // Close the mobile menu when the page changes (back button, a link inside a page).
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [pathname]);
+
+  // While the menu is open: Escape closes it, the page behind does not scroll,
+  // focus moves into the panel and returns to the menu button afterwards.
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    closeButtonRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    const menuButton = menuButtonRef.current;
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', onKey);
+      menuButton?.focus();
+    };
+  }, [mobileMenuOpen]);
 
   if (!user) return null;
 
@@ -151,62 +178,93 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               </Button>
               <Button
+                ref={menuButtonRef}
                 variant="ghost"
                 size="sm"
-                aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+                aria-label="Open navigation menu"
+                aria-haspopup="dialog"
                 aria-expanded={mobileMenuOpen}
-                onClick={() => setMobileMenuOpen((v) => !v)}
+                aria-controls="mobile-menu-panel"
+                onClick={() => setMobileMenuOpen(true)}
               >
-                {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+                <Menu className="h-5 w-5" />
               </Button>
             </div>
           </header>
 
-          {/* Mobile Drawer Menu */}
+          {/* Mobile menu: a panel that slides over the page, with a dimmed backdrop */}
           {mobileMenuOpen && (
-            <div className="border-b border-border bg-surface-elevated p-4 md:hidden">
-              <div className="mb-3 flex items-center justify-between border-b border-border pb-3">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-ink">{user.fullName}</p>
-                  <p className="truncate text-xs text-ink-muted">{user.email}</p>
-                </div>
-                <Badge tone="brand">{ROLE_LABELS[user.role]}</Badge>
-              </div>
-              <nav aria-label="Mobile menu" className="space-y-1">
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      end={item.to === '/admin' || item.to === '/interviewer' || item.to === '/candidate'}
-                      onClick={() => setMobileMenuOpen(false)}
-                      className={({ isActive }) =>
-                        cn(
-                          'flex min-h-[44px] items-center justify-between rounded-lg px-3 py-2 text-sm font-medium',
-                          isActive
-                            ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200'
-                            : 'text-ink-muted hover:bg-surface-muted hover:text-ink',
-                        )
-                      }
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <Icon className="h-4 w-4" aria-hidden="true" />
-                        <span>{item.label}</span>
-                      </span>
-                      {item.badge && <NavCountBadge kind={item.badge} />}
-                    </NavLink>
-                  );
-                })}
-              </nav>
-              <Button
-                variant="secondary"
-                className="mt-3 w-full"
-                onClick={handleLogout}
-                leftIcon={<LogOut className="h-4 w-4" aria-hidden="true" />}
+            <div className="fixed inset-0 z-50 md:hidden">
+              <button
+                type="button"
+                aria-hidden="true"
+                tabIndex={-1}
+                className="absolute inset-0 h-full w-full cursor-default bg-black/60 backdrop-blur-sm duration-200 animate-in fade-in"
+                onClick={() => setMobileMenuOpen(false)}
+              />
+              <div
+                id="mobile-menu-panel"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Navigation"
+                className="absolute inset-y-0 right-0 flex w-[85%] max-w-xs flex-col border-l border-border bg-surface-elevated shadow-2xl duration-200 animate-in slide-in-from-right"
               >
-                Sign out
-              </Button>
+                <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-ink">{user.fullName}</p>
+                    <p className="truncate text-xs text-ink-muted">{user.email}</p>
+                    <div className="mt-1.5">
+                      <Badge tone="brand">{ROLE_LABELS[user.role]}</Badge>
+                    </div>
+                  </div>
+                  <Button
+                    ref={closeButtonRef}
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Close navigation menu"
+                    onClick={() => setMobileMenuOpen(false)}
+                  >
+                    <X className="h-5 w-5" />
+                  </Button>
+                </div>
+                <nav aria-label="Mobile menu" className="flex-1 space-y-1 overflow-y-auto p-3">
+                  {navItems.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <NavLink
+                        key={item.to}
+                        to={item.to}
+                        end={item.to === '/admin' || item.to === '/interviewer' || item.to === '/candidate'}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={({ isActive }) =>
+                          cn(
+                            'flex min-h-[44px] items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium',
+                            isActive
+                              ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200'
+                              : 'text-ink-muted hover:bg-surface-muted hover:text-ink',
+                          )
+                        }
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span>{item.label}</span>
+                        </span>
+                        {item.badge && <NavCountBadge kind={item.badge} />}
+                      </NavLink>
+                    );
+                  })}
+                </nav>
+                <div className="pb-safe border-t border-border p-3">
+                  <Button
+                    variant="secondary"
+                    className="w-full"
+                    onClick={handleLogout}
+                    leftIcon={<LogOut className="h-4 w-4" aria-hidden="true" />}
+                  >
+                    Sign out
+                  </Button>
+                </div>
+              </div>
             </div>
           )}
 

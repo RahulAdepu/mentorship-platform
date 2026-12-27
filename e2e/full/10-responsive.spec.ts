@@ -83,8 +83,22 @@ test.describe('Every page at desktop and phone width', () => {
         if (viewport.width < 768) {
           await page.getByRole('button', { name: 'Open navigation menu' }).click();
           await expect(page.getByRole('navigation', { name: 'Mobile menu' })).toBeVisible();
+          // Wait for the slide-in to finish: the panel ends flush with the right edge, fully on screen.
+          const panel = page.getByRole('dialog', { name: 'Navigation' });
+          await expect
+            .poll(async () => {
+              const box = await panel.boundingBox();
+              return box ? Math.round(box.x + box.width) : -1;
+            })
+            .toBe(viewport.width);
           await expectNoHorizontalOverflow(page, `${user} mobile menu`);
           await shot(page, `${user}-mobile-menu-390`);
+          // The menu floats over the page: the backdrop closes it, and so does Escape.
+          await page.mouse.click(10, viewport.height / 2);
+          await expect(page.getByRole('dialog', { name: 'Navigation' })).toHaveCount(0);
+          await page.getByRole('button', { name: 'Open navigation menu' }).click();
+          await page.keyboard.press('Escape');
+          await expect(page.getByRole('dialog', { name: 'Navigation' })).toHaveCount(0);
         }
         await context.close();
       });

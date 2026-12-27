@@ -39,7 +39,7 @@ None of the suites talk to Resend, Google or remote D1. Real email delivery is c
 | `07-ops.spec.ts`                     | Tech Ops: change requests, demos, "Deliver now" notifications, audit trail                         |
 | `08-reports.spec.ts`                 | Date-range report and formula-safe CSV exports                                                     |
 | `09-access-session.spec.ts`          | Access control, sessions across reloads and tabs, sign-out, dark mode                              |
-| `10-responsive.spec.ts`              | Every page at desktop and 390 px phone width                                                       |
+| `10-responsive.spec.ts`              | Every page at desktop and 390 px phone width; mobile menu panel (see NAVIGATION.md)                |
 | `11-profile.spec.ts`                 | My profile                                                                                         |
 | `12-access-requests.spec.ts`         | Access requests from the login page and the admin review screen                                    |
 | `13-account-merge.spec.ts`           | Merging two accounts; the old email then signs in to the kept account                              |
