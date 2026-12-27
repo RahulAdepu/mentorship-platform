@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { CalendarClock, LogOut, Menu, Moon, Sun, X } from 'lucide-react';
 import { getNavItemsForRole } from '@/app/navigation';
@@ -31,11 +31,37 @@ function NavCountBadge({ kind }: { kind: 'accessRequests' }) {
   );
 }
 
+/** How long the phone menu takes to slide out; matches its duration-200 classes. */
+const MENU_CLOSE_MS = 200;
+
+function prefersReducedMotion(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, token, logout } = useAuth();
   const { data: settings } = useSettings(token);
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  // True while the panel plays its slide-out; it is removed when that finishes.
+  const [menuClosing, setMenuClosing] = useState(false);
+  const closeTimer = useRef<number | undefined>(undefined);
+
+  const closeMenu = useCallback(() => {
+    if (closeTimer.current !== undefined) return; // already closing
+    if (prefersReducedMotion()) {
+      setMobileMenuOpen(false);
+      return;
+    }
+    setMenuClosing(true);
+    closeTimer.current = window.setTimeout(() => {
+      closeTimer.current = undefined;
+      setMenuClosing(false);
+      setMobileMenuOpen(false);
+    }, MENU_CLOSE_MS);
+  }, []);
+
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
   const [darkMode, setDarkMode] = useState(isDarkModeActive);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -43,6 +69,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   // Close the mobile menu when the page changes (back button, a link inside a page).
   useEffect(() => {
+    window.clearTimeout(closeTimer.current);
+    closeTimer.current = undefined;
+    setMenuClosing(false);
     setMobileMenuOpen(false);
   }, [pathname]);
 
@@ -54,7 +83,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     document.body.style.overflow = 'hidden';
     closeButtonRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileMenuOpen(false);
+      if (e.key === 'Escape') closeMenu();
     };
     document.addEventListener('keydown', onKey);
     const menuButton = menuButtonRef.current;
@@ -63,7 +92,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       document.removeEventListener('keydown', onKey);
       menuButton?.focus();
     };
-  }, [mobileMenuOpen]);
+  }, [mobileMenuOpen, closeMenu]);
 
   if (!user) return null;
 
@@ -194,20 +223,28 @@ export function AppShell({ children }: { children: ReactNode }) {
 
           {/* Mobile menu: a panel that slides over the page, with a dimmed backdrop */}
           {mobileMenuOpen && (
-            <div className="fixed inset-0 z-50 md:hidden">
+            <div className={cn('fixed inset-0 z-50 md:hidden', menuClosing && 'pointer-events-none')}>
               <button
                 type="button"
                 aria-hidden="true"
                 tabIndex={-1}
-                className="absolute inset-0 h-full w-full cursor-default bg-black/60 backdrop-blur-sm duration-200 animate-in fade-in"
-                onClick={() => setMobileMenuOpen(false)}
+                className={cn(
+                  'absolute inset-0 h-full w-full cursor-default bg-black/60 backdrop-blur-sm duration-200',
+                  menuClosing ? 'fill-mode-forwards animate-out fade-out' : 'animate-in fade-in',
+                )}
+                onClick={closeMenu}
               />
               <div
                 id="mobile-menu-panel"
                 role="dialog"
                 aria-modal="true"
                 aria-label="Navigation"
-                className="absolute inset-y-0 right-0 flex w-[85%] max-w-xs flex-col border-l border-border bg-surface-elevated shadow-2xl duration-200 animate-in slide-in-from-right"
+                className={cn(
+                  'absolute inset-y-0 right-0 flex w-[85%] max-w-xs flex-col border-l border-border bg-surface-elevated shadow-2xl duration-200',
+                  menuClosing
+                    ? 'fill-mode-forwards ease-in animate-out slide-out-to-right'
+                    : 'ease-out animate-in slide-in-from-right',
+                )}
               >
                 <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
                   <div className="min-w-0">
@@ -222,7 +259,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     variant="ghost"
                     size="sm"
                     aria-label="Close navigation menu"
-                    onClick={() => setMobileMenuOpen(false)}
+                    onClick={closeMenu}
                   >
                     <X className="h-5 w-5" />
                   </Button>
@@ -235,7 +272,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                         key={item.to}
                         to={item.to}
                         end={item.to === '/admin' || item.to === '/interviewer' || item.to === '/candidate'}
-                        onClick={() => setMobileMenuOpen(false)}
+                        onClick={closeMenu}
                         className={({ isActive }) =>
                           cn(
                             'flex min-h-[44px] items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150',

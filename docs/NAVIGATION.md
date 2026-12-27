@@ -18,6 +18,7 @@ co-founders when some are waiting.
   email and role, every page for the role, and **Sign out** at the bottom.
   - It closes when you tap the **✕**, tap the dimmed area, press **Escape**, pick a page, or the page changes
     (for example with the back button).
+  - Closing plays a 200 ms slide-out (taps are ignored meanwhile); with reduced motion it closes at once.
   - Accessibility: the panel is a modal dialog named "Navigation"; focus moves to its close button when it
     opens and back to the menu button when it closes.
 
