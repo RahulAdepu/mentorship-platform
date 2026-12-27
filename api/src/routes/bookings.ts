@@ -12,6 +12,7 @@ import { afterCondition, MAX_PAGE_SIZE, readPage, toPage, type SortKey } from '.
 import { appendAudit, auditStatement } from '../db/audit';
 import { authorize, isAdmin } from '../middleware/rbac';
 import { loadSettings, parseSettings, settingsQuery } from '../services/settings';
+import { autoAssignInterviewer } from '../services/auto-assign';
 import { notificationStatements, notificationsForBooking, releaseItemsFor } from '../services/notifications';
 import { getDb, type DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
@@ -185,6 +186,16 @@ async function replayOf(db: DrizzleDb, existing: BookingRow | undefined, candida
     throw new AppError('CONFLICT', 'This request key was already used. Refresh and try again.');
   }
   return toBookingDTO(existing, await getSlot(db, existing.slotId), false);
+}
+
+/**
+ * Runs automatic interviewer assignment for a booking that was just created and returns the row with
+ * the interviewer filled in when one was assigned (unchanged otherwise). Never throws.
+ * Rule and details: api/src/services/auto-assign.ts.
+ */
+async function withAutoAssignedInterviewer(db: DrizzleDb, row: BookingRow): Promise<BookingRow> {
+  const result = await autoAssignInterviewer(db, row.id);
+  return result.assigned ? { ...row, interviewerId: result.interviewerId } : row;
 }
 
 /** Statements that confirm a new booking; must be executed inside a single batch. */
@@ -639,7 +650,9 @@ export function bookingsRoutes() {
       throw idempotencyConflictOr(err);
     }
 
-    return ok(c, toBookingDTO(created[0]!.b, created[0]!.s, false), 201);
+    // Give the new booking a free interviewer straight away (left blank for an admin if nobody is free).
+    const booked = await withAutoAssignedInterviewer(ddb, created[0]!.b);
+    return ok(c, toBookingDTO(booked, created[0]!.s, false), 201);
   });
 
   app.delete('/:id', async (c) => {
@@ -756,7 +769,8 @@ export function bookingsRoutes() {
         ...result.stmts,
         ...notificationStatements(ddb, [
           ...notificationsForBooking(ctx.candidateEmail || '', result.bookingId, 'booking.rescheduled', 'CONFIRMED'),
-          // The new booking starts unassigned, so the old booking's interviewer loses this interview.
+          // The new booking starts unassigned (auto-assignment below may pick someone), so the old
+          // booking's interviewer is released from this interview.
           ...releaseItemsFor(booking.interviewerId && ctx.interviewerEmail, bookingId),
         ]),
         auditStatement(
@@ -783,7 +797,9 @@ export function bookingsRoutes() {
       throw idempotencyConflictOr(err);
     }
 
-    return ok(c, toBookingDTO(moved[0]!.b, moved[0]!.s, admin));
+    // The new time needs an interviewer too: assign a free one now, or leave it for an admin.
+    const movedRow = await withAutoAssignedInterviewer(ddb, moved[0]!.b);
+    return ok(c, toBookingDTO(movedRow, moved[0]!.s, admin));
   });
 
   return app;

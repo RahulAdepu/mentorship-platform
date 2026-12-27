@@ -3,7 +3,15 @@
  * (docs/INTERVIEWER_ASSIGNMENT.md).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { createTestApp, createTestDb, seedTestData, insertSession, authedRequest, TEST_IDS } from '../test-helpers';
+import {
+  createTestApp,
+  createTestDb,
+  seedTestData,
+  insertSession,
+  authedRequest,
+  TEST_IDS,
+  disableAutoAssign,
+} from '../test-helpers';
 import { IST_ZONE, formatTimeRange } from '../../../shared/datetime';
 
 vi.stubGlobal(
@@ -59,6 +67,8 @@ describe('interviewer assignment', () => {
     db = await createTestDb();
     app = createTestApp(db.db);
     await seedTestData(db.db);
+    // These tests are about manual assignment: new bookings must start with no interviewer.
+    await disableAutoAssign(db.db);
     await addUser(INTERVIEWER2, 'interviewer2@test.com', 'Second Interviewer', 'INTERVIEWER');
     await addUser(COFOUNDER, 'cofounder@test.com', 'Test Cofounder', 'CO_FOUNDER');
     await addUser(CANDIDATE2, 'candidate2@test.com', 'Second Candidate', 'CANDIDATE');

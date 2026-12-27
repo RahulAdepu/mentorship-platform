@@ -271,6 +271,8 @@ export interface PlatformSettings {
   defaultRubric: Array<{ id: string; label: string; maxScore: number }>;
   /** FOUNDER and CO_FOUNDER can also be assigned as interviewers (default false; docs/INTERVIEWER_ASSIGNMENT.md). */
   foundersCanInterview?: boolean;
+  /** New bookings get a free interviewer automatically (default true; shared/auto-assign.ts). */
+  autoAssignInterviewers?: boolean;
 }
 
 /** Staff-only evaluation view. Contains privateNotes: NEVER return to candidates. */

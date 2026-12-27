@@ -11,6 +11,9 @@ import {
 } from '@/lib/scheduling';
 import { validateRubric } from '@/lib/evaluations';
 import { auditSeverityOf } from '../../../shared/audit-severity';
+import { chooseInterviewer } from '../../../shared/auto-assign';
+import { rangesOverlap } from '../../../shared/interviewers';
+import { SLOT_BOOKED_MESSAGE, formatIstRange, validateSlotTimeEdit } from '../../../shared/slot-edit';
 import { DEFAULT_PLATFORM_SETTINGS } from '@/services/schema';
 import type {
   AuditEventDTO,
@@ -409,7 +412,49 @@ export abstract class LocalCoreAdapter {
         this.waitlists.set(w.id, { ...w, status: 'CONVERTED', updatedAt: ts, version: w.version + 1 });
       }
     }
-    return booking;
+    // Give the new booking a free interviewer straight away, like the Worker does.
+    return this.autoAssignInterviewer(booking, slot);
+  }
+
+  /**
+   * Demo-mode automatic interviewer assignment. Same rule as the Worker
+   * (api/src/services/auto-assign.ts), from the shared decision in shared/auto-assign.ts:
+   * active, allowed to interview, free at that time, fewest upcoming interviews first.
+   * Returns the booking unchanged when the setting is off or nobody is free.
+   */
+  protected autoAssignInterviewer(booking: LocalBookingRecord, slot: InterviewSlotRecord): LocalBookingRecord {
+    if (this.settings.autoAssignInterviewers === false) return booking;
+
+    // Other confirmed, assigned interviews with their slot times: the facts "busy" and "upcoming" need.
+    const now = Date.now();
+    const assigned = Array.from(this.bookings.values())
+      .filter((b) => b.id !== booking.id && b.status === 'CONFIRMED' && b.interviewerId)
+      .map((b) => ({ interviewerId: b.interviewerId, slot: this.slots.get(b.slotId) }));
+
+    const people = Array.from(this.users.values())
+      .filter((u) => !u.mergedIntoId)
+      .map((u) => {
+        const theirs = assigned.filter((a) => a.interviewerId === u.id && a.slot);
+        return {
+          id: u.id,
+          fullName: u.fullName,
+          role: u.role,
+          status: u.status,
+          busyAtThatTime: theirs.some((a) =>
+            rangesOverlap(a.slot!.startUtc, a.slot!.endUtc, slot.startUtc, slot.endUtc),
+          ),
+          upcomingInterviews: theirs.filter((a) => new Date(a.slot!.endUtc).getTime() > now).length,
+        };
+      });
+
+    const pick = chooseInterviewer(people, this.settings.foundersCanInterview);
+    if (!pick) return booking; // nobody free: an admin assigns someone on the Bookings page
+
+    const updated: LocalBookingRecord = { ...booking, interviewerId: pick.id, version: booking.version + 1 };
+    this.bookings.set(updated.id, updated);
+    const email = this.users.get(pick.id)?.email;
+    if (email) this.enqueue('EMAIL', 'interviewer.assigned', `${updated.id}|v${updated.version}`, email);
+    return updated;
   }
 
   /** Ends a confirmed booking, frees its seat and closes switch requests that depended on it. */
@@ -1381,6 +1426,9 @@ export abstract class LocalCoreAdapter {
       ...(patch.foundersCanInterview !== undefined
         ? { foundersCanInterview: Boolean(patch.foundersCanInterview) }
         : {}),
+      ...(patch.autoAssignInterviewers !== undefined
+        ? { autoAssignInterviewers: Boolean(patch.autoAssignInterviewers) }
+        : {}),
       ...(patch.defaultBreaks !== undefined
         ? {
             defaultBreaks: patch.defaultBreaks
@@ -1494,6 +1542,61 @@ export abstract class LocalCoreAdapter {
     const slot = this.slots.get(payload.slotId);
     if (!slot) {
       return { ok: false, requestId, error: { code: 'NOT_FOUND', message: 'Slot not found.' } };
+    }
+
+    // Time edit (mirrors api/src/routes/slots.ts editSlotTime; rules live in shared/slot-edit.ts).
+    if (payload.startMinuteIst !== undefined || payload.durationMin !== undefined) {
+      if (payload.status !== undefined || payload.capacity !== undefined || payload.label !== undefined) {
+        return {
+          ok: false,
+          requestId,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: "Change a slot's time on its own, separately from other settings.",
+          },
+        };
+      }
+      if (slot.status === 'CANCELLED') {
+        return {
+          ok: false,
+          requestId,
+          error: { code: 'CONFLICT', message: 'This slot was cancelled, so it cannot be edited.' },
+        };
+      }
+      if (slot.bookedCount > 0) {
+        return { ok: false, requestId, error: { code: 'CONFLICT', message: SLOT_BOOKED_MESSAGE } };
+      }
+      const edit = validateSlotTimeEdit({
+        slot,
+        startMinuteIst: payload.startMinuteIst,
+        durationMin: payload.durationMin,
+        others: Array.from(this.slots.values()).filter((s) => s.dateIst === slot.dateIst && s.status !== 'CANCELLED'),
+      });
+      if (!edit.ok) {
+        return { ok: false, requestId, error: { code: edit.code, message: edit.message } };
+      }
+      const hours = this.settings.bookingDeadlineHours;
+      const moved: InterviewSlotRecord = {
+        ...slot,
+        startUtc: edit.startUtc,
+        endUtc: edit.endUtc,
+        durationMin: slot.slotType === 'BREAK' ? slot.durationMin : edit.durationMin === 45 ? 45 : 60, // a break keeps its column (see shared/slot-edit.ts)
+        bookingDeadlineUtc:
+          slot.slotType === 'BREAK'
+            ? edit.startUtc
+            : new Date(new Date(edit.startUtc).getTime() - hours * 3_600_000).toISOString(),
+        updatedAt: new Date().toISOString(),
+        version: slot.version + 1,
+      };
+      this.slots.set(moved.id, moved);
+      this.recordAudit(
+        actor,
+        'slots.update',
+        'interview_slots',
+        moved.id,
+        `Moved ${moved.label} to ${formatIstRange(moved.startUtc, moved.endUtc)}`,
+      );
+      return { ok: true, requestId, data: this.toSlotDTO(moved) };
     }
 
     if (payload.status === 'CANCELLED' && slot.bookedCount > 0) {

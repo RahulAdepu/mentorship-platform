@@ -3,7 +3,15 @@
  * booked time of the booking it points at (not a stale one), plus the interviewer's emails.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createTestApp, createTestDb, seedTestData, insertSession, authedRequest, TEST_IDS } from '../test-helpers';
+import {
+  createTestApp,
+  createTestDb,
+  seedTestData,
+  insertSession,
+  authedRequest,
+  TEST_IDS,
+  disableAutoAssign,
+} from '../test-helpers';
 import { getDb } from '../db/drizzle';
 import { processNotificationQueue } from './notifications';
 
@@ -58,6 +66,8 @@ describe('booking emails carry the booked time', () => {
     db = await createTestDb();
     app = createTestApp(db.db);
     await seedTestData(db.db);
+    // These tests are about manual assignment: new bookings must start with no interviewer.
+    await disableAutoAssign(db.db);
     candidate = await insertSession(db.db, TEST_IDS.CANDIDATE_ID, SECRET);
     founder = await insertSession(db.db, TEST_IDS.FOUNDER_ID, SECRET);
     await db.db

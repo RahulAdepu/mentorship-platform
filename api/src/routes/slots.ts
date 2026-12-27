@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { and, asc, eq, ne, inArray } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import type { Env, ActorInfo } from '../env';
@@ -13,6 +13,7 @@ import { loadSettings } from '../services/settings';
 import { getDb } from '../db/drizzle';
 import * as schema from '../db/schema';
 import type { PlatformSettings } from '../../../shared/types';
+import { SLOT_BOOKED_MESSAGE, formatIstRange, istMinuteOfDay, validateSlotTimeEdit } from '../../../shared/slot-edit';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
 
@@ -137,6 +138,88 @@ function toSlotDTO(s: SlotRow) {
     status: s.status as string,
     bookingDeadlineUtc: s.bookingDeadlineUtc,
   };
+}
+
+/**
+ * PATCH /api/slots/:id with startMinuteIst and/or durationMin: move or resize a slot or panel break.
+ *
+ * Rules (shared/slot-edit.ts holds the pure ones): nobody may have booked it, it must not be in the past,
+ * it stays on its IST day, 5-minute marks, 15-180 min, and it may not overlap another live slot/break.
+ * The booking check is the guarded UPDATE below (`booked_count = 0`, kept by DB triggers), so a booking
+ * that lands between our read and our write makes the update change 0 rows and we answer CONFLICT.
+ * The booking deadline is recomputed from the new start; the label stays.
+ */
+async function editSlotTime(
+  c: Context<HonoEnv>,
+  ddb: ReturnType<typeof getDb>,
+  actor: ActorInfo,
+  slot: SlotRow,
+  body: Record<string, unknown>,
+) {
+  if (slot.status === 'CANCELLED') throw new AppError('CONFLICT', 'This slot was cancelled, so it cannot be edited.');
+  if (Number(slot.bookedCount ?? 0) > 0) throw new AppError('CONFLICT', SLOT_BOOKED_MESSAGE);
+
+  const others = await ddb
+    .select()
+    .from(schema.interviewSlots)
+    .where(and(eq(schema.interviewSlots.dateIst, slot.dateIst), ne(schema.interviewSlots.status, 'CANCELLED')))
+    .all();
+
+  const result = validateSlotTimeEdit({
+    slot,
+    startMinuteIst: body.startMinuteIst,
+    durationMin: body.durationMin,
+    others,
+  });
+  if (!result.ok) throw new AppError(result.code, result.message);
+
+  const settings = await loadSettings(ddb);
+  // Breaks are never bookable, so their "deadline" is simply their start (as /generate does).
+  const deadlineMs =
+    slot.slotType === 'BREAK'
+      ? new Date(result.startUtc).getTime()
+      : new Date(result.startUtc).getTime() - settings.bookingDeadlineHours * 3_600_000;
+
+  let changes = 0;
+  try {
+    const [updated] = await ddb.batch([
+      ddb
+        .update(schema.interviewSlots)
+        .set({
+          startUtc: result.startUtc,
+          endUtc: result.endUtc,
+          // A break's duration_min is the template's slot length, not its own length (and is CHECKed to 45/60).
+          ...(slot.slotType === 'BREAK' ? {} : { durationMin: result.durationMin }),
+          bookingDeadlineUtc: new Date(deadlineMs).toISOString(),
+          updatedAt: new Date().toISOString(),
+        })
+        // The race guard: only an unbooked, still-live slot is written.
+        .where(
+          and(
+            eq(schema.interviewSlots.id, slot.id),
+            eq(schema.interviewSlots.bookedCount, 0),
+            ne(schema.interviewSlots.status, 'CANCELLED'),
+          ),
+        ),
+    ]);
+    changes = updated.meta?.changes ?? 0;
+  } catch (err) {
+    if (isDuplicateSlotStart(err)) {
+      throw new AppError('CONFLICT', 'Another live slot already starts at this time on this Saturday.');
+    }
+    throw err;
+  }
+  if (!changes) throw new AppError('CONFLICT', SLOT_BOOKED_MESSAGE);
+
+  const from = formatIstRange(slot.startUtc, slot.endUtc);
+  const to = formatIstRange(result.startUtc, result.endUtc);
+  await appendAudit(ddb, actor, 'slots.update', 'interview_slots', slot.id, `Moved ${slot.label} to ${to}`, {
+    from: { startUtc: slot.startUtc, endUtc: slot.endUtc, startMinuteIst: istMinuteOfDay(slot.startUtc), text: from },
+    to: { startUtc: result.startUtc, endUtc: result.endUtc, startMinuteIst: result.startMinuteIst, text: to },
+  });
+
+  const fresh = await ddb.select().from(schema.interviewSlots).where(eq(schema.interviewSlots.id, slot.id)).get();
+  return ok(c, toSlotDTO(fresh!));
 }
 
 export function slotsRoutes() {
@@ -294,6 +377,14 @@ export function slotsRoutes() {
 
     const slot = await ddb.select().from(schema.interviewSlots).where(eq(schema.interviewSlots.id, slotId)).get();
     if (!slot) throw new AppError('NOT_FOUND', 'Slot not found.');
+
+    // Moving a slot in time is its own operation; it never mixes with status/capacity/label changes.
+    if (body.startMinuteIst !== undefined || body.durationMin !== undefined) {
+      if (body.status !== undefined || body.capacity !== undefined || body.label !== undefined) {
+        throw new AppError('VALIDATION_ERROR', "Change a slot's time on its own, separately from other settings.");
+      }
+      return editSlotTime(c, ddb, actor, slot, body);
+    }
 
     const isBreak = slot.slotType === 'BREAK';
     const booked = Number(slot.bookedCount ?? 0);

@@ -31,6 +31,7 @@ import {
   groupByDay,
   type HourCycle,
 } from '@/lib/datetime';
+import { SlotTimeEditor } from './SlotTimeEditor';
 import { useDisplayZone } from '@/hooks/useDisplayZone';
 import { useSettings, useUpdateSettings } from '@/hooks/useSettings';
 import { useSlots, useGenerateSlots, useUpdateSlot } from '@/hooks/useSlots';
@@ -123,6 +124,10 @@ export function ScheduleManagerPage() {
   const [editingBreakId, setEditingBreakId] = useState<string | null>(null);
   const [breakEdit, setBreakEdit] = useState<BreakDraft>({ label: '', start: '', end: '' });
   const [editBreakError, setEditBreakError] = useState<string | null>(null);
+
+  // One slot's "Edit time" form open at a time, plus the server's last complaint about it.
+  const [editingSlotId, setEditingSlotId] = useState<string | null>(null);
+  const [slotEditError, setSlotEditError] = useState<string | null>(null);
 
   const [hourCycle, setHourCycleState] = useState<HourCycle>(readHourCycle);
   function setHourCycle(cycle: HourCycle) {
@@ -332,6 +337,26 @@ export function ScheduleManagerPage() {
       { slotId: slot.id, capacity: nextCap },
       {
         onError: (err) => setError(getErrorMessage(err)),
+      },
+    );
+  }
+
+  /** Saves a new start/length for the slot being edited; on success closes the form (the list refetches). */
+  function handleSaveSlotTime(
+    slot: { id: string; label: string },
+    edit: { startMinuteIst: number; durationMin: number },
+  ) {
+    setSlotEditError(null);
+    setError(null);
+    setStatusMsg(null);
+    updateSlotMutation.mutate(
+      { slotId: slot.id, ...edit },
+      {
+        onSuccess: () => {
+          setEditingSlotId(null);
+          setStatusMsg(`${slot.label} moved.`);
+        },
+        onError: (err) => setSlotEditError(getErrorMessage(err)),
       },
     );
   }
@@ -665,7 +690,7 @@ export function ScheduleManagerPage() {
           <Card>
             <CardHeader
               title="Saturday slot timeline"
-              description="Generate a Saturday from the default template, adjust seat capacity, or block/unblock individual slots."
+              description="Generate a Saturday from the default template, adjust seat capacity, block/unblock slots, or change the time of any slot nobody has booked."
             />
             <div className="mb-4 flex flex-wrap items-end gap-3">
               <div className="min-w-[220px]">
@@ -703,6 +728,24 @@ export function ScheduleManagerPage() {
                     </h3>
                     {day.items.map((slot) => {
                       const isBreak = slot.slotType === 'BREAK';
+                      // Only unbooked, not-yet-started slots and breaks can move; the server re-checks.
+                      const canEditTime = slot.bookedCount === 0 && new Date(slot.startUtc).getTime() > Date.now();
+                      const editing = editingSlotId === slot.id;
+                      const editTimeButton = canEditTime && !editing && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="min-h-[44px]"
+                          aria-label={`Edit time for ${slot.label}`}
+                          onClick={() => {
+                            setSlotEditError(null);
+                            setEditingSlotId(slot.id);
+                          }}
+                          leftIcon={<Pencil className="h-4 w-4" aria-hidden="true" />}
+                        >
+                          Edit time
+                        </Button>
+                      );
                       return (
                         <div
                           key={slot.id}
@@ -740,11 +783,18 @@ export function ScheduleManagerPage() {
                             </p>
                           </div>
 
+                          {isBreak && editTimeButton}
                           {!isBreak && (
                             <div className="flex flex-wrap items-center gap-2">
                               <div className="flex items-center gap-1 rounded-lg border border-border bg-surface px-2 py-1 text-xs">
-                                <span className="text-ink-muted">
+                                <span
+                                  className="text-ink-muted"
+                                  title={slot.bookedCount > 0 ? "Booked slots can't be moved" : undefined}
+                                >
                                   {slot.bookedCount}/{slot.capacity} booked
+                                  {slot.bookedCount > 0 && (
+                                    <span className="sr-only">. Booked slots can't be moved.</span>
+                                  )}
                                 </span>
                                 <button
                                   type="button"
@@ -772,7 +822,20 @@ export function ScheduleManagerPage() {
                               >
                                 {slot.status === 'BLOCKED' ? 'Unblock' : 'Block slot'}
                               </Button>
+                              {editTimeButton}
                             </div>
+                          )}
+                          {editing && (
+                            <SlotTimeEditor
+                              slot={slot}
+                              others={slots.filter((o) => o.id !== slot.id)}
+                              hourCycle={hourCycle}
+                              zone={zone}
+                              isSaving={updateSlotMutation.isPending}
+                              serverError={slotEditError}
+                              onSave={(edit) => handleSaveSlotTime(slot, edit)}
+                              onCancel={() => setEditingSlotId(null)}
+                            />
                           )}
                         </div>
                       );

@@ -67,6 +67,19 @@ test.describe('Settings', () => {
     await context.close();
   });
 
+  test("'Assign interviewers automatically' is on by default and can be switched off", async ({ browser }) => {
+    const { context, page } = await openAs(browser, 'founder', '/admin/settings');
+    await waitForLoaded(page);
+    const toggle = page.getByRole('switch', { name: 'Assign interviewers automatically' });
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await toggle.click();
+    await expect(page.getByText('New bookings will wait for you to assign an interviewer.')).toBeVisible();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    // Left off on purpose: the booking and evaluation specs that follow assign interviewers by hand.
+    // Automatic assignment itself is tested in api/src/routes/auto-assign.test.ts.
+    await context.close();
+  });
+
   test('closing bookings stops candidates from booking', async ({ browser }) => {
     const admin = await openAs(browser, 'founder', '/admin/settings');
     await waitForLoaded(admin.page);

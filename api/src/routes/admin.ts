@@ -11,6 +11,7 @@ import { afterCondition, readPage, toPage, type SortKey } from '../lib/paginatio
 import { appendAudit } from '../db/audit';
 import { authorize } from '../middleware/rbac';
 import { loadSettings } from '../services/settings';
+import { autoAssignInterviewer } from '../services/auto-assign';
 import { canInterview, interviewerBusyMessage, notAnInterviewerMessage } from '../../../shared/interviewers';
 import { enqueueNotifications, interviewerReleaseItems, notificationsForBooking } from '../services/notifications';
 import { getDb, type DrizzleDb } from '../db/drizzle';
@@ -241,6 +242,8 @@ export function adminRoutes() {
       bookingId,
       `Booked ${candidate.email} into ${slot.dateIst} ${slot.label}`,
     );
+    // Give the booking a free interviewer straight away; left blank for an admin if nobody is free.
+    await autoAssignInterviewer(ddb, bookingId);
 
     // Full BookingDTO (slotDurationMin, cancelReason, calendarSyncStatus, rescheduledFromId were missing).
     return ok(c, await adminBookingDTO(ddb, bookingId), 201);
@@ -535,8 +538,10 @@ export function adminRoutes() {
           notificationsForBooking(candidateEmail, newBookingId, 'booking.rescheduled', 'CONFIRMED'),
         );
       }
-      // The new booking starts unassigned, so the old booking's interviewer loses this interview.
+      // The new booking starts unassigned, so the old booking's interviewer is released from it...
       await enqueueNotifications(ddb, await interviewerReleaseItems(ddb, booking.interviewerId, booking.id));
+      // ...and a free interviewer is assigned to the new time (or it is left for an admin).
+      await autoAssignInterviewer(ddb, newBookingId);
     } else {
       await reviewRequest.run();
       const requesterEmail = await getUserEmail(ddb, entry.requesterId);

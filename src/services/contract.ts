@@ -305,6 +305,13 @@ export interface UpdateSlotPayload {
   status?: Extract<SlotStatus, 'OPEN' | 'BLOCKED' | 'CANCELLED'>;
   capacity?: number;
   label?: string;
+  /**
+   * Move/resize the slot (only while nobody has booked it): new start as minutes after midnight IST on the
+   * slot's own day, and/or a new length in minutes. Send these on their own, not with status/capacity.
+   * Rules: shared/slot-edit.ts, docs/SLOT_EDITING.md.
+   */
+  startMinuteIst?: number;
+  durationMin?: number;
 }
 
 export interface CreateBookingPayload {

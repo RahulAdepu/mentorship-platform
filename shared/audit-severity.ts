@@ -47,6 +47,7 @@ export const AUDIT_ACTION_SEVERITY = {
   'bookings.reschedule': 'HIGH',
   'bookings.manualCreate': 'HIGH',
   'bookings.assignInterviewer': 'HIGH',
+  'bookings.autoAssignInterviewer': 'HIGH',
   'bookings.markAttendance': 'HIGH',
   'switchRequests.create': 'HIGH',
   'switchRequests.cancel': 'HIGH',

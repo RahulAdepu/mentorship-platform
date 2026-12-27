@@ -6,6 +6,7 @@ import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { CollapsibleGroup } from '@/components/ui/CollapsibleGroup';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
@@ -14,7 +15,9 @@ import { Select } from '@/components/ui/Select';
 import { Tabs } from '@/components/ui/Tabs';
 import { useAuth } from '@/features/auth/AuthContext';
 import { humanize, isUpcoming, statusTone } from '@/features/shared/format';
-import { formatDateTime, formatSlot, formatTimeRange, groupByDay } from '@/lib/datetime';
+import { IST_ZONE, dayKey, formatDateTime, formatSlot, formatTimeRange, groupByDay } from '@/lib/datetime';
+import { defaultOpenKeys } from '@/lib/dateGroups';
+import { plural } from '@/lib/plural';
 import { useDisplayZone } from '@/hooks/useDisplayZone';
 import { PageHeader } from '@/features/shared/PageHeader';
 import { getErrorMessage } from '@/lib/errorMessages';
@@ -144,6 +147,29 @@ export function BookingsPage() {
       );
     return groupByDay(list, (b) => b.slotStartUtc, zone);
   }, [bookingsData, filter, zone]);
+  // Which date groups start open (past ones collapsed; see docs/BOOKINGS_VIEW.md).
+  const today = dayKey(new Date(), zone);
+  const openBookingDays = useMemo(
+    () =>
+      defaultOpenKeys(
+        bookingDays.map((d) => d.key),
+        today,
+      ),
+    [bookingDays, today],
+  );
+  // The waiting list is grouped by target Saturday (an India calendar date), soonest first.
+  const waitDays = useMemo(() => {
+    const list = [...waitlistsData].sort((a, b) => a.targetDateIst.localeCompare(b.targetDateIst));
+    return groupByDay(list, (w) => `${w.targetDateIst}T12:00:00+05:30`, IST_ZONE);
+  }, [waitlistsData]);
+  const openWaitDays = useMemo(
+    () =>
+      defaultOpenKeys(
+        waitDays.map((d) => d.key),
+        dayKey(new Date(), IST_ZONE),
+      ),
+    [waitDays],
+  );
   const candidates = usersData.filter((u) => u.role === 'CANDIDATE' && u.status !== 'SUSPENDED');
   const dialogDate = dialog?.kind === 'book' ? dialog.dateIst : undefined;
   const openSlots = slotsData.filter(
@@ -210,8 +236,12 @@ export function BookingsPage() {
                 <EmptyState title="No bookings here" description="Try another filter, or book a candidate yourself." />
               ) : (
                 bookingDays.map((day) => (
-                  <section key={day.key} aria-label={day.label} className="space-y-3">
-                    <h2 className="pt-2 text-sm font-semibold text-ink">{day.label}</h2>
+                  <CollapsibleGroup
+                    key={`${filter}-${day.key}`}
+                    title={day.label}
+                    countLabel={plural(day.items.length, 'booking')}
+                    defaultOpen={openBookingDays.has(day.key)}
+                  >
                     {day.items.map((b) => (
                       <Card key={b.id} className="flex flex-wrap items-end justify-between gap-4 p-4">
                         <div className="min-w-0 space-y-1 text-sm">
@@ -262,7 +292,7 @@ export function BookingsPage() {
                         )}
                       </Card>
                     ))}
-                  </section>
+                  </CollapsibleGroup>
                 ))
               )}
             </div>
@@ -284,52 +314,68 @@ export function BookingsPage() {
               />
             ) : (
               <div className="space-y-3">
-                {waitlistsData.map((w) => (
-                  <Card key={w.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
-                    <div className="space-y-1 text-sm">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-ink">{w.candidateName}</span>
-                        <Badge tone={statusTone(w.status)}>{humanize(w.status)}</Badge>
-                      </div>
-                      <p className="text-ink-muted">
-                        {w.targetDateIst}
-                        {isActiveWait(w) && ` · number ${w.position} in line`}
-                        {w.preferredSlotLabel && ` · prefers ${w.preferredSlotLabel}`}
-                      </p>
-                      {w.status === 'OFFERED' && w.offerExpiresAt && (
-                        <p className="text-ink-muted">Offer ends {formatDateTime(w.offerExpiresAt, zone)}</p>
-                      )}
-                    </div>
-                    {isActiveWait(w) && (
-                      <div className="flex flex-wrap gap-2">
-                        {w.status === 'WAITING' && (
-                          <Button
-                            size="sm"
-                            isLoading={busy === w.id}
-                            onClick={() =>
-                              void change(
-                                w.id,
-                                () => updateWaitlistStatus.mutateAsync({ waitlistId: w.id, status: 'OFFERED' }),
-                                'Seat offered. The candidate has 24 hours to book.',
-                              )
-                            }
-                          >
-                            Offer a seat
-                          </Button>
+                {waitDays.map((day) => (
+                  <CollapsibleGroup
+                    key={day.key}
+                    title={day.label}
+                    countLabel={plural(day.items.length, 'entry', 'entries')}
+                    defaultOpen={openWaitDays.has(day.key)}
+                  >
+                    {day.items.map((w) => (
+                      <Card key={w.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                        <div className="space-y-1 text-sm">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-ink">{w.candidateName}</span>
+                            <Badge tone={statusTone(w.status)}>{humanize(w.status)}</Badge>
+                          </div>
+                          <p className="text-ink-muted">
+                            {w.targetDateIst}
+                            {isActiveWait(w) && ` · number ${w.position} in line`}
+                            {w.preferredSlotLabel && ` · prefers ${w.preferredSlotLabel}`}
+                          </p>
+                          {w.status === 'OFFERED' && w.offerExpiresAt && (
+                            <p className="text-ink-muted">Offer ends {formatDateTime(w.offerExpiresAt, zone)}</p>
+                          )}
+                        </div>
+                        {isActiveWait(w) && (
+                          <div className="flex flex-wrap gap-2">
+                            {w.status === 'WAITING' && (
+                              <Button
+                                size="sm"
+                                isLoading={busy === w.id}
+                                onClick={() =>
+                                  void change(
+                                    w.id,
+                                    () => updateWaitlistStatus.mutateAsync({ waitlistId: w.id, status: 'OFFERED' }),
+                                    'Seat offered. The candidate has 24 hours to book.',
+                                  )
+                                }
+                              >
+                                Offer a seat
+                              </Button>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() =>
+                                open({ kind: 'book', candidateId: w.candidateId, dateIst: w.targetDateIst })
+                              }
+                            >
+                              Book for them
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={busy !== null}
+                              onClick={() => setRemoveTarget(w)}
+                            >
+                              Remove
+                            </Button>
+                          </div>
                         )}
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => open({ kind: 'book', candidateId: w.candidateId, dateIst: w.targetDateIst })}
-                        >
-                          Book for them
-                        </Button>
-                        <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => setRemoveTarget(w)}>
-                          Remove
-                        </Button>
-                      </div>
-                    )}
-                  </Card>
+                      </Card>
+                    ))}
+                  </CollapsibleGroup>
                 ))}
               </div>
             ))}

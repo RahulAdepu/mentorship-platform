@@ -87,6 +87,11 @@ export interface PlatformSettings {
    * only INTERVIEWER accounts interview (docs/INTERVIEWER_ASSIGNMENT.md).
    */
   foundersCanInterview?: boolean;
+  /**
+   * When true (the default), a new booking is given a free interviewer automatically; when nobody is
+   * free it stays unassigned for an admin (shared/auto-assign.ts, docs/INTERVIEWER_ASSIGNMENT.md).
+   */
+  autoAssignInterviewers?: boolean;
 }
 
 export type ApiErrorCode =

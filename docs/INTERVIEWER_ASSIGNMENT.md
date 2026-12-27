@@ -28,9 +28,10 @@ do not.
 
 ## The setting
 
-| Key                    | Type    | Default | Where                                                           |
-| ---------------------- | ------- | ------- | --------------------------------------------------------------- |
-| `foundersCanInterview` | boolean | `false` | Settings page, card "Who can interview" (switch with help text) |
+| Key                      | Type    | Default | Where                                                           |
+| ------------------------ | ------- | ------- | --------------------------------------------------------------- |
+| `foundersCanInterview`   | boolean | `false` | Settings page, card "Who can interview" (switch with help text) |
+| `autoAssignInterviewers` | boolean | `true`  | Same card: "Assign interviewers automatically" (see below)      |
 
 `PATCH /api/settings { "foundersCanInterview": true }` (founders and co-founders; `settings.manage`). Any other
 value than `true` / `false` is a `400 VALIDATION_ERROR`. Changes are audited as `settings.update`.
@@ -38,6 +39,48 @@ value than `true` / `false` is a `400 VALIDATION_ERROR`. Changes are audited as 
 Turning it **off** does not unassign anyone: founder assignments stay until an admin changes them. On the
 Bookings page such a booking shows "<Name> (Founder) · not an interviewer" as the current value, with a tooltip
 explaining it, so it is easy to spot and reassign.
+
+## Automatic assignment
+
+When a booking is made, the platform gives it an interviewer straight away, so an admin does not have to.
+If nobody is free, the booking stays **unassigned** and an admin picks someone on the Bookings page as before.
+
+**When it runs:** right after every new booking: a candidate booking, an admin booking for a candidate, a
+reschedule (the new time) and an approved slot swap (the new booking).
+
+**Who it picks:** only people who could be assigned by hand (same rules as above):
+
+1. `ACTIVE`, not merged into another account;
+2. role `INTERVIEWER` (plus founders and co-founders only when **Founders can interview** is on);
+3. free: no other confirmed interview overlapping this one.
+
+Among those, the person with the **fewest upcoming interviews** (confirmed, not yet ended) is picked, so work
+is spread evenly. Ties go alphabetically by name, then by id, so the result is predictable.
+
+**What happens after:** the interviewer gets the usual "Interview assigned" email, and the audit log records
+`bookings.autoAssignInterviewer` (High) with the actor shown as **system**. The candidate's confirmation
+email names the interviewer when one was assigned.
+
+**Safety:**
+
+- Two bookings at the same moment can never get the same interviewer: the assignment is one guarded database
+  update that re-checks "booking still unassigned" and "interviewer still free"; if someone else took that
+  person a moment earlier, the next person in line is tried.
+- It never fails a booking: if anything goes wrong, the booking is kept unassigned and an error is logged
+  (`auto_assign_failed`).
+- It never replaces an interviewer an admin already chose.
+
+**The switch:** Settings → Who can interview → **Assign interviewers automatically** (`autoAssignInterviewers`,
+default **on**). Off: new bookings wait for an admin, exactly as before this feature.
+
+**Where the code lives (read in this order):**
+
+| File                                        | What it does                                                                                   |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `shared/auto-assign.ts`                     | The decision rule only (pure, no database): who is eligible, ranking, the pick.                |
+| `api/src/services/auto-assign.ts`           | Loads the booking and candidates in one query, claims the best person safely, email and audit. |
+| `api/src/routes/bookings.ts`, `admin.ts`    | One call after each booking is created.                                                        |
+| `src/services/adapters/localCoreAdapter.ts` | The same rule in local demo mode (`autoAssignInterviewer`).                                    |
 
 ## Where the rule lives
 
@@ -91,6 +134,10 @@ The busy message always uses IST (the programme's home zone), formatted with `fo
 
 ## Tests
 
+- Automatic assignment: `tests/unit/auto-assign.test.ts` (the pure rule), `api/src/routes/auto-assign.test.ts`
+  (default on, picks the free interviewer, busy = blank, fair sharing, founders and suspended excluded, switch
+  off, never replaces a choice, racing bookings never share an interviewer), `tests/integration/contract.test.ts`
+  (demo mode). Tests about manual assignment switch it off with `disableAutoAssign` (`api/src/test-helpers.ts`).
 - API: `api/src/routes/interviewer-assignment.test.ts` (setting default and validation, founders refused then
   allowed, existing founder assignment readable and reassignable, two-seat slot needs two interviewers, exact
   busy message); `api-e2e/api.e2e.test.ts` (busy message and founders refused against the real Worker).

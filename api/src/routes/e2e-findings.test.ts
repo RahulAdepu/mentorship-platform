@@ -2,7 +2,15 @@
  * Regression tests for bugs found by the end-to-end API suite (api-e2e/).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { createTestApp, createTestDb, seedTestData, insertSession, authedRequest, TEST_IDS } from '../test-helpers';
+import {
+  createTestApp,
+  createTestDb,
+  seedTestData,
+  insertSession,
+  authedRequest,
+  TEST_IDS,
+  disableAutoAssign,
+} from '../test-helpers';
 
 vi.stubGlobal(
   'fetch',
@@ -46,6 +54,8 @@ describe('bugs found by the API e2e suite', () => {
     db = await createTestDb();
     app = createTestApp(db.db);
     await seedTestData(db.db);
+    // These tests are about manual assignment: new bookings must start with no interviewer.
+    await disableAutoAssign(db.db);
     founder = await insertSession(db.db, TEST_IDS.FOUNDER_ID, SECRET);
     candidate = await insertSession(db.db, TEST_IDS.CANDIDATE_ID, SECRET);
   });

@@ -92,6 +92,9 @@ test.describe('My profile', () => {
     const { context, page } = await openAs(browser, 'founder', '/admin/bookings');
     await waitForLoaded(page);
     await page.getByLabel('Show').selectOption('ALL'); // Asha's interview is in the past by now
+    // Past date groups start collapsed: open them all.
+    for (const toggle of await page.getByRole('main').locator('button[aria-expanded="false"]').all())
+      await toggle.click();
     await page.getByRole('button', { name: 'View profile of Asha Candidate' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Profile: Asha Candidate' });
     await expect(dialog.getByText('+91 98000 11111')).toBeVisible();

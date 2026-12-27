@@ -298,3 +298,15 @@ export function authedRequest(path: string, token: string, opts: RequestInit = {
   if (opts.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   return new Request(`http://localhost${path}`, { ...opts, headers });
 }
+
+/**
+ * Turns automatic interviewer assignment off (it is on by default), for tests about manual
+ * assignment that need a new booking to start with no interviewer. See api/src/services/auto-assign.ts.
+ */
+export async function disableAutoAssign(db: D1Database): Promise<void> {
+  await db
+    .prepare(
+      `INSERT OR REPLACE INTO system_settings (key, value, updated_by) VALUES ('autoAssignInterviewers', 'false', 'test')`,
+    )
+    .run();
+}

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getUpcomingSaturdaysIst } from '@/lib/scheduling';
+import { istMinuteOfDay } from '../../shared/slot-edit';
 import { LocalDevAdapter } from '@/services/adapters/localDevAdapter';
 import { DEFAULT_PLATFORM_SETTINGS } from '@/services/schema';
 import type { ApiAdapter, ApiResult } from '@/services/contract';
@@ -104,6 +105,28 @@ describe('API contract: local backend', () => {
     expect(ok(await api.updateSlot(founder, { slotId: slot.id, capacity: 1 })).status).toBe('FULL');
   });
 
+  it('edits the time of an unbooked slot only (demo mirror of PATCH /api/slots/:id)', async () => {
+    const cand = await person('asha', 'CANDIDATE');
+    const [free, taken, neighbour] = await interviews();
+    await book(cand.token, taken!.id);
+    // Moved to 5:00 AM IST, before the template window, so nothing overlaps.
+    const moved = ok(await api.updateSlot(founder, { slotId: free!.id, startMinuteIst: 5 * 60, durationMin: 45 }));
+    expect(moved).toMatchObject({ durationMin: 45, label: free!.label });
+    expect(new Date(moved.endUtc).getTime() - new Date(moved.startUtc).getTime()).toBe(45 * 60_000);
+    expect(moved.bookingDeadlineUtc < moved.startUtc).toBe(true);
+    // A booked slot cannot move; an overlap names the clash; bad input is a validation error.
+    expect(code(await api.updateSlot(founder, { slotId: taken!.id, startMinuteIst: 5 * 60 }))).toBe('CONFLICT');
+    expect(code(await api.updateSlot(founder, { slotId: free!.id, startMinuteIst: 5 * 60 + 1 }))).toBe(
+      'VALIDATION_ERROR',
+    );
+    const clash = await api.updateSlot(founder, {
+      slotId: free!.id,
+      startMinuteIst: istMinuteOfDay(neighbour!.startUtc),
+    });
+    expect(clash.ok ? 'OK' : clash.error.message).toContain(`overlaps ${neighbour!.label}`);
+    expect(code(await api.updateSlot(cand.token, { slotId: free!.id, startMinuteIst: 5 * 60 + 5 }))).toBe('FORBIDDEN');
+  });
+
   it('returns the same booking when a booking or reschedule request is retried', async () => {
     const cand = await person('asha', 'CANDIDATE');
     const [a, b] = await interviews();
@@ -122,6 +145,7 @@ describe('API contract: local backend', () => {
     const staff = await person('ines', 'INTERVIEWER');
     const [slot, later] = await interviews();
     ok(await api.updateSlot(founder, { slotId: slot!.id, capacity: 2 })); // one seat by default; two candidates share it here
+    ok(await api.updateSettings(founder, { autoAssignInterviewers: false })); // manual assignment is under test here
 
     expect(code(await api.createManualBooking(c1.token, { candidateId: c1.id, slotId: slot!.id }))).toBe('FORBIDDEN');
     expect(code(await api.createManualBooking(founder, { candidateId: staff.id, slotId: slot!.id }))).toBe(
@@ -148,6 +172,26 @@ describe('API contract: local backend', () => {
     expect(
       ok(await api.assignInterviewer(founder, { bookingId: b1.id, interviewerId: null })).interviewerId,
     ).toBeNull();
+  });
+
+  it('assigns a free interviewer to a new booking automatically, and leaves it blank when nobody is free', async () => {
+    const [c1, c2, c3] = [
+      await person('kiran', 'CANDIDATE'),
+      await person('lena', 'CANDIDATE'),
+      await person('mona', 'CANDIDATE'),
+    ];
+    await person('omar', 'INTERVIEWER'); // demo mode also has one seeded interviewer: two in total
+    const [slot] = await interviews();
+    ok(await api.updateSlot(founder, { slotId: slot!.id, capacity: 3 }));
+
+    // Three bookings at the same time, two interviewers: two different people, then nobody is free.
+    const first = ok(await api.createManualBooking(founder, { candidateId: c1.id, slotId: slot!.id }));
+    const second = ok(await api.createManualBooking(founder, { candidateId: c2.id, slotId: slot!.id }));
+    const third = ok(await api.createManualBooking(founder, { candidateId: c3.id, slotId: slot!.id }));
+    expect(first.interviewerId).toBeTruthy();
+    expect(second.interviewerId).toBeTruthy();
+    expect(second.interviewerId).not.toBe(first.interviewerId);
+    expect(third.interviewerId).toBeNull();
   });
 
   it('runs the waitlist from joining to conversion, with live positions and offer expiry', async () => {

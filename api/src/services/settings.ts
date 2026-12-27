@@ -16,6 +16,7 @@ const DEFAULTS: PlatformSettings = {
   defaultCapacityPerSlot: 1,
   reminderLeadMinutes: 120,
   foundersCanInterview: false,
+  autoAssignInterviewers: true,
   defaultBreaks: [
     { id: 'brk_morning', label: 'Morning Tea Break', startMinuteIst: 660, endMinuteIst: 675 },
     { id: 'brk_lunch', label: 'Lunch Break', startMinuteIst: 780, endMinuteIst: 840 },

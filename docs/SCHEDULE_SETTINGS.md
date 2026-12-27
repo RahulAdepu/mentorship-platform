@@ -88,3 +88,8 @@ from saving templates that would generate odd days.
   and nothing half-applied.
 - **Hour dropdowns instead of number fields.** Only whole hours are valid, and a dropdown can show 12h or 24h
   labels without changing the stored integer.
+
+## Editing a slot's time
+
+Any slot or break nobody has booked has an **Edit time** button in the timeline. See
+[SLOT_EDITING.md](SLOT_EDITING.md) for the rules, API and race handling.

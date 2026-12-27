@@ -431,6 +431,16 @@ describe('users', () => {
 });
 
 describe('settings', () => {
+  it('assigns interviewers automatically by default; this suite turns it off to test manual assignment', async () => {
+    expect(okData(await founder.get('/api/settings')).autoAssignInterviewers).toBe(true);
+    expectError(await founder.patch('/api/settings', { autoAssignInterviewers: 'yes' }), 400);
+    // Every later booking in this file must start with no interviewer (the flows below assign by hand).
+    // Automatic assignment itself is covered against D1 in api/src/routes/auto-assign.test.ts.
+    expect(okData(await founder.patch('/api/settings', { autoAssignInterviewers: false })).autoAssignInterviewers).toBe(
+      false,
+    );
+  });
+
   it('can be read by every role', async () => {
     for (const c of [founder, cofounder, interviewer, cand[0]!]) {
       const s = okData(await c.get('/api/settings'));
@@ -530,6 +540,29 @@ describe('slots', () => {
     expectError(await founder.patch('/api/slots/slt_missing', { status: 'OPEN' }), 404);
     const brk = okData(await founder.get(`/api/slots?dateIst=${S1}`)).find((s: any) => s.slotType === 'BREAK');
     expectError(await founder.patch(`/api/slots/${brk.id}`, { status: 'OPEN' }), 400);
+  });
+
+  it('edits the time of an unbooked slot and refuses overlaps and bad input (docs/SLOT_EDITING.md)', async () => {
+    const slot = slotsS1[slotsS1.length - 1]; // the last slot of the day: nothing books it in this suite
+    const startMs = new Date(slot.startUtc).getTime();
+
+    // Shorten to 45 minutes: same start, end moves 15 minutes earlier.
+    const shorter = okData(await founder.patch(`/api/slots/${slot.id}`, { durationMin: 45 }));
+    expect(shorter.startUtc).toBe(slot.startUtc);
+    expect(new Date(shorter.endUtc).getTime() - startMs).toBe(45 * 60_000);
+    // Back to 60 so later tests see the slot as generated.
+    const restored = okData(await founder.patch(`/api/slots/${slot.id}`, { durationMin: 60 }));
+    expect(restored.endUtc).toBe(slot.endUtc);
+
+    // Moving it onto the first slot of the day overlaps it.
+    const first = slotsS1[0];
+    const firstIstMinute =
+      (new Date(first.startUtc).getUTCHours() * 60 + new Date(first.startUtc).getUTCMinutes() + 330) % 1440;
+    expectError(await founder.patch(`/api/slots/${slot.id}`, { startMinuteIst: firstIstMinute }), 409, 'CONFLICT');
+    expectError(await founder.patch(`/api/slots/${slot.id}`, { durationMin: 50 }), 400); // interviews are 45 or 60
+    expectError(await founder.patch(`/api/slots/${slot.id}`, { startMinuteIst: 601 }), 400); // not a 5-minute mark
+    expectError(await founder.patch(`/api/slots/${slot.id}`, { durationMin: 45, capacity: 3 }), 400); // not mixed
+    expectError(await interviewer.patch(`/api/slots/${slot.id}`, { durationMin: 45 }), 403);
   });
 });
 
