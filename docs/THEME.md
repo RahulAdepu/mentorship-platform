@@ -31,3 +31,5 @@ Every text/background pair used for buttons, badges and body text meets WCAG AA 
 example white on the brand blue is 5.0:1 and dark text on the dark-mode blue is 7.2:1.
 
 Fonts stay Inter (Highseat also uses Overused Grotesk for headings; not added, to avoid an extra download).
+
+Layout, type scale, radii and button hierarchy are described in [DESIGN.md](DESIGN.md).

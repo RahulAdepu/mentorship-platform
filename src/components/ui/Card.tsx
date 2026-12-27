@@ -2,7 +2,11 @@ import * as React from 'react';
 import { cn } from '@/lib/utils';
 
 const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(({ className, ...props }, ref) => (
-  <div ref={ref} className={cn('rounded-lg border bg-card text-card-foreground shadow-sm p-5', className)} {...props} />
+  <div
+    ref={ref}
+    className={cn('rounded-2xl border border-border/60 bg-card p-6 text-card-foreground', className)}
+    {...props}
+  />
 ));
 Card.displayName = 'Card';
 
@@ -12,10 +16,10 @@ const CardHeader = React.forwardRef<
 >(({ className, title, description, action, children, ...props }, ref) => {
   if (title !== undefined) {
     return (
-      <div ref={ref} className={cn('mb-4 flex flex-wrap items-start justify-between gap-3', className)} {...props}>
+      <div ref={ref} className={cn('mb-5 flex flex-wrap items-start justify-between gap-3', className)} {...props}>
         <div>
-          <h2 className="text-base font-semibold text-ink">{title}</h2>
-          {description && <p className="mt-0.5 text-sm text-ink-muted">{description}</p>}
+          <h2 className="text-lg font-semibold tracking-tight text-ink">{title}</h2>
+          {description && <p className="mt-1 text-sm text-ink-muted">{description}</p>}
         </div>
         {action}
       </div>
@@ -31,7 +35,7 @@ CardHeader.displayName = 'CardHeader';
 
 const CardTitle = React.forwardRef<HTMLHeadingElement, React.HTMLAttributes<HTMLHeadingElement>>(
   ({ className, ...props }, ref) => (
-    <h3 ref={ref} className={cn('text-2xl font-semibold leading-none tracking-tight', className)} {...props} />
+    <h3 ref={ref} className={cn('text-xl font-semibold leading-none tracking-tight', className)} {...props} />
   ),
 );
 CardTitle.displayName = 'CardTitle';

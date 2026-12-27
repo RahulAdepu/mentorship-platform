@@ -105,6 +105,17 @@
     background-color: var(--color-surface);
     color: var(--color-ink);
     @apply bg-background text-foreground;
+    /* Inter's calmer single-storey a and tighter tracking; no extra font download. */
+    font-feature-settings: 'cv11', 'ss03';
+    letter-spacing: -0.011em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
   }
 
   :focus-visible {
