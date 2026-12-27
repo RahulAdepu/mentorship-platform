@@ -499,19 +499,19 @@ export function UsersPage() {
                   </caption>
                   <thead className="border-b border-border bg-surface-muted/70 text-xs font-semibold uppercase tracking-wide text-ink-muted">
                     <tr>
-                      <th scope="col" className="w-[34%] px-4 py-3">
+                      <th scope="col" className="w-[28%] px-4 py-3">
                         User
                       </th>
                       <th scope="col" className="w-[15%] px-4 py-3">
                         Role
                       </th>
-                      <th scope="col" className="w-[12%] px-4 py-3">
+                      <th scope="col" className="w-[11%] px-4 py-3">
                         Status
                       </th>
                       <th scope="col" className="w-[14%] px-4 py-3">
                         Last sign-in
                       </th>
-                      <th scope="col" className="w-[25%] px-4 py-3 text-right">
+                      <th scope="col" className="w-[32%] px-4 py-3 text-right">
                         Actions
                       </th>
                     </tr>
@@ -536,14 +536,15 @@ export function UsersPage() {
                           {u.lastLoginAt ? formatDateTime(u.lastLoginAt, zone) : 'Never'}
                         </td>
                         <td className="px-4 py-3">
-                          <div className="flex flex-wrap items-center justify-end gap-2">
-                            <Button variant="ghost" size="sm" onClick={() => setDetailUserId(u.id)}>
+                          <div className="flex flex-wrap items-center justify-end gap-1">
+                            <Button variant="ghost" size="sm" className="px-3" onClick={() => setDetailUserId(u.id)}>
                               Details
                             </Button>
                             {u.status === 'INVITED' && canEditTarget(u) && (
                               <Button
                                 variant="ghost"
                                 size="sm"
+                                className="px-3"
                                 disabled={busyUserId === u.id}
                                 onClick={() => resendInvite(u)}
                               >
@@ -554,6 +555,7 @@ export function UsersPage() {
                               <Button
                                 variant="ghost"
                                 size="sm"
+                                className="px-3"
                                 onClick={() => openTransfer(u)}
                                 leftIcon={<Crown className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />}
                               >
