@@ -2,6 +2,7 @@
 
 Lightweight, mobile-first web application for managing Saturday mentorship interviews, evaluations, technical demos, Change Requests (CRs), notifications, and reporting across four role-based portals: **Founder**, **Co-Founder**, **Interviewer**, and **Candidate**.
 
+- **Weekly database backups:** every Sunday the database is copied to a private Cloudflare R2 bucket (last 12 kept, optional AES-256-GCM encryption); founders can run one now in Tech Ops → Backups, and `scripts/restore-backup.mjs` restores one into a fresh database. See [docs/BACKUPS.md](docs/BACKUPS.md).
 - **Account merge:** the Founder can merge two accounts of the same person (Users → Merge accounts); bookings, scorecards, profile and the rest move to the kept account and the old email keeps signing in to it. See [docs/ACCOUNT_MERGE.md](docs/ACCOUNT_MERGE.md).
 
 ## Architecture
@@ -123,6 +124,7 @@ See [docs/DATA_MIGRATION.md](docs/DATA_MIGRATION.md) for full instructions.
 | [Deployment](docs/DEPLOYMENT.md)                         | Vercel + Cloudflare Workers deployment                       |
 | [Schedule](docs/SCHEDULE_SETTINGS.md)                    | Seats per slot, panel breaks, 12h/24h times                  |
 | [Account merge](docs/ACCOUNT_MERGE.md)                   | Merging duplicate accounts, rules, recovery                  |
+| [Backups](docs/BACKUPS.md)                               | Weekly R2 backups, encryption key, restore, Time Travel      |
 | [Users page](docs/USERS_ADMIN.md)                        | Users and Identity audit tabs, audit scope and filters       |
 | [Interviewer assignment](docs/INTERVIEWER_ASSIGNMENT.md) | Who can interview, one interview at a time, founders setting |
 | [Legal](docs/LEGAL.md)                                   | License, policies, footer, how to update them                |

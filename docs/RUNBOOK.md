@@ -150,7 +150,7 @@ npx wrangler d1 info mentorship-prod
 
 ### Restore from Backup (D1 Time Travel)
 
-D1 automatically keeps 30 days of history (free tier).
+D1 automatically keeps a point-in-time history: the last 7 days on the Workers Free plan, 30 days on Workers Paid. For anything older, restore a weekly R2 backup (next section).
 
 ```bash
 # List available restore points
@@ -165,6 +165,18 @@ npx wrangler d1 time-travel restore mentorship-prod --timestamp "2026-12-20T10:0
 ```bash
 npx wrangler d1 export mentorship-prod --output backup-before-restore.sql --remote
 ```
+
+### Weekly database backups (R2)
+
+Every Sunday from 04:00 UTC the cron backs the database up to the private R2 bucket `BACKUPS` (`mentorship-backups-<env>`), keeping the last 12. Full guide: [BACKUPS.md](BACKUPS.md).
+
+- **Check:** Tech Ops → **Backups** shows each backup (Complete/Incomplete, size, rows) and the current or last run. Failures email every active Founder at most once a day and write an `ops.backup` audit entry.
+- **Run one now:** Tech Ops → Backups → **Run backup now** (Founder; once per 10 minutes). Locally: `curl "http://localhost:8787/__scheduled?cron=0+4+*+*+0"` with `wrangler dev --test-scheduled`.
+- **Restore:** `node scripts/restore-backup.mjs --bucket mentorship-backups-<env> --env <env> --id <backup id>` writes a verified SQL file; apply it with `wrangler d1 execute <fresh db> --remote --file <file>` to a **fresh** database migrated to the backup's schema version (step by step: [BACKUPS.md](BACKUPS.md#from-a-weekly-backup-step-by-step)).
+- **"Backups are not configured":** the environment has no bucket bound. Create it (`npx wrangler r2 bucket create mentorship-backups-<env>`) and deploy.
+- **Stuck "in progress":** each cron tick continues it; a step that keeps failing marks it FAILED after 3 errors (or 6 attempts that never saved). To abandon it by hand: `DELETE FROM system_settings WHERE key = 'backupState';` (its partial folder is removed after the next complete backup).
+- **Test a restore every quarter** (BACKUPS.md, "Test a restore every quarter").
+- **Encryption key** (`BACKUP_ENCRYPTION_KEY`, optional): keep a copy outside Cloudflare; without it encrypted backups cannot be read.
 
 ### Emergency Rollback to the Legacy Google Sheets Backend
 

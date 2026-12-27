@@ -147,6 +147,8 @@ All are `FOUNDER` / `CO_FOUNDER` only.
 | `demos.list`                                | Admins, `INTERVIEWER` | Interviewers see demos they present or attend      |
 | `demos.create` / `demos.update`             | Admins                | Future start, `http(s)` meeting link               |
 
+**Backups** ([BACKUPS.md](BACKUPS.md)): `GET /api/ops/backups` (`ops.backups_view`: Founder, Co-Founder) returns `BackupListDTO` (`shared/backups.ts`): `{ configured, environment, schedule, retentionCount, encryption, current: BackupRunDTO | null, backups: BackupSummaryDTO[] }`, newest first, no table data. `POST /api/ops/backups` (`ops.backups_run`: Founder) starts a manual backup and runs its first step: `201 { id, status, finished }`; `429 RATE_LIMITED` within 10 minutes of the previous start; `409 CONFLICT` while one runs or when no bucket is bound; `502 INTEGRATION_FAILED` for a malformed `BACKUP_ENCRYPTION_KEY`. Audit: `ops.backupManual` (CRITICAL), `ops.backup` (MEDIUM, system).
+
 ## Phase 9 Endpoints (Integrations)
 
 | Action                  | Allowed Roles | Rule                                                                              |

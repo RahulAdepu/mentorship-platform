@@ -37,6 +37,8 @@ Sources of truth:
 | `user_email_aliases`      | `email` (NOCASE)            | —      | Old emails of merged-away accounts (migration 0012)       |
 | `account_merges`          | `id`                        | `mrg`  | One row per account merge: guard + recovery record        |
 
+`system_settings` also holds bookkeeping keys that are not platform settings (`parseSettings` ignores them): `retentionLastRunAt` (daily cleanup, RUNBOOK.md), `backupWeeklyLastRunAt` and `backupState` (weekly backup claim and the current or last run, [BACKUPS.md](BACKUPS.md)). No migration was needed for them.
+
 `users.timezone_source` (migration 0009, `TEXT NOT NULL DEFAULT 'default'`, CHECK `default|auto|manual`) records where `users.timezone` came from; rows whose zone was not India at migration time were backfilled to `manual`. See [API_CONTRACT.md](API_CONTRACT.md#time-zones-migration-0009).
 
 `users.merged_into_id` (`REFERENCES users(id)`) and `users.merged_at` (migration 0012, ADD COLUMN, NULL by default) mark an account merged into another one; such a row is `SUSPENDED` with the email `merged+<id>@invalid.local` and is hidden from user lists unless asked for. `user_email_aliases` holds its old address for the kept account; triggers keep an address unique across `users.email` and the aliases (`EMAIL_IS_ALIAS`). `account_merges` (`UNIQUE(remove_id)`) records each merge. Every users foreign key has a merge rule (`USER_FK_RULES` in `api/src/services/merge.ts`, enforced by a test). See [ACCOUNT_MERGE.md](ACCOUNT_MERGE.md).

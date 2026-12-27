@@ -67,3 +67,5 @@ All resources are at **<15% utilization** on the free tier. The platform can han
 | R2 storage      | 10 GB    | 10 GB     |
 
 The $5/mo plan supports **1,000+ users** comfortably.
+
+**Weekly R2 backups** ([BACKUPS.md](BACKUPS.md)) stay inside the R2 free tier (10 GB-month storage, 1M Class A and 10M Class B operations a month): 12 backups of a few MB and about 25 writes a week. Each run is split into steps of at most 3,000 rows to stay within the Free plan's 10 ms CPU limit per invocation (not yet measured on Cloudflare: check the `backup_step` / `backup_done` log lines after the first run, and lower `BACKUP_MAX_ROWS_PER_STEP` if invocations hit the CPU limit).

@@ -35,3 +35,5 @@ All authorization MUST be enforced server-side using the session-resolved `user.
 | `audit.view`               |   Yes   |    Yes     |      No       |      No       | Append-only, secrets redacted                               |
 | `notifications.manage`     |   Yes   |    Yes     |      No       |      No       | Queue inspection & manual retry                             |
 | `users.merge`              |   Yes   |     No     |      No       |      No       | Founder only; never a Founder or yourself; same role        |
+| `ops.backups_view`         |   Yes   |    Yes     |      No       |      No       | Backup list and status only; no data (docs/BACKUPS.md)      |
+| `ops.backups_run`          |   Yes   |     No     |      No       |      No       | Founder only; 10-minute cooldown; audited CRITICAL          |
