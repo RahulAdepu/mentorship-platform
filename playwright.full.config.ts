@@ -30,6 +30,8 @@ export default defineConfig({
     // Deterministic, and like the owner (Canada): local times differ from IST, so both paths are tested.
     timezoneId: 'America/Toronto',
     locale: 'en-US',
+    // Skip CSS animations/transitions so screenshots and clicks are stable.
+    reducedMotion: 'reduce',
   },
   projects: [
     { name: 'setup', testMatch: /auth\.setup\.ts/ },

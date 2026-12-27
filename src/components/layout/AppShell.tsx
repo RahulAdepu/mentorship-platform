@@ -238,7 +238,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                         onClick={() => setMobileMenuOpen(false)}
                         className={({ isActive }) =>
                           cn(
-                            'flex min-h-[44px] items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium',
+                            'flex min-h-[44px] items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150',
                             isActive
                               ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200'
                               : 'text-ink-muted hover:bg-surface-muted hover:text-ink',
@@ -274,7 +274,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
 
           {/* Page Content */}
-          <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 pb-24 md:px-8 md:pb-8">{children}</main>
+          <main className="mx-auto w-full max-w-6xl flex-1 animate-page-in px-4 py-6 pb-24 md:px-8 md:pb-8">
+            {children}
+          </main>
           <SiteFooter className="pb-24 md:pb-5" />
         </div>
       </div>
@@ -293,7 +295,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               end={item.to === '/admin' || item.to === '/interviewer' || item.to === '/candidate'}
               className={({ isActive }) =>
                 cn(
-                  'flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium',
+                  'flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium transition-colors duration-150',
                   isActive ? 'text-brand-600 dark:text-brand-300' : 'text-ink-muted',
                 )
               }

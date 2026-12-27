@@ -18,6 +18,8 @@ export default defineConfig({
     // Fixed zone and locale so displayed times are deterministic on any machine.
     timezoneId: 'America/Toronto',
     locale: 'en-US',
+    // Skip CSS animations/transitions so screenshots and clicks are stable.
+    reducedMotion: 'reduce',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
