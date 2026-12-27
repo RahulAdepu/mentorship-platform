@@ -81,6 +81,11 @@ export function renderEmailBody(template: string): { subject: string; body: stri
         subject: 'Your interview feedback is ready',
         body: 'Feedback from your mentorship interview is now available. Sign in to read it.',
       };
+    case 'ops.backup_failed':
+      return {
+        subject: 'Database backup failed',
+        body: 'The database backup did not finish. Open Tech Ops > Backups to see the error and run it again.',
+      };
     default:
       return { subject: `Notification: ${template}`, body: 'You have a new notification. Please sign in to the app.' };
   }

@@ -13,6 +13,7 @@ import { authorize, isAdmin } from '../middleware/rbac';
 import { enqueueNotifications } from '../services/notifications';
 import { getDb, type DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
+import { backupRoutes } from './backups';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
 
@@ -126,6 +127,9 @@ async function findActiveStaff(db: DrizzleDb, userId: string) {
 
 export function opsRoutes() {
   const app = new Hono<HonoEnv>();
+
+  // Database backups (docs/BACKUPS.md)
+  app.route('/backups', backupRoutes());
 
   // --- Change Requests ---
 

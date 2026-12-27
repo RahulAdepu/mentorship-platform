@@ -4,6 +4,7 @@ import { instrumentD1, isDbStatsEnabled } from './lib/db-stats';
 import { processNotificationQueue } from './routes/notifications';
 import { enqueueDueReminders } from './services/reminders';
 import { runDailyRetention } from './services/retention';
+import { BACKUP_CRON, runScheduledBackup } from './services/backup';
 
 /**
  * Cron string that forces the retention cleanup now. Only reachable through wrangler dev's
@@ -14,7 +15,8 @@ export const RETENTION_CRON = '0 3 * * *';
 /**
  * Cron trigger handler (wrangler.toml: every 5 minutes). Queues interview reminders, then delivers
  * the notification queue (which the admin UI promises happens automatically), so a reminder goes
- * out in the same run that queued it. Once a day it also deletes expired data (services/retention.ts).
+ * out in the same run that queued it. Once a day it also deletes expired data (services/retention.ts),
+ * and once a week it backs the database up to R2, one bounded step per tick (services/backup.ts).
  */
 export async function scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
   ctx.waitUntil(runScheduled(env, { cron: controller.cron }));
@@ -44,6 +46,12 @@ export async function runScheduled(env: Env, opts: { cron?: string; now?: Date }
     await runDailyRetention(db, { now: opts.now, force: opts.cron === RETENTION_CRON });
   } catch (err) {
     console.error(JSON.stringify({ event: 'retention_cron_failed', error: (err as Error).message }));
+  }
+  try {
+    // Weekly backup (docs/BACKUPS.md): Sunday from 04:00 UTC starts it; each tick continues it.
+    await runScheduledBackup(env, d1, { now: opts.now, force: opts.cron === BACKUP_CRON });
+  } catch (err) {
+    console.error(JSON.stringify({ event: 'backup_cron_failed', error: (err as Error).message }));
   }
   if (instrumented) {
     console.log(JSON.stringify({ event: 'db_stats', ms: Date.now() - startedAt, ...instrumented.stats }));

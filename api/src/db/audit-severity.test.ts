@@ -14,7 +14,14 @@ import { getDb } from './drizzle';
 import { appendAudit, auditStatement } from './audit';
 
 /** Actions introduced after migration 0010: no audit rows existed for them, so nothing to backfill. */
-const ADDED_AFTER_0010 = new Set(['request.approved', 'request.denied', 'request.submitted', 'users.merge']);
+const ADDED_AFTER_0010 = new Set([
+  'request.approved',
+  'request.denied',
+  'request.submitted',
+  'users.merge',
+  'ops.backup',
+  'ops.backupManual',
+]);
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const MIGRATIONS = join(ROOT, 'migrations');

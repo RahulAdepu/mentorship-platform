@@ -16,3 +16,8 @@ Thumbs.db
 dist-e2e/
 test-results/
 playwright-report/
+
+# Database backup downloads and restore SQL (personal data; docs/BACKUPS.md)
+/backup-*/
+restore-*.sql
+restore.sql

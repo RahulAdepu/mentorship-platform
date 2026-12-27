@@ -1415,6 +1415,8 @@ const MATRIX: RouteCase[] = [
   { method: 'GET', path: '/api/notifications', permission: 'notifications.manage', allowed: ADMINS },
   { method: 'POST', path: '/api/notifications/ntf_x/retry', permission: 'notifications.manage', allowed: ADMINS },
   { method: 'POST', path: '/api/notifications/process', permission: 'notifications.manage', allowed: ADMINS },
+  { method: 'GET', path: '/api/ops/backups', permission: 'ops.backups_view', allowed: ADMINS },
+  { method: 'POST', path: '/api/ops/backups', permission: 'ops.backups_run', allowed: [F] },
   { method: 'POST', path: '/api/reports', permission: 'reports.export', allowed: ADMINS },
   { method: 'POST', path: '/api/reports/export', permission: 'reports.export', allowed: ADMINS },
 ];

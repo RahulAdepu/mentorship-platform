@@ -25,6 +25,16 @@ export interface Env {
    */
   TURNSTILE_SECRET?: string;
   TURNSTILE_SITE_KEY?: string;
+  /**
+   * R2 bucket for the weekly database backup (docs/BACKUPS.md). Optional: without it the backup is
+   * skipped with a logged warning and the Backups tab says it is not configured.
+   */
+  BACKUPS?: R2Bucket;
+  /**
+   * Optional secret: base64 of 32 random bytes. When set, backup files are also encrypted with
+   * AES-256-GCM. Keep a copy outside Cloudflare: without it those backups cannot be read.
+   */
+  BACKUP_ENCRYPTION_KEY?: string;
   /** Local measurement only (docs/PERFORMANCE.md): '1' adds D1 query stats; ignored outside development/test. */
   DB_STATS?: string;
 }
