@@ -81,10 +81,36 @@ describe('every email template', () => {
       expect(e.text.length, name).toBeGreaterThan(40);
       expect(e.html, name).toMatch(/^<!DOCTYPE html>/);
       expect(e.html, name).toContain('prefers-color-scheme: dark');
-      expect(e.text, name).toContain('Built by Rahul Adepu');
+      expect(e.html + e.text, name).not.toMatch(/Made with care|Built by/); // no credit line in the footer
       expect(e.html + e.text, name).not.toMatch(/(rahul|adepu)[\w.]*@/i); // never publish a personal address
       expect((e.text.match(/!/g) ?? []).length, name).toBeLessThanOrEqual(1);
     }
+  });
+
+  it('adds "Add to calendar" links and an invite.ics to emails about a confirmed interview', () => {
+    for (const template of ['booking.confirmed', 'booking.rescheduled', 'interviewer.assigned']) {
+      for (const role of ['CANDIDATE', 'INTERVIEWER'] as const) {
+        if (template === 'interviewer.assigned' && role === 'CANDIDATE') continue;
+        const e = renderBookingEmail(template, ctx, role, APP)!;
+        expect(e.text, template).toContain('Add to Google Calendar: https://calendar.google.com/');
+        expect(e.text, template).toContain('Add to Outlook: https://outlook.live.com/');
+        expect(e.html, template).toContain('href="https://calendar.google.com/calendar/render?');
+        expect(
+          e.attachments?.map((a) => a.filename),
+          template,
+        ).toEqual(['invite.ics']);
+        expect(atob(e.attachments![0]!.content), template).toContain('METHOD:PUBLISH');
+      }
+    }
+    // A cancellation carries a CANCEL file with the same booking UID and no "add" links.
+    const cancelled = renderBookingEmail('booking.cancelled', { ...ctx, status: 'CANCELLED' }, 'CANDIDATE', APP)!;
+    expect(cancelled.text).not.toContain('Add to Google Calendar');
+    expect(cancelled.attachments?.map((a) => a.filename)).toEqual(['cancel.ics']);
+    expect(atob(cancelled.attachments![0]!.content)).toContain(`UID:${ctx.bookingId}@mentorship-platform`);
+    // An email about a booking that has since been moved does not offer to add the old time.
+    const stale = renderBookingEmail('booking.confirmed', { ...ctx, status: 'RESCHEDULED' }, 'CANDIDATE', APP)!;
+    expect(stale.attachments).toBeUndefined();
+    expect(stale.text).not.toContain('Add to Google Calendar');
   });
 
   it('escapes hostile names, notes and reasons in the HTML', () => {

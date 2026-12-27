@@ -24,12 +24,14 @@ const COLOR = {
 };
 
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
-const GITHUB_URL = 'https://github.com/RahulAdepu';
+import type { EmailAttachment } from './calendar';
 
 export interface RenderedEmail {
   subject: string;
   text: string;
   html: string;
+  /** Files sent with the email (e.g. the invite.ics for "Add to calendar"). */
+  attachments?: EmailAttachment[];
 }
 
 export interface EmailContent {
@@ -61,6 +63,8 @@ export interface EmailContent {
   outro?: string[];
   /** Footer "You're getting this because…" sentence. */
   reason: string;
+  /** Files to attach (passed through to the sender untouched). */
+  attachments?: EmailAttachment[];
 }
 
 export function escapeHtml(value: string): string {
@@ -201,7 +205,6 @@ function htmlBody(c: EmailContent): string {
   if (c.tips) parts.push(row(tipsBlock(c.tips), '0 32px 20px'));
   for (const p of c.outro ?? []) parts.push(row(paragraph(p, true)));
 
-  const github = `<a href="${GITHUB_URL}" style="color:${COLOR.muted};text-decoration:underline">github.com/RahulAdepu</a>`;
   const appHref = safeHref(c.appUrl ?? c.cta?.url);
   const appFoot = appHref
     ? `<p class="mu" style="margin:6px 0 0;font-size:12px;color:${COLOR.muted}"><a href="${appHref}" style="color:${COLOR.muted};text-decoration:underline">Open the Mentorship Platform</a></p>`
@@ -209,7 +212,6 @@ function htmlBody(c: EmailContent): string {
   const footer =
     `<tr><td class="px bd" style="padding:20px 32px 28px;border-top:1px solid ${COLOR.border}">` +
     `<p class="mu" style="margin:0 0 6px;font-size:12px;line-height:1.5;color:${COLOR.muted}">${escapeHtml(c.reason)}</p>` +
-    `<p class="mu" style="margin:0;font-size:12px;line-height:1.5;color:${COLOR.muted}">Made with care by the Mentorship Platform team · Built by Rahul Adepu · ${github}</p>` +
     `${appFoot}</td></tr>`;
 
   return (
@@ -242,7 +244,7 @@ function textBody(c: EmailContent): string {
     cta,
     ...(c.links ?? []).filter((l) => l.url).map((l) => `${l.label}: ${l.url}`),
     ...(c.outro ?? []),
-    `--\n${c.reason}\nMade with care by the Mentorship Platform team · Built by Rahul Adepu · github.com/RahulAdepu`,
+    `--\n${c.reason}`,
   ];
   return blocks.filter((b): b is string => !!b).join('\n\n');
 }
@@ -253,5 +255,6 @@ export function renderEmail(content: EmailContent): RenderedEmail {
     subject: oneLine(content.subject, 180),
     text: textBody(content),
     html: htmlBody(content),
+    ...(content.attachments?.length ? { attachments: content.attachments } : {}),
   };
 }

@@ -26,6 +26,8 @@ export async function sendEmail(
   apiUrl: string = RESEND_URL,
   /** Optional HTML alternative; `body` stays the plain-text part. Callers must escape user text. */
   html?: string,
+  /** Optional files, base64 content (Resend's attachment format), e.g. invite.ics. */
+  attachments?: Array<{ filename: string; content: string }>,
 ): Promise<void> {
   if (!apiKey) throw new EmailNotConfiguredError();
   const resp = await fetch(apiUrl, {
@@ -37,6 +39,7 @@ export async function sendEmail(
       subject: subject.replace(/[\r\n]+/g, ' '),
       text: body,
       ...(html ? { html } : {}),
+      ...(attachments?.length ? { attachments } : {}),
     }),
   });
   if (!resp.ok) {

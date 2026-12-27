@@ -52,7 +52,9 @@ export interface ProcessResult {
   obsolete?: number;
 }
 
-type Rendered = { skip: string } | { subject: string; text: string; html?: string };
+type Rendered =
+  | { skip: string }
+  | { subject: string; text: string; html?: string; attachments?: Array<{ filename: string; content: string }> };
 
 /**
  * Build the email for a queued row. Booking templates are rendered from the booking as it is now
@@ -229,6 +231,7 @@ export async function processNotificationQueue(
         mail.EMAIL_FROM || undefined,
         emailApiUrl(mail),
         rendered.html,
+        rendered.attachments,
       );
       await db
         .update(schema.notifications)

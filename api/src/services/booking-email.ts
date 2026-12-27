@@ -18,6 +18,7 @@ import {
   zoneAbbr,
 } from '../../../shared/datetime';
 import { escapeHtml, oneLine, renderEmail, type RenderedEmail } from './email-layout';
+import { googleCalendarUrl, icsAttachment, outlookCalendarUrl, type CalendarEvent } from './calendar';
 
 export type RecipientRole = 'CANDIDATE' | 'INTERVIEWER';
 
@@ -164,6 +165,42 @@ const SIGN_OFF = 'Rooting for you,\nThe Mentorship Platform team';
 const BOOKING_REASON = 'You are getting this email because of an interview on the Mentorship Platform.';
 
 /**
+ * The interview as a calendar event, from the recipient's point of view: candidates see
+ * "Mentorship interview with Asha Rao", interviewers see "Mentorship interview: Ravi Kumar".
+ */
+function calendarEvent(
+  ctx: BookingEmailContext,
+  isInterviewer: boolean,
+  candidateName: string,
+  interviewerName: string,
+  appUrl: string | null,
+): CalendarEvent {
+  return {
+    uid: ctx.bookingId,
+    title: isInterviewer
+      ? `Mentorship interview: ${candidateName}`
+      : `Mentorship interview${interviewerName ? ` with ${interviewerName}` : ''}`,
+    description: isInterviewer
+      ? `Interview with ${candidateName} on the Mentorship Platform.`
+      : 'Your mentorship interview on the Mentorship Platform. Reschedule or cancel in the app.',
+    startUtc: ctx.startUtc,
+    endUtc: ctx.endUtc,
+    url: appUrl,
+  };
+}
+
+/** "Add to calendar" links shown under the button: Google and Outlook (the .ics covers everything else). */
+function calendarLinks(event: CalendarEvent): Array<{ label: string; url: string }> {
+  return [
+    { label: 'Add to Google Calendar', url: googleCalendarUrl(event) },
+    { label: 'Add to Outlook', url: outlookCalendarUrl(event) },
+  ];
+}
+
+/** One line telling people what the attached file is for. */
+const ICS_TIP = 'Using Apple Calendar or another app? Open the attached invite.ics to add it.';
+
+/**
  * Render a booking email for one recipient. `role` picks the wording and whose time zone is shown
  * next to IST. Superseded bookings (rescheduled/cancelled since the email was queued) still render,
  * with a note, because confirmations are a record of what happened; reminders are filtered out
@@ -181,6 +218,10 @@ export function renderBookingEmail(
   const candidateName = oneLine(ctx.candidateName, 120) || 'Candidate';
   const interviewerName = ctx.interviewerName ? oneLine(ctx.interviewerName, 120) : '';
   const greetingName = isInterviewer ? interviewerName : candidateName;
+  // Calendar extras for emails about an interview that is (still) on: links plus an invite.ics.
+  const event = calendarEvent(ctx, isInterviewer, candidateName, interviewerName, appUrl);
+  const addToCalendar = ctx.status === 'CONFIRMED' ? calendarLinks(event) : [];
+  const invite = ctx.status === 'CONFIRMED' ? [icsAttachment(event, 'PUBLISH', nowMs)] : undefined;
 
   const superseded =
     ctx.status === 'RESCHEDULED'
@@ -216,12 +257,14 @@ export function renderBookingEmail(
             ],
         note: superseded,
         cta: isInterviewer ? schedule : cta('Open my bookings'),
-        links: isInterviewer ? undefined : [{ label: 'Reschedule or cancel', url: appUrl }],
+        links: isInterviewer ? addToCalendar : [...addToCalendar, { label: 'Reschedule or cancel', url: appUrl }],
+        attachments: invite,
         tips: isInterviewer
           ? undefined
           : {
               title: 'How to prepare',
               items: [
+                ...(invite ? [ICS_TIP] : []),
                 'Plans changed? Reschedule or cancel in the app before the cutoff.',
                 'Find a quiet spot with a stable connection.',
                 'Jot down the topics you want feedback on.',
@@ -239,6 +282,9 @@ export function renderBookingEmail(
           : ['Your mentorship interview has a new time. Please update your calendar.'],
         note: superseded,
         cta: isInterviewer ? schedule : cta('Open my bookings'),
+        links: addToCalendar,
+        attachments: invite,
+        outro: invite ? [ICS_TIP, SIGN_OFF] : [SIGN_OFF],
       });
     case 'booking.reminder':
       return renderEmail({
@@ -269,6 +315,8 @@ export function renderBookingEmail(
               'Your mentorship interview below has been cancelled. No stress, you can pick a new time whenever you are ready.',
             ],
         cta: isInterviewer ? schedule : cta('Book a new time'),
+        // Removes the event in calendar apps where it was added from our invite.ics.
+        attachments: [icsAttachment(event, 'CANCEL', nowMs)],
       });
     case 'interviewer.assigned':
       return renderEmail({
@@ -279,6 +327,9 @@ export function renderBookingEmail(
         intro: [`You have been assigned an interview with ${candidateName}. Here is what is coming up.`],
         note: superseded,
         cta: schedule,
+        links: addToCalendar,
+        attachments: invite,
+        outro: invite ? [ICS_TIP, SIGN_OFF] : [SIGN_OFF],
       });
     default:
       return null;

@@ -37,10 +37,10 @@ duration, the interviewer (or "To be assigned") and a link to the app.
 - At most one or two emoji per email, never in place of meaning. No memes, no confusing slang.
 - Security emails (codes, "someone used your address", invites): clarity first, light tone. The code is big,
   monospaced and near the top; the expiry and the "if this was not you, ignore this" line always stay.
-- Never publish an email address. The footer says "Built by Rahul Adepu" with the GitHub link only.
+- Never publish an email address. The footer is only the "why you got this" line and a link to the app (no credit line).
 - Keep subject prefixes stable (`Interview confirmed`, `Reminder:`, ...): the e2e tests and inbox filters rely on them.
 - Subject is the main point; the preheader is the next most useful fact, never a repeat. At most one exclamation mark. Humour lives in headings and sign-offs, never in facts or instructions.
-- Booking emails: a one-line intro, then the bold details, a CTA with a specific verb, a "Reschedule or cancel" link and at most 3 "How to prepare" bullets. There is no .ics attachment yet, so there is no "Add to calendar" link.
+- Booking emails: a one-line intro, then the bold details, a CTA with a specific verb, a "Reschedule or cancel" link and at most 3 "How to prepare" bullets, plus "Add to calendar" (see below).
 
 ## The layout helper
 
@@ -75,3 +75,22 @@ writes every email as `<name>.html` and `<name>.txt` into that folder. Open the 
    (`routes/notifications.ts`) or to `genericContent` in `system-emails.ts`.
 3. Add it to `allEmails()` in `email-templates.test.ts` (it then gets the escaping, link and text checks).
 4. Add a row to the table above.
+
+## Add to calendar
+
+Emails about a confirmed interview (`booking.confirmed`, `booking.rescheduled`, `interviewer.assigned`) offer three ways to
+save it, built in `api/src/services/calendar.ts` (pure functions, RFC 5545):
+
+| Option                     | How                                                                                           |
+| -------------------------- | --------------------------------------------------------------------------------------------- |
+| **Add to Google Calendar** | Link under the button: opens Google Calendar with title, time and app link filled in.         |
+| **Add to Outlook**         | Link under the button: opens Outlook on the web (outlook.live.com) the same way.              |
+| **invite.ics**             | Attached file for Apple Calendar, Outlook desktop and other apps; includes a 30-minute alert. |
+
+- Candidates see the event as "Mentorship interview with <interviewer>" (or just "Mentorship interview" before one is
+  assigned); interviewers see "Mentorship interview: <candidate>".
+- The file's UID is the booking id. A `booking.cancelled` email attaches `cancel.ics` (METHOD:CANCEL, same UID), which
+  removes the event in apps where it was added from our invite.
+- An email about a booking that has since been moved or cancelled does not offer to add the old time.
+- Attachments go to Resend as base64 (`attachments` on `sendEmail`); the plain-text part lists the links too.
+- Tests: `api/src/services/calendar.test.ts`, `api/src/services/email-templates.test.ts`.
