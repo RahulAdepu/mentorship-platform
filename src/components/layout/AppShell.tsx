@@ -118,9 +118,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* Desktop Sidebar */}
         <aside
           aria-label="Primary sidebar navigation"
-          className="hidden w-64 shrink-0 flex-col border-r border-border bg-surface-elevated md:flex"
+          className="hidden w-64 shrink-0 flex-col border-r border-border/50 bg-surface md:flex"
         >
-          <div className="flex items-center gap-2.5 border-b border-border px-5 py-4">
+          <div className="flex items-center gap-3 px-6 pb-4 pt-7">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-600 text-white">
               <CalendarClock className="h-5 w-5" aria-hidden="true" />
             </div>
@@ -130,7 +130,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           </div>
 
-          <nav className="flex-1 space-y-1 p-3">
+          <nav className="flex-1 space-y-0.5 px-3 py-2">
             {navItems.map((item) => {
               const Icon = item.icon;
               return (
@@ -140,10 +140,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                   end={item.to === '/admin' || item.to === '/interviewer' || item.to === '/candidate'}
                   className={({ isActive }) =>
                     cn(
-                      'flex min-h-[44px] items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-                      isActive
-                        ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200'
-                        : 'text-ink-muted hover:bg-surface-muted hover:text-ink',
+                      'flex min-h-[44px] items-center justify-between gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors',
+                      isActive ? 'bg-surface-muted text-ink' : 'text-ink-muted hover:bg-surface-muted hover:text-ink',
                     )
                   }
                 >
@@ -157,19 +155,19 @@ export function AppShell({ children }: { children: ReactNode }) {
             })}
           </nav>
 
-          <div className="border-t border-border p-4">
+          <div className="p-5">
             <div className="mb-3">
               <p className="truncate text-sm font-semibold text-ink">{user.fullName}</p>
               <p className="truncate text-xs text-ink-muted">{user.email}</p>
-              <div className="mt-1.5">
-                <Badge tone="brand">{ROLE_LABELS[user.role]}</Badge>
+              <div className="mt-2">
+                <Badge tone="neutral">{ROLE_LABELS[user.role]}</Badge>
               </div>
             </div>
             <div className="flex items-center gap-2">
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="sm"
-                className="flex-1"
+                className="-ml-3 flex-1 justify-start"
                 onClick={handleLogout}
                 leftIcon={<LogOut className="h-3.5 w-3.5" aria-hidden="true" />}
               >
@@ -190,7 +188,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* Main Column */}
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Mobile Top Bar */}
-          <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border bg-surface-elevated/95 px-4 py-3 backdrop-blur md:hidden">
+          <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border/50 bg-surface/85 px-4 py-3 backdrop-blur-md md:hidden">
             <div className="flex items-center gap-2">
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600 text-white">
                 <CalendarClock className="h-4 w-4" aria-hidden="true" />
@@ -275,9 +273,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                         onClick={closeMenu}
                         className={({ isActive }) =>
                           cn(
-                            'flex min-h-[44px] items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150',
+                            'flex min-h-[44px] items-center justify-between gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors duration-150',
                             isActive
-                              ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200'
+                              ? 'bg-surface-muted text-ink'
                               : 'text-ink-muted hover:bg-surface-muted hover:text-ink',
                           )
                         }
@@ -306,12 +304,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           )}
 
           {/* Which zone the times are in, with the IST switch */}
-          <div className="border-b border-border bg-surface-elevated/60 px-4 py-2 md:px-8">
+          <div className="px-4 pt-3 md:px-8 md:pt-5">
             <ZoneBar className="mx-auto w-full max-w-6xl" />
           </div>
 
           {/* Page Content */}
-          <main className="mx-auto w-full max-w-6xl flex-1 animate-page-in px-4 py-6 pb-24 md:px-8 md:pb-8">
+          <main className="mx-auto w-full max-w-6xl flex-1 animate-page-in px-4 pb-24 pt-6 md:px-8 md:pb-12 md:pt-8">
             {children}
           </main>
           <SiteFooter className="pb-24 md:pb-5" />
@@ -321,7 +319,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Mobile bottom navigation"
-        className="pb-safe fixed inset-x-0 bottom-0 z-20 flex border-t border-border bg-surface-elevated md:hidden"
+        className="pb-safe fixed inset-x-0 bottom-0 z-20 flex border-t border-border/50 bg-surface/90 backdrop-blur-md md:hidden"
       >
         {mobileBottomItems.map((item) => {
           const Icon = item.icon;
@@ -333,7 +331,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               className={({ isActive }) =>
                 cn(
                   'flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium transition-colors duration-150',
-                  isActive ? 'text-brand-600 dark:text-brand-300' : 'text-ink-muted',
+                  isActive ? 'text-ink' : 'text-ink-muted',
                 )
               }
             >

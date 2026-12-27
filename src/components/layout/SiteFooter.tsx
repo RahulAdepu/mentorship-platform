@@ -14,7 +14,9 @@ const FOOTER_LINKS: Array<{ slug: LegalSlug; label: string }> = [
 /** Copyright line, legal links and developer credit; shown on every page, signed in or not. */
 export function SiteFooter({ className }: { className?: string }) {
   return (
-    <footer className={cn('border-t border-border px-4 py-5 text-xs text-ink-muted md:px-8 print:border-0', className)}>
+    <footer
+      className={cn('border-t border-border/50 px-4 py-6 text-xs text-ink-muted md:px-8 print:border-0', className)}
+    >
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <p>
           © {LEGAL_INFO.copyrightYear} {LEGAL_INFO.owner}. All rights reserved.
