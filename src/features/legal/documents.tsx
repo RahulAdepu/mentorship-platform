@@ -444,14 +444,19 @@ const privacy: LegalSection[] = [
             ],
             ['Abuse-prevention counters', '2 days'],
             [
+              'Database backups',
+              'The last 12 weekly backups (about 3 months), stored privately with Cloudflare; older ones are deleted automatically',
+            ],
+            [
               'Account, profile, bookings and evaluations',
               'While your account is active and the programme runs; deleted or anonymised on request or when no longer needed',
             ],
           ]}
         />
         <P>
-          Deleted data may remain in provider backups for a short period until those backups expire. We may keep a
-          minimal record longer if the law requires it, or to resolve a dispute or prevent abuse.
+          Deleted data may remain in our weekly database backups (up to about 3 months) and in provider backups until
+          those backups expire. We may keep a minimal record longer if the law requires it, or to resolve a dispute or
+          prevent abuse.
         </P>
       </>
     ),

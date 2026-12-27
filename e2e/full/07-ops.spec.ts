@@ -138,4 +138,41 @@ test.describe('Technical operations', () => {
     await shot(page, 'ops-audit-1280');
     await context.close();
   });
+
+  test('backups: the founder runs one now and it is listed; the co-founder can only look', async ({ browser }) => {
+    const { context, page } = await openAs(browser, 'founder', '/ops?tab=backups');
+    await waitForLoaded(page);
+    await expect(page.getByRole('heading', { name: 'Database backups' })).toBeVisible();
+    await expect(page.getByText(/Every Sunday at 04:00 UTC/)).toBeVisible();
+    await page.getByRole('button', { name: 'Run backup now' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Back up the database now?' });
+    await dialog.getByRole('button', { name: 'Run backup' }).click();
+    await expect(page.getByText(/^Backup \d{4}-\d{2}-\d{2}T\d{4}Z (finished|started)/)).toBeVisible();
+    const row = page.getByTestId('backup-row').first();
+    // A large database continues on the cron; wrangler dev here has no cron, so fire it by hand if needed.
+    await expect
+      .poll(
+        async () => {
+          const text = (await row.textContent()) ?? '';
+          if (!text.includes('Incomplete')) return text;
+          await fetch('http://127.0.0.1:8793/cdn-cgi/local/scheduled');
+          await page.reload();
+          await waitForLoaded(page);
+          return (await row.textContent()) ?? '';
+        },
+        { timeout: 30_000 },
+      )
+      .toContain('Complete');
+    await expect(row).toContainText('Manual');
+    await expect(row).toContainText(/\d+ rows · \d+ tables/);
+    await expectNoHorizontalOverflow(page, 'ops backups');
+    await shot(page, 'ops-backups-1280');
+    await context.close();
+
+    const co = await openAs(browser, 'cofounder', '/ops?tab=backups');
+    await waitForLoaded(co.page);
+    await expect(co.page.getByTestId('backup-row').first()).toContainText('Complete');
+    await expect(co.page.getByRole('button', { name: 'Run backup now' })).toHaveCount(0);
+    await co.context.close();
+  });
 });

@@ -23,6 +23,12 @@ import {
 } from './localMerge';
 import type { MergeAccountsPayload, MergePreviewDTO, MergeResultDTO } from '../../../shared/merge';
 import {
+  BACKUP_RETENTION_COUNT,
+  BACKUP_SCHEDULE_TEXT,
+  type BackupListDTO,
+  type BackupStartDTO,
+} from '../../../shared/backups';
+import {
   ACCESS_MESSAGE_MAX,
   ACCESS_REQUEST_STATUSES,
   BULK_DECIDE_MAX,
@@ -776,6 +782,25 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
         'INTEGRATION_FAILED',
         'Local demo mode never sends email or calendar events. Use the Worker API (VITE_API_MODE=d1) to deliver them.',
       ),
+    );
+  }
+
+  /** Local demo mode has no database to back up; it says so (the Backups tab shows "not configured"). */
+  listBackups(token: string): Promise<ApiResult<BackupListDTO>> {
+    return this.guarded(token, 'ops.backups_view', () => ({
+      configured: false,
+      environment: 'local demo',
+      schedule: BACKUP_SCHEDULE_TEXT,
+      retentionCount: BACKUP_RETENTION_COUNT,
+      encryption: false,
+      current: null,
+      backups: [],
+    }));
+  }
+
+  runBackup(token: string): Promise<ApiResult<BackupStartDTO>> {
+    return this.guarded(token, 'ops.backups_run', () =>
+      fail('CONFLICT', 'Local demo mode has no database to back up. Use the Worker API (VITE_API_MODE=d1).'),
     );
   }
 

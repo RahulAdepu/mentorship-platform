@@ -29,6 +29,9 @@ import type {
 import type { UpdateMyProfilePayload, UserProfileDTO } from '../../shared/profile';
 import type { AuditSeverity } from '../../shared/audit-severity';
 import type { MergeAccountsPayload, MergePreviewDTO, MergeResultDTO } from '../../shared/merge';
+import type { BackupListDTO, BackupStartDTO } from '../../shared/backups';
+
+export type { BackupListDTO, BackupRunDTO, BackupStartDTO, BackupSummaryDTO } from '../../shared/backups';
 
 export type {
   MergeAccountsPayload,
@@ -518,6 +521,10 @@ export interface ApiAdapter {
   listNotifications(token: string): Promise<ApiResult<NotificationDTO[]>>;
   retryNotification(token: string, notificationId: string): Promise<ApiResult<NotificationDTO>>;
   processNotifications(token: string): Promise<ApiResult<{ sent: number; failed: number }>>;
+
+  // Database backups (docs/BACKUPS.md): admins list, the Founder starts one
+  listBackups(token: string): Promise<ApiResult<BackupListDTO>>;
+  runBackup(token: string): Promise<ApiResult<BackupStartDTO>>;
 
   // Phase 10 â€” Reporting
   getReport(token: string, payload: ReportRangePayload): Promise<ApiResult<ReportDTO>>;

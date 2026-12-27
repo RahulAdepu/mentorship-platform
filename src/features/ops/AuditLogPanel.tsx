@@ -31,6 +31,7 @@ const AREA_LABEL: Record<string, string> = {
   demos: 'Demos',
   changeRequests: 'Change requests',
   retention: 'Housekeeping',
+  ops: 'Backups',
 };
 
 /** "users.updateRole" -> "Update role". */

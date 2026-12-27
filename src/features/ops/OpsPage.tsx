@@ -29,14 +29,16 @@ import {
 import { useNotifications, useRetryNotification, useProcessNotifications } from '@/hooks/useNotifications';
 import { useUsers } from '@/hooks/useUsers';
 import { AuditLogPanel } from './AuditLogPanel';
+import { BackupsPanel } from './BackupsPanel';
+import { hasPermission } from '@/lib/rbac';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { CHANGE_REQUEST_TRANSITIONS } from '@/lib/evaluations';
 import { istDateMinutesToUtcIso, parseHHMMToMinutes } from '@/lib/scheduling';
 import { isSafeHttpUrl } from '@/lib/validators';
 import type { ChangeRequestDTO, ChangeRequestPriority, TechnicalDemoDTO } from '@/types/domain';
 
-type Tab = 'changes' | 'demos' | 'notifications' | 'audit';
-const TABS: Tab[] = ['changes', 'demos', 'notifications', 'audit'];
+type Tab = 'changes' | 'demos' | 'notifications' | 'audit' | 'backups';
+const TABS: Tab[] = ['changes', 'demos', 'notifications', 'audit', 'backups'];
 type Dialog =
   | { kind: 'newChange' }
   | { kind: 'editChange'; change: ChangeRequestDTO }
@@ -59,9 +61,11 @@ const DIALOG_TITLES: Record<Dialog['kind'], string> = {
 
 export function OpsPage() {
   const { zone } = useDisplayZone();
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const [params, setParams] = useSearchParams();
-  const tab = TABS.find((t) => t === params.get('tab')) ?? 'changes';
+  const canViewBackups = user ? hasPermission(user.role, 'ops.backups_view') : false;
+  const canRunBackups = user ? hasPermission(user.role, 'ops.backups_run') : false;
+  const tab = TABS.find((t) => t === params.get('tab') && (t !== 'backups' || canViewBackups)) ?? 'changes';
 
   const changesQuery = useChangeRequests(token);
   const demosQuery = useDemos(token);
@@ -83,8 +87,14 @@ export function OpsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // The audit tab loads (and reports errors) inside AuditLogPanel.
-  const tabQuery = { changes: changesQuery, demos: demosQuery, notifications: notificationsQuery, audit: null }[tab];
+  // The audit and backups tabs load (and report errors) inside their panels.
+  const tabQuery = {
+    changes: changesQuery,
+    demos: demosQuery,
+    notifications: notificationsQuery,
+    audit: null,
+    backups: null,
+  }[tab];
   const isLoading = tabQuery?.isLoading ?? false;
   const loadError = tabQuery?.error ?? null;
   const anyMutating =
@@ -176,7 +186,7 @@ export function OpsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Technical operations"
-        description="Change requests, team demos, message delivery and the audit trail."
+        description="Change requests, team demos, message delivery, the audit trail and database backups."
       />
 
       {!dialog && error && <Alert tone="error">{error}</Alert>}
@@ -201,6 +211,7 @@ export function OpsPage() {
                 count: notifications.filter((n) => n.status !== 'SENT').length,
               },
               { value: 'audit', label: 'Audit trail' },
+              ...(canViewBackups ? [{ value: 'backups' as const, label: 'Backups' }] : []),
             ]}
           />
 
@@ -404,6 +415,7 @@ export function OpsPage() {
           )}
 
           {tab === 'audit' && <AuditLogPanel token={token} zone={zone} names={names} />}
+          {tab === 'backups' && <BackupsPanel token={token} zone={zone} canRun={canRunBackups} />}
         </>
       )}
 

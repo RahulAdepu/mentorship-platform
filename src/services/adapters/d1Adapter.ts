@@ -75,6 +75,7 @@ import type {
   VerifyAccessCodePayload,
 } from '@/services/contract';
 import type { MergeAccountsPayload, MergePreviewDTO, MergeResultDTO } from '../../../shared/merge';
+import type { BackupListDTO, BackupStartDTO } from '../../../shared/backups';
 
 let warnedInvalidBaseUrl = false;
 
@@ -444,6 +445,14 @@ export class D1ApiAdapter implements ApiAdapter {
   }
   processNotifications(_token: string) {
     return this.post<{ sent: number; failed: number }>('/api/notifications/process');
+  }
+
+  // Backups (docs/BACKUPS.md)
+  listBackups(_token: string) {
+    return this.get<BackupListDTO>('/api/ops/backups');
+  }
+  runBackup(_token: string) {
+    return this.post<BackupStartDTO>('/api/ops/backups');
   }
 
   // â”€â”€ Reports â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

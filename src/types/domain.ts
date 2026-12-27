@@ -401,4 +401,6 @@ export type Permission =
   | 'reports.export'
   | 'audit.view'
   | 'notifications.manage'
-  | 'users.merge';
+  | 'users.merge'
+  | 'ops.backups_view'
+  | 'ops.backups_run';

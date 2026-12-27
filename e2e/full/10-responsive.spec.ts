@@ -46,6 +46,7 @@ const PAGES: Array<{ user: UserKey; routes: string[] }> = [
       '/ops?tab=demos',
       '/ops?tab=notifications',
       '/ops?tab=audit',
+      '/ops?tab=backups',
       '/reports',
       '/profile',
     ],

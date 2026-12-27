@@ -35,6 +35,9 @@ const PERMISSION_MAP: Record<Permission, readonly Role[]> = {
   'notifications.manage': ['FOUNDER', 'CO_FOUNDER'],
   // Merging two accounts (docs/ACCOUNT_MERGE.md): Founder only, irreversible.
   'users.merge': ['FOUNDER'],
+  // Database backups (docs/BACKUPS.md): admins see them; only the Founder starts one by hand.
+  'ops.backups_view': ['FOUNDER', 'CO_FOUNDER'],
+  'ops.backups_run': ['FOUNDER'],
 };
 
 export function hasPermission(role: Role, permission: Permission): boolean {
