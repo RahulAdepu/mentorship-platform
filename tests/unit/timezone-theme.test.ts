@@ -31,4 +31,15 @@ describe('dark mode preference', () => {
     expect(document.documentElement.classList.contains('dark')).toBe(false);
     expect(readStoredDarkMode()).toBe(false);
   });
+
+  it('keeps the browser bar colour in step with the theme', () => {
+    const meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    document.head.appendChild(meta);
+    applyDarkMode(true);
+    expect(meta.content).toBe('#181715');
+    applyDarkMode(false);
+    expect(meta.content).toBe('#ffffff');
+    meta.remove();
+  });
 });

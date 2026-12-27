@@ -4,80 +4,84 @@
 
 @layer base {
   :root {
-    /* ── Existing custom variables ── */
-    --color-surface: #f8fafc;
-    --color-surface-muted: #f1f5f9;
+    /* ── App colours (Highseat palette: warm stone neutrals) ── */
+    --color-surface: #fbfaf9;
+    --color-surface-muted: #f6f5f3;
     --color-surface-elevated: #ffffff;
-    --color-ink: #0f172a;
-    --color-ink-muted: #475569;
-    --color-border: #e2e8f0;
+    --color-ink: #1a1815;
+    --color-ink-secondary: #423f3b;
+    --color-ink-muted: #6c6863;
+    --color-border: #dddad6;
+    --color-focus: #0077ec;
     color-scheme: light;
 
-    /* ── shadcn/ui CSS variables (slate base) ── */
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    /* ── shadcn/ui tokens (same palette, as HSL) ── */
+    --background: 30 20% 98%;
+    --foreground: 36 10.6% 9.2%;
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 36 10.6% 9.2%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 243 75% 59%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    /* red-600: white text on it passes WCAG AA (4.8:1); the old red-500 was 3.8:1. */
-    --destructive: 0 72.2% 50.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 243 75% 59%;
+    --popover-foreground: 36 10.6% 9.2%;
+    /* Brand blue #1e71ac; off-white text on it (5.0:1). */
+    --primary: 204.9 70.3% 39.6%;
+    --primary-foreground: 30 20% 98%;
+    --secondary: 45 12.5% 93.7%;
+    --secondary-foreground: 36 10.6% 9.2%;
+    --muted: 45 12.5% 93.7%;
+    --muted-foreground: 33.3 4.3% 40.6%;
+    --accent: 45 12.5% 93.7%;
+    --accent-foreground: 36 10.6% 9.2%;
+    --destructive: 1.5 49% 46.9%;
+    --destructive-foreground: 30 20% 98%;
+    --border: 34.3 9.3% 85.3%;
+    --input: 34.3 9.3% 85.3%;
+    --ring: 209.7 100% 46.3%;
     --radius: 0.5rem;
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
+    --chart-1: 204.9 70.3% 39.6%;
+    --chart-2: 180.5 96.9% 24.9%;
+    --chart-3: 248.4 32.5% 52.4%;
+    --chart-4: 31.9 97.5% 31.8%;
+    --chart-5: 140.2 59% 31.6%;
   }
 
   .dark {
-    /* ── Existing custom variables ── */
-    --color-surface: #0b1120;
-    --color-surface-muted: #111827;
-    --color-surface-elevated: #1e293b;
-    --color-ink: #f8fafc;
-    --color-ink-muted: #94a3b8;
-    --color-border: #334155;
+    /* ── App colours (Highseat palette: warm stone neutrals) ── */
+    --color-surface: #11100f;
+    --color-surface-muted: #1f1e1c;
+    --color-surface-elevated: #181715;
+    --color-ink: #efeeec;
+    --color-ink-secondary: #cccac7;
+    --color-ink-muted: #9b9893;
+    --color-border: #3a3834;
+    --color-focus: #59a6ff;
     color-scheme: dark;
 
-    /* ── shadcn/ui CSS variables (slate dark) ── */
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 243 75% 59%;
-    /* White on the indigo primary (5.9:1); the old dark navy on indigo was under 3:1. */
-    --primary-foreground: 210 40% 98%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 243 75% 59%;
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
+    /* ── shadcn/ui tokens (same palette, as HSL) ── */
+    --background: 30 6.3% 6.3%;
+    --foreground: 40 8.6% 93.1%;
+    --card: 40 6.7% 8.8%;
+    --card-foreground: 40 8.6% 93.1%;
+    --popover: 40 6.7% 8.8%;
+    --popover-foreground: 40 8.6% 93.1%;
+    /* Brand blue #67a5d9; dark text on the light blue (7.2:1). */
+    --primary: 207.4 60% 62.7%;
+    --primary-foreground: 30 6.3% 6.3%;
+    --secondary: 45 5.7% 13.7%;
+    --secondary-foreground: 40 8.6% 93.1%;
+    --muted: 45 5.7% 13.7%;
+    --muted-foreground: 37.5 3.8% 59.2%;
+    --accent: 45 5.7% 13.7%;
+    --accent-foreground: 40 8.6% 93.1%;
+    --destructive: 4.1 51.5% 66.9%;
+    --destructive-foreground: 30 6.3% 6.3%;
+    --border: 40 5.5% 21.6%;
+    --input: 40 5.5% 21.6%;
+    --ring: 212.2 100% 67.5%;
+    --chart-1: 207.4 60% 62.7%;
+    --chart-2: 181.6 47.5% 47.8%;
+    --chart-3: 246.1 47.6% 71.6%;
+    --chart-4: 28.4 51.9% 57.6%;
+    --chart-5: 132.9 29.1% 56.3%;
   }
 
   * {
@@ -104,7 +108,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid #4f46e5;
+    outline: 2px solid var(--color-focus);
     outline-offset: 2px;
   }
 }

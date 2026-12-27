@@ -14,19 +14,59 @@ export default {
     },
     extend: {
       colors: {
-        /* ── Existing custom colors ── */
+        /* Highseat palette. brand = their blue (600 = #1e71ac light brand, 400 = #67a5d9 dark brand);
+           red / emerald / amber are remapped to their danger / success / warning tones. */
         brand: {
-          50: '#eef2ff',
-          100: '#e0e7ff',
-          200: '#c7d2fe',
-          300: '#a5b4fc',
-          400: '#818cf8',
-          500: '#6366f1',
-          600: '#4f46e5',
-          700: '#4338ca',
-          800: '#3730a3',
-          900: '#312e81',
-          950: '#1e1b4b',
+          50: '#eef5fb',
+          100: '#d8ebfb',
+          200: '#b9d9f4',
+          300: '#92c4ee',
+          400: '#67a5d9',
+          500: '#3b88c3',
+          600: '#1e71ac',
+          700: '#045c93',
+          800: '#0b4a73',
+          900: '#12324a',
+          950: '#1a2834',
+        },
+        red: {
+          50: '#fdf0ee',
+          100: '#fce1de',
+          200: '#f5c3bf',
+          300: '#edaaa4',
+          400: '#d6857f',
+          500: '#c4605c',
+          600: '#b2403d',
+          700: '#9a2929',
+          800: '#7e2222',
+          900: '#4d2725',
+          950: '#34211f',
+        },
+        emerald: {
+          50: '#edf7ef',
+          100: '#dbeede',
+          200: '#b9dcc0',
+          300: '#99cda3',
+          400: '#6fb07d',
+          500: '#3f9457',
+          600: '#218041',
+          700: '#026a2e',
+          800: '#035625',
+          900: '#1f3a26',
+          950: '#1c2b1f',
+        },
+        amber: {
+          50: '#fcf2ea',
+          100: '#f8e4d5',
+          200: '#efc9a8',
+          300: '#e4b389',
+          400: '#cb905b',
+          500: '#b8722c',
+          600: '#a05602',
+          700: '#844500',
+          800: '#6c3900',
+          900: '#4a2c14',
+          950: '#312317',
         },
         surface: {
           DEFAULT: 'var(--color-surface)',
@@ -35,6 +75,7 @@ export default {
         },
         ink: {
           DEFAULT: 'var(--color-ink)',
+          secondary: 'var(--color-ink-secondary)',
           muted: 'var(--color-ink-muted)',
         },
 
@@ -84,7 +125,7 @@ export default {
         sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
       },
       boxShadow: {
-        card: '0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.08)',
+        card: '0 1px 2px rgba(26, 24, 21, 0.05), 0 1px 3px rgba(26, 24, 21, 0.08)',
       },
       borderRadius: {
         lg: 'var(--radius)',
