@@ -71,6 +71,9 @@ export class Client {
   post<T = any>(path: string, body?: unknown, opts?: RequestOptions) {
     return this.req<T>('POST', path, body, opts);
   }
+  put<T = any>(path: string, body?: unknown, opts?: RequestOptions) {
+    return this.req<T>('PUT', path, body, opts);
+  }
   patch<T = any>(path: string, body?: unknown, opts?: RequestOptions) {
     return this.req<T>('PATCH', path, body, opts);
   }
@@ -164,7 +167,17 @@ export async function signIn(email: string, timezone = 'Asia/Kolkata'): Promise<
   const session = okData(await client.post('/auth/verify-otp', { email, code, timezone }));
   if (!client.cookie) throw new Error(`no session cookie for ${email}`);
   client.user = session.user;
+  // Candidates choose a username before booking (docs/USERNAMES.md): one from the email's local part.
+  if (session.user?.role === 'CANDIDATE' && !session.user.username) {
+    client.user = okData(await client.put('/api/me/username', { username: usernameFor(email) }));
+  }
   return client;
+}
+
+/** A valid username from an address: letters, digits and _, starting with a letter, at most 20. */
+function usernameFor(email: string): string {
+  const base = email.split('@')[0]!.replace(/[^A-Za-z0-9_]/g, '_');
+  return (/^[A-Za-z]/.test(base) ? base : `u${base}`).slice(0, 20).padEnd(3, '_');
 }
 
 // ── Local D1 (simulating the passage of time) ───────────────────────────────
@@ -325,6 +338,11 @@ export const SHAPES = {
     currentSlotLabel: 'string',
     targetSlotId: 'string|null',
     targetSlotLabel: 'string|null',
+    currentSlotStartUtc: 'string|null',
+    currentSlotEndUtc: 'string|null',
+    targetSlotStartUtc: 'string|null',
+    targetSlotEndUtc: 'string|null',
+    kind: 'string',
     reason: 'string',
     status: 'string',
     reviewNote: 'string',

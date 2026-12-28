@@ -141,6 +141,8 @@ describe('Users page', () => {
     type('Search', 'DEV.PATEL');
     await waitFor(() => expect(screen.queryByLabelText('Role for interviewer@example.com')).not.toBeInTheDocument());
     expect(screen.getByLabelText('Role for dev.patel@example.com')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Username' })).toBeInTheDocument();
+    expect(within(rowFor('dev.patel@example.com')).getByText('@dev_patel')).toBeInTheDocument();
 
     type('Search', 'nobody-matches-this');
     expect(await screen.findByText('No matching users')).toBeInTheDocument();

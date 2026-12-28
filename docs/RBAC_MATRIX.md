@@ -27,8 +27,9 @@ All authorization MUST be enforced server-side using the session-resolved `user.
 | `results.view_own`         |   Yes   |    Yes     | Own submitted | Own published | Candidate: `isPublished === true` and own booking           |
 | `waitlist.manage_all`      |   Yes   |    Yes     |      No       |      No       | Admin only                                                  |
 | `waitlist.join_self`       |   Yes   |    Yes     |      No       |      Yes      | Candidate: own `candidateId` only                           |
-| `switch_requests.approve`  |   Yes   |    Yes     |      No       |      No       | Admin approves; counterparty can consent                    |
+| `switch_requests.approve`  |   Yes   |    Yes     |      No       |      No       | Admin requests only; swaps are read-only                    |
 | `switch_requests.create`   |   Yes   |    Yes     |      No       |      Yes      | Requester must own `requesterBookingId`                     |
+| `switch_requests.respond`  |   Yes   |    Yes     |      No       |      Yes      | Accept/decline a swap; must own `counterpartyBookingId`     |
 | `ops.cr_manage`            |   Yes   |    Yes     |      No       |      No       | Admin only                                                  |
 | `ops.demos_manage`         |   Yes   |    Yes     | View assigned |      No       | Admin manages; Interviewer sees assigned demos              |
 | `reports.export`           |   Yes   |    Yes     |      No       |      No       | Formula-safe CSV export, audited                            |

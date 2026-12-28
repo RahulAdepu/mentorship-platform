@@ -20,20 +20,21 @@ Merged accounts disappear from the Users list, counts and search. Tick **Show me
 
 Every column that references `users(id)` has a rule in `USER_FK_RULES` (`api/src/services/merge.ts`). A test (`api/src/services/merge-fk-coverage.test.ts`) reads the schema (`pragma_foreign_key_list`) and fails if a migration adds a users foreign key without a rule, so a new table cannot silently keep data on a merged-away account.
 
-| Data                                                                                 | What happens                                                                               |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| Bookings (as candidate and as interviewer), including past and cancelled ones        | Moved (after clashes are resolved, see below)                                              |
-| Scorecards written / published (`evaluations.interviewer_id`, `published_by`)        | Moved                                                                                      |
-| Waitlist entries, slot switch requests (requester, reviewer)                         | Moved                                                                                      |
-| Slot assignments (`slot_interviewers`)                                               | Moved; a slot both accounts were assigned to keeps one assignment                          |
-| Change requests (requested by / assigned to), demos presented, demo attendee lists   | Moved (attendee lists are de-duplicated)                                                   |
-| Access requests (the account a request created, who decided it)                      | Moved                                                                                      |
-| Profile                                                                              | Moved if only the duplicate has one; merged field by field if both have one                |
-| Sign-in aliases the duplicate already had (from an earlier merge)                    | Moved                                                                                      |
-| Duplicate's sessions                                                                 | Revoked (signed out everywhere); the rows stay on the duplicate as history                 |
-| Duplicate's pending sign-in codes                                                    | Deleted                                                                                    |
-| Kept account's sessions, name, role, status, time zone                               | Unchanged                                                                                  |
-| Audit entries, `system_settings.updated_by`, queued notifications to the old address | Unchanged (history is never rewritten; queued emails still go to the person's old mailbox) |
+| Data                                                                                 | What happens                                                                                     |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Bookings (as candidate and as interviewer), including past and cancelled ones        | Moved (after clashes are resolved, see below)                                                    |
+| Scorecards written / published (`evaluations.interviewer_id`, `published_by`)        | Moved                                                                                            |
+| Waitlist entries, slot switch requests (requester, reviewer)                         | Moved                                                                                            |
+| Slot assignments (`slot_interviewers`)                                               | Moved; a slot both accounts were assigned to keeps one assignment                                |
+| Change requests (requested by / assigned to), demos presented, demo attendee lists   | Moved (attendee lists are de-duplicated)                                                         |
+| Access requests (the account a request created, who decided it)                      | Moved                                                                                            |
+| Profile                                                                              | Moved if only the duplicate has one; merged field by field if both have one                      |
+| Username ([USERNAMES.md](USERNAMES.md))                                              | The kept account's survives; if it has none it takes the duplicate's. The duplicate's is cleared |
+| Sign-in aliases the duplicate already had (from an earlier merge)                    | Moved                                                                                            |
+| Duplicate's sessions                                                                 | Revoked (signed out everywhere); the rows stay on the duplicate as history                       |
+| Duplicate's pending sign-in codes                                                    | Deleted                                                                                          |
+| Kept account's sessions, name, role, status, time zone                               | Unchanged                                                                                        |
+| Audit entries, `system_settings.updated_by`, queued notifications to the old address | Unchanged (history is never rewritten; queued emails still go to the person's old mailbox)       |
 
 The duplicate row itself is **never deleted** (history still points at it). It is retired: `status = SUSPENDED`, `merged_into_id = <kept id>`, `merged_at`, and its email is replaced by the tombstone `merged+<id>@invalid.local`, which frees the real address.
 
@@ -44,7 +45,7 @@ The duplicate row itself is **never deleted** (history still points at it). It i
 | Both hold a confirmed booking in the **same slot**                                | The duplicate's booking is cancelled                                                                                             |
 | Both hold confirmed, upcoming bookings at **overlapping times** (different slots) | The duplicate's booking is cancelled                                                                                             |
 | Moving would exceed **Max active bookings per candidate** (Settings)              | The kept account's bookings stay; the duplicate's earliest ones fill the remaining room; the rest are cancelled                  |
-| An open **slot switch request** depends on a booking the merge cancels            | The switch request is cancelled                                                                                                  |
+| An open **slot switch request** involves a booking the merge cancels              | A request made from that booking is cancelled; a swap asked of it expires                                                        |
 | Both are **on the waitlist** for the same Saturday                                | The duplicate's entry is cancelled                                                                                               |
 | Both are **assigned to the same slot**                                            | The duplicate's assignment is dropped                                                                                            |
 | A booking has one account as candidate and the other as interviewer               | Warning only; kept as is (assign another interviewer from Bookings)                                                              |

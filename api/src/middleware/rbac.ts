@@ -18,6 +18,8 @@ const PERMISSION_MAP: Record<Permission, Role[]> = {
   'waitlist.join_self': ['FOUNDER', 'CO_FOUNDER', 'CANDIDATE'],
   'switch_requests.approve': ['FOUNDER', 'CO_FOUNDER'],
   'switch_requests.create': ['FOUNDER', 'CO_FOUNDER', 'CANDIDATE'],
+  // Accept or decline a peer swap asked of your own booking (docs/SLOT_SWAPS.md).
+  'switch_requests.respond': ['FOUNDER', 'CO_FOUNDER', 'CANDIDATE'],
   'ops.cr_manage': ['FOUNDER', 'CO_FOUNDER'],
   'ops.demos_manage': ['FOUNDER', 'CO_FOUNDER', 'INTERVIEWER'],
   'reports.export': ['FOUNDER', 'CO_FOUNDER'],

@@ -35,5 +35,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./tests/setup.ts'],
     css: false,
+    // Above the 5s asyncUtilTimeout in tests/setup.ts, so a missing element fails with its own message.
+    testTimeout: 15000,
   },
 });

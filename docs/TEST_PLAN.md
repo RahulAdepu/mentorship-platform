@@ -43,6 +43,7 @@ None of the suites talk to Resend, Google or remote D1. Real email delivery is c
 | `11-profile.spec.ts`                 | My profile                                                                                         |
 | `12-access-requests.spec.ts`         | Access requests from the login page and the admin review screen                                    |
 | `13-account-merge.spec.ts`           | Merging two accounts; the old email then signs in to the kept account                              |
+| `14-slot-swaps.spec.ts`              | Swapping slots between candidates ([Slot swaps](SLOT_SWAPS.md))                                    |
 
 ### API e2e suites (`api-e2e/`)
 

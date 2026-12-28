@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { getHomeRouteForRole } from '@/lib/rbac';
 import type { Role } from '@/types/domain';
 import { useAuth } from '@/features/auth/AuthContext';
+import { ChooseUsernamePage } from '@/features/profile/ChooseUsernamePage';
 
 export function ProtectedRoute({ allowedRoles, children }: { allowedRoles?: readonly Role[]; children: ReactNode }) {
   const { user, isLoading, isAuthenticated } = useAuth();
@@ -19,6 +20,11 @@ export function ProtectedRoute({ allowedRoles, children }: { allowedRoles?: read
 
   if (!isAuthenticated || !user) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+  }
+
+  // A candidate chooses a username before anything else (docs/USERNAMES.md). Staff are never asked.
+  if (user.role === 'CANDIDATE' && !user.username) {
+    return <ChooseUsernamePage />;
   }
 
   if (allowedRoles && !allowedRoles.includes(user.role)) {

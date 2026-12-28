@@ -11,6 +11,15 @@ import {
 } from '@/lib/scheduling';
 import { validateRubric } from '@/lib/evaluations';
 import { auditSeverityOf } from '../../../shared/audit-severity';
+import {
+  USERNAME_REQUIRED_MESSAGE,
+  USERNAME_TAKEN_MESSAGE,
+  formatHandle,
+  normalizeUsername,
+  USERNAME_CHANGE_DAYS,
+  usernameTooSoonMessage,
+  validateUsername,
+} from '../../../shared/username';
 import { chooseInterviewer } from '../../../shared/auto-assign';
 import { rangesOverlap } from '../../../shared/interviewers';
 import { SLOT_BOOKED_MESSAGE, formatIstRange, validateSlotTimeEdit } from '../../../shared/slot-edit';
@@ -52,6 +61,7 @@ import type {
   RequestOtpPayload,
   RequestOtpResponse,
   RescheduleBookingPayload,
+  RespondSwapPayload,
   TransferOwnershipPayload,
   UpdateSelfProfilePayload,
   SyncTimezonePayload,
@@ -61,6 +71,27 @@ import type {
   UpdateUserStatusPayload,
   VerifyOtpPayload,
 } from '@/services/contract';
+
+/** Same words as the Worker (api/src/services/switch-requests.ts, api/src/routes/bookings.ts). */
+const ALREADY_ANSWERED_MESSAGE = 'This request was already answered or withdrawn.';
+const SWAP_CHANGED_MESSAGE = 'One of the bookings changed. Refresh and try again.';
+const SWAP_WINDOW_CLOSED_NOTE = 'The swap window closed.';
+const SWAP_BOOKING_CHANGED_NOTE = 'The other booking changed.';
+
+/**
+ * Mirrors assertSwappableSlots in the Worker: both slots must be OPEN or FULL (not BLOCKED) and have
+ * one seat (a legacy multi-seat slot shrinks as a seat is released, so it cannot be refilled).
+ */
+function swapSlotRefusal(...slots: Array<InterviewSlotRecord | undefined>): string | null {
+  if (slots.some((s) => !s || (s.status !== 'OPEN' && s.status !== 'FULL'))) {
+    return "That slot can't be swapped right now.";
+  }
+  if (slots.some((s) => Number(s!.capacity) > 1)) return "This slot can't be swapped; ask an administrator.";
+  return null;
+}
+
+export const isOpenSwitch = (r: SlotSwitchRequestRecord): boolean =>
+  r.status === 'PENDING' || r.status === 'COUNTERPARTY_ACCEPTED';
 
 interface StoredChallenge {
   email: string;
@@ -125,6 +156,7 @@ const SEED_USERS: UserDTO[] = [
     timezone: 'America/New_York',
     timezoneSource: 'manual',
     lastLoginAt: null,
+    username: 'ananya_v',
   },
   {
     id: 'usr_candidate_02',
@@ -136,6 +168,20 @@ const SEED_USERS: UserDTO[] = [
     timezone: 'Europe/London',
     timezoneSource: 'manual',
     lastLoginAt: null,
+    username: 'dev_patel',
+  },
+  // Has not chosen a username yet: signs in to the "Choose your username" screen (docs/USERNAMES.md).
+  {
+    id: 'usr_candidate_03',
+    email: 'kavya.rao@example.com',
+    fullName: 'Kavya Rao',
+    role: 'CANDIDATE',
+    emailVerified: false,
+    status: 'INVITED',
+    timezone: 'Asia/Kolkata',
+    timezoneSource: 'default',
+    lastLoginAt: null,
+    username: null,
   },
 ];
 
@@ -162,6 +208,17 @@ export function sanitizeName(raw: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 100);
+}
+
+/** Switch reasons and review notes: the Worker's sanitize(value, 300) (api/src/lib/validate.ts). */
+export function sanitizeNote(raw: string): string {
+  return (
+    String(raw ?? '')
+      // eslint-disable-next-line no-control-regex -- stripping ASCII control characters is the point
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+      .trim()
+      .slice(0, 300)
+  );
 }
 
 /**
@@ -226,7 +283,7 @@ export abstract class LocalCoreAdapter {
       endUtc: '2026-12-12T05:30:00.000Z',
       durationMin: 60,
       bufferMin: 15,
-      capacity: 2,
+      capacity: 1,
       bookedCount: 1,
       assignedInterviewerIds: ['usr_interviewer_01'],
       slotType: 'INTERVIEW',
@@ -386,7 +443,9 @@ export abstract class LocalCoreAdapter {
     this.slots.set(slot.id, {
       ...slot,
       bookedCount: nextCount,
-      status: nextCount >= slot.capacity ? 'FULL' : 'OPEN',
+      // As the Worker's triggers: only OPEN/FULL follow the seat count; a blocked slot stays blocked.
+      status:
+        slot.status === 'OPEN' || slot.status === 'FULL' ? (nextCount >= slot.capacity ? 'FULL' : 'OPEN') : slot.status,
       updatedAt: ts,
       version: slot.version + 1,
     });
@@ -457,6 +516,49 @@ export abstract class LocalCoreAdapter {
     return updated;
   }
 
+  private setSwitchStatus(
+    r: SlotSwitchRequestRecord,
+    patch: Partial<SlotSwitchRequestRecord>,
+  ): SlotSwitchRequestRecord {
+    const updated = { ...r, ...patch, updatedAt: new Date().toISOString(), version: r.version + 1 };
+    this.switchRequests.set(updated.id, updated);
+    return updated;
+  }
+
+  /** A swap closes at the earlier of the two slots' booking cut-offs; admin requests never expire. */
+  private swapExpiresAt(r: SlotSwitchRequestRecord): string | null {
+    if (!r.counterpartyBookingId) return null;
+    const own = this.slots.get(this.bookings.get(r.requesterBookingId)?.slotId ?? '')?.bookingDeadlineUtc;
+    const target = this.slots.get(r.targetSlotId ?? '')?.bookingDeadlineUtc;
+    const deadlines = [own, target].filter((d): d is string => !!d);
+    return deadlines.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
+  }
+
+  /** Records open swaps past their window as EXPIRED. Run before reading or changing switch requests. */
+  protected expireLapsedSwaps(): void {
+    for (const r of this.switchRequests.values()) {
+      const expiresAt = isOpenSwitch(r) ? this.swapExpiresAt(r) : null;
+      if (expiresAt && Date.now() > Date.parse(expiresAt)) {
+        this.setSwitchStatus(r, { status: 'EXPIRED', reviewNote: SWAP_WINDOW_CLOSED_NOTE });
+      }
+    }
+  }
+
+  /**
+   * A booking that is cancelled, moved or finished closes every open request involving it: its own
+   * become CANCELLED, swaps asked of it EXPIRED (api/src/services/switch-requests.ts).
+   */
+  protected closeOpenRequests(bookingId: string): void {
+    this.expireLapsedSwaps();
+    for (const r of this.switchRequests.values()) {
+      if (!isOpenSwitch(r)) continue;
+      if (r.requesterBookingId === bookingId) this.setSwitchStatus(r, { status: 'CANCELLED' });
+      else if (r.counterpartyBookingId === bookingId) {
+        this.setSwitchStatus(r, { status: 'EXPIRED', reviewNote: SWAP_BOOKING_CHANGED_NOTE });
+      }
+    }
+  }
+
   /** Ends a confirmed booking, frees its seat and closes switch requests that depended on it. */
   protected closeBooking(
     booking: LocalBookingRecord,
@@ -475,19 +577,20 @@ export abstract class LocalCoreAdapter {
     const slot = this.slots.get(booking.slotId);
     if (slot) {
       const nextCount = Math.max(0, slot.bookedCount - 1);
+      // A legacy multi-seat slot gives up the released seat (mirrors migration 0013's trigger).
+      const capacity = slot.capacity > 1 ? Math.max(1, nextCount) : slot.capacity;
+      let status = slot.status;
+      if (status === 'OPEN' || status === 'FULL') status = nextCount >= capacity ? 'FULL' : 'OPEN';
       this.slots.set(slot.id, {
         ...slot,
+        capacity,
         bookedCount: nextCount,
-        status: slot.status === 'FULL' && nextCount < slot.capacity ? 'OPEN' : slot.status,
+        status,
         updatedAt: ts,
         version: slot.version + 1,
       });
     }
-    for (const r of this.switchRequests.values()) {
-      if (r.requesterBookingId === booking.id && (r.status === 'PENDING' || r.status === 'COUNTERPARTY_ACCEPTED')) {
-        this.switchRequests.set(r.id, { ...r, status: 'CANCELLED', updatedAt: ts, version: r.version + 1 });
-      }
-    }
+    this.closeOpenRequests(booking.id);
     return closed;
   }
 
@@ -548,7 +651,7 @@ export abstract class LocalCoreAdapter {
       ...(includeCandidateName && user ? { candidateName: user.fullName } : {}),
       targetDateIst: w.targetDateIst,
       preferredSlotId: w.preferredSlotId,
-      preferredSlotLabel: slot ? `${slot.dateIst} Ã‚Â· ${slot.label}` : null,
+      preferredSlotLabel: slot ? `${slot.dateIst} · ${slot.label}` : null,
       status: this.waitlistStatus(w),
       position: this.waitlistPosition(w),
       offerExpiresAt: w.offerExpiresAt,
@@ -556,23 +659,51 @@ export abstract class LocalCoreAdapter {
     };
   }
 
-  protected toSwitchRequestDTO(r: SlotSwitchRequestRecord, includeRequesterName: boolean): SlotSwitchRequestDTO {
+  /** Mirrors the Worker: only the requester and admins receive the requester's ids. */
+  protected toSwitchRequestDTO(
+    r: SlotSwitchRequestRecord,
+    viewer: UserDTO,
+    includeRequesterName = false,
+  ): SlotSwitchRequestDTO {
     const reqBooking = this.bookings.get(r.requesterBookingId);
     const curSlot = reqBooking ? this.slots.get(reqBooking.slotId) : undefined;
     const targetSlot = r.targetSlotId ? this.slots.get(r.targetSlotId) : undefined;
     const user = this.users.get(r.requesterId);
+    const asked = r.counterpartyBookingId ? this.bookings.get(r.counterpartyBookingId) : undefined;
+    const counterparty = asked && this.users.get(asked.candidateId);
+    const showRequester = viewer.id === r.requesterId || isAdminRole(viewer.role);
     return {
       id: r.id,
-      requesterBookingId: r.requesterBookingId,
-      requesterId: r.requesterId,
+      requesterBookingId: showRequester ? r.requesterBookingId : '',
+      requesterId: showRequester ? r.requesterId : '',
       ...(includeRequesterName && user ? { requesterName: user.fullName } : {}),
-      currentSlotLabel: curSlot ? `${curSlot.dateIst} Ã‚Â· ${curSlot.label}` : r.requesterBookingId,
+      currentSlotLabel: curSlot ? `${curSlot.dateIst} · ${curSlot.label}` : '',
       targetSlotId: r.targetSlotId,
-      targetSlotLabel: targetSlot ? `${targetSlot.dateIst} Ã‚Â· ${targetSlot.label}` : null,
+      targetSlotLabel: targetSlot ? `${targetSlot.dateIst} · ${targetSlot.label}` : null,
+      currentSlotStartUtc: curSlot?.startUtc ?? null,
+      currentSlotEndUtc: curSlot?.endUtc ?? null,
+      targetSlotStartUtc: targetSlot?.startUtc ?? null,
+      targetSlotEndUtc: targetSlot?.endUtc ?? null,
       reason: r.reason,
       status: r.status,
       reviewNote: r.reviewNote,
       createdAt: r.createdAt,
+      kind: r.counterpartyBookingId ? 'SWAP' : 'ADMIN',
+      counterpartyBookingId: r.counterpartyBookingId,
+      // Staff (the admin list) see real names plus usernames; candidates only the @username (docs/USERNAMES.md).
+      counterpartyName: r.counterpartyBookingId
+        ? includeRequesterName
+          ? (counterparty?.fullName ?? '')
+          : formatHandle(counterparty?.username)
+        : null,
+      ...(includeRequesterName
+        ? {
+            requesterUsername: user?.username ?? null,
+            counterpartyUsername: r.counterpartyBookingId ? (counterparty?.username ?? null) : null,
+          }
+        : {}),
+      requesterShortName: formatHandle(user?.username),
+      expiresAt: this.swapExpiresAt(r),
     };
   }
 
@@ -584,7 +715,7 @@ export abstract class LocalCoreAdapter {
       durationMin: this.settings.defaultDurationMin,
       bufferMin: this.settings.bufferMinutes,
       breaks: this.settings.defaultBreaks,
-      capacity: this.settings.defaultCapacityPerSlot,
+      capacity: 1, // one seat, whatever an old stored setting says
       bookingDeadlineHours: this.settings.bookingDeadlineHours,
     });
     const ts = new Date().toISOString();
@@ -614,7 +745,13 @@ export abstract class LocalCoreAdapter {
     return out;
   }
 
-  protected toSlotDTO(slot: InterviewSlotRecord): SlotDTO {
+  protected toSlotDTO(slot: InterviewSlotRecord, viewerId: string): SlotDTO {
+    // Mirrors api/src/routes/slots.ts: earliest confirmed booking names the slot, by @username only.
+    const holders = Array.from(this.bookings.values())
+      .filter((b) => b.slotId === slot.id && b.status === 'CONFIRMED')
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    const holder = slot.slotType === 'BREAK' ? undefined : holders[0];
+    const who = holder && this.users.get(holder.candidateId);
     return {
       id: slot.id,
       dateIst: slot.dateIst,
@@ -629,6 +766,8 @@ export abstract class LocalCoreAdapter {
       label: slot.label,
       status: slot.status,
       bookingDeadlineUtc: slot.bookingDeadlineUtc,
+      holderName: holder ? formatHandle(who?.username) : null,
+      heldByMe: holders.some((b) => b.candidateId === viewerId),
     };
   }
 
@@ -680,7 +819,27 @@ export abstract class LocalCoreAdapter {
     }
     const user = this.users.get(session.userId);
     if (!user || user.status !== 'ACTIVE') return null;
+    return this.withUsernameClock(user);
+  }
+
+  /**
+   * Like toUserDTO in the Worker: username is null until chosen, and usernameChangeableAt (stored as the
+   * date 30 days after the last change) reads null once that date has passed.
+   */
+  protected withUsernameClock(user: UserDTO): UserDTO {
+    user.username ??= null;
+    const until = user.usernameChangeableAt;
+    user.usernameChangeableAt = until && Date.parse(until) > Date.now() ? until : null;
     return user;
+  }
+
+  /**
+   * Mirrors requireUsername in api/src/routes/bookings.ts: a candidate chooses a username before booking,
+   * rescheduling, joining a waiting list or asking for a switch. Staff are never stopped.
+   */
+  protected usernameRefusal(actor: UserDTO, requestId: string): ApiResult<never> | null {
+    if (actor.role !== 'CANDIDATE' || actor.username) return null;
+    return { ok: false, requestId, error: { code: 'USERNAME_REQUIRED', message: USERNAME_REQUIRED_MESSAGE } };
   }
 
   /** Ends every session of a user; returns how many there were. */
@@ -980,7 +1139,7 @@ export abstract class LocalCoreAdapter {
       // Like the Worker, sign-in never changes the zone; the app syncs it afterwards (syncTimezone).
       lastLoginAt: new Date().toISOString(),
     };
-    this.users.set(updatedUser.id, updatedUser);
+    this.users.set(updatedUser.id, this.withUsernameClock(updatedUser));
 
     const token = generateSessionToken();
     const ttl =
@@ -1041,12 +1200,12 @@ export abstract class LocalCoreAdapter {
       };
     }
 
-    const search = (filters?.search ?? '').trim().toLowerCase();
+    const search = (filters?.search ?? '').trim().toLowerCase().replace(/^@/, '');
     const list = Array.from(this.users.values())
       .filter((u) => {
         if (filters?.role && filters.role !== 'ALL' && u.role !== filters.role) return false;
         if (filters?.status && filters.status !== 'ALL' && u.status !== filters.status) return false;
-        if (search && !u.email.toLowerCase().includes(search) && !u.fullName.toLowerCase().includes(search)) {
+        if (search && ![u.email, u.fullName, u.username ?? ''].some((v) => v.toLowerCase().includes(search))) {
           return false;
         }
         return true;
@@ -1297,6 +1456,58 @@ export abstract class LocalCoreAdapter {
     return { ok: true, requestId, data: { user: { ...updated }, applied: true } };
   }
 
+  /** Mirrors PUT /api/me/username (api/src/routes/me.ts): same rules, same messages. */
+  async setUsername(token: string, raw: string): Promise<ApiResult<UserDTO>> {
+    const requestId = createRequestId();
+    const actor = this.resolveActor(token);
+    if (!actor) {
+      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
+    }
+    const refuse = (code: ApiErrorCode, message: string): ApiResult<UserDTO> => ({
+      ok: false,
+      requestId,
+      error: { code, message },
+    });
+    const invalid = validateUsername(typeof raw === 'string' ? raw : '', actor.username);
+    if (invalid) return refuse('VALIDATION_ERROR', invalid);
+    const username = normalizeUsername(raw);
+    const previous = actor.username ?? null;
+    if (previous === username) return { ok: true, requestId, data: { ...actor } };
+
+    // Changing only the casing is always allowed and does not start the 30-day clock.
+    const isChange = previous !== null && previous.toLowerCase() !== username.toLowerCase();
+    if (isChange && actor.usernameChangeableAt) {
+      return refuse('CONFLICT', usernameTooSoonMessage(actor.usernameChangeableAt));
+    }
+    const lower = username.toLowerCase();
+    for (const other of this.users.values()) {
+      if (other.id !== actor.id && other.username?.toLowerCase() === lower) {
+        return refuse('CONFLICT', USERNAME_TAKEN_MESSAGE);
+      }
+    }
+
+    const now = new Date();
+    const updated: UserDTO = {
+      ...actor,
+      username,
+      // Stored as the date the next change is allowed.
+      ...(isChange
+        ? { usernameChangeableAt: new Date(now.getTime() + USERNAME_CHANGE_DAYS * 86_400_000).toISOString() }
+        : {}),
+      updatedAt: now.toISOString(),
+    };
+    this.users.set(updated.id, updated);
+    this.recordAudit(
+      actor,
+      'profile.usernameSet',
+      'user',
+      actor.id,
+      previous ? `Changed username to @${username}` : `Chose username @${username}`,
+      { before: { username: previous }, after: { username } },
+    );
+    return { ok: true, requestId, data: { ...updated } };
+  }
+
   async listIdentityAudit(token: string): Promise<ApiResult<AuditEventDTO[]>> {
     const requestId = createRequestId();
     const actor = this.resolveActor(token);
@@ -1390,11 +1601,11 @@ export abstract class LocalCoreAdapter {
         error: { code: 'VALIDATION_ERROR', message: 'Buffer time must be between 0 and 60 minutes.' },
       };
     }
-    if (patch.defaultCapacityPerSlot !== undefined && patch.defaultCapacityPerSlot < 1) {
+    if (patch.defaultCapacityPerSlot !== undefined && patch.defaultCapacityPerSlot !== 1) {
       return {
         ok: false,
         requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'Capacity per slot must be at least 1.' },
+        error: { code: 'VALIDATION_ERROR', message: 'Each slot seats one candidate.' },
       };
     }
 
@@ -1457,13 +1668,14 @@ export abstract class LocalCoreAdapter {
 
   async listSlots(token: string, dateIst?: string): Promise<ApiResult<SlotDTO[]>> {
     const requestId = createRequestId();
-    if (!this.resolveActor(token)) {
+    const viewer = this.resolveActor(token);
+    if (!viewer) {
       return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
     }
     const list = Array.from(this.slots.values())
       .filter((s) => s.status !== 'CANCELLED' && (!dateIst || s.dateIst === dateIst))
       .sort((a, b) => a.startUtc.localeCompare(b.startUtc))
-      .map((s) => this.toSlotDTO(s));
+      .map((s) => this.toSlotDTO(s, viewer.id));
     return { ok: true, requestId, data: list };
   }
 
@@ -1526,7 +1738,7 @@ export abstract class LocalCoreAdapter {
       payload.dateIst,
       `Generated ${plural(created.length, 'template slot')} (with breaks) for ${payload.dateIst}`,
     );
-    return { ok: true, requestId, data: created.map((s) => this.toSlotDTO(s)) };
+    return { ok: true, requestId, data: created.map((s) => this.toSlotDTO(s, actor.id)) };
   }
 
   async updateSlot(token: string, payload: UpdateSlotPayload): Promise<ApiResult<SlotDTO>> {
@@ -1596,7 +1808,7 @@ export abstract class LocalCoreAdapter {
         moved.id,
         `Moved ${moved.label} to ${formatIstRange(moved.startUtc, moved.endUtc)}`,
       );
-      return { ok: true, requestId, data: this.toSlotDTO(moved) };
+      return { ok: true, requestId, data: this.toSlotDTO(moved, actor.id) };
     }
 
     if (payload.status === 'CANCELLED' && slot.bookedCount > 0) {
@@ -1606,12 +1818,12 @@ export abstract class LocalCoreAdapter {
         error: { code: 'CONFLICT', message: 'Cancel or move the bookings in this slot first.' },
       };
     }
-    const nextCap = payload.capacity !== undefined ? Math.round(payload.capacity) : slot.capacity;
-    if (slot.slotType === 'INTERVIEW' && nextCap < 1) {
+    const nextCap = payload.capacity ?? slot.capacity;
+    if (slot.slotType === 'INTERVIEW' && payload.capacity !== undefined && payload.capacity !== 1) {
       return {
         ok: false,
         requestId,
-        error: { code: 'VALIDATION_ERROR', message: 'Capacity per slot must be at least 1.' },
+        error: { code: 'VALIDATION_ERROR', message: 'Each slot seats one candidate.' },
       };
     }
     if (slot.slotType === 'INTERVIEW' && nextCap < slot.bookedCount) {
@@ -1657,7 +1869,7 @@ export abstract class LocalCoreAdapter {
       updated.id,
       `Updated ${updated.label} (${updated.status})`,
     );
-    return { ok: true, requestId, data: this.toSlotDTO(updated) };
+    return { ok: true, requestId, data: this.toSlotDTO(updated, actor.id) };
   }
 
   async createBooking(token: string, payload: CreateBookingPayload): Promise<ApiResult<BookingDTO>> {
@@ -1669,6 +1881,8 @@ export abstract class LocalCoreAdapter {
     if (!hasPermission(actor.role, 'bookings.book_self')) {
       return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'Your role cannot book interviews.' } };
     }
+    const noUsername = this.usernameRefusal(actor, requestId);
+    if (noUsername) return noUsername;
     const idemKey = String(payload.idempotencyKey || '').trim();
     if (!idemKey) {
       return { ok: false, requestId, error: { code: 'VALIDATION_ERROR', message: 'Missing idempotency key.' } };
@@ -1782,6 +1996,8 @@ export abstract class LocalCoreAdapter {
     if (!actor) {
       return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
     }
+    const noUsername = this.usernameRefusal(actor, requestId);
+    if (noUsername) return noUsername;
     const reason = sanitizeName(payload.reason);
     if (reason.length < 3) {
       return {
@@ -1942,6 +2158,8 @@ export abstract class LocalCoreAdapter {
     if (!hasPermission(actor.role, 'waitlist.join_self')) {
       return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'Your role cannot join the waiting list.' } };
     }
+    const noUsername = this.usernameRefusal(actor, requestId);
+    if (noUsername) return noUsername;
     if (!isSaturdayIst(payload.targetDateIst)) {
       return {
         ok: false,
@@ -2023,11 +2241,107 @@ export abstract class LocalCoreAdapter {
     if (!actor) {
       return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
     }
+    this.expireLapsedSwaps();
     const mine = Array.from(this.switchRequests.values())
       .filter((r) => r.requesterId === actor.id)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((r) => this.toSwitchRequestDTO(r, false));
+      .map((r) => this.toSwitchRequestDTO(r, actor));
     return { ok: true, requestId, data: mine };
+  }
+
+  /** Swaps other candidates have asked of the actor's bookings that can still be answered. */
+  async listIncomingSwapRequests(token: string): Promise<ApiResult<SlotSwitchRequestDTO[]>> {
+    const requestId = createRequestId();
+    const actor = this.resolveActor(token);
+    if (!actor) {
+      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
+    }
+    this.expireLapsedSwaps();
+    const incoming = Array.from(this.switchRequests.values())
+      .filter((r) => {
+        const asked = r.counterpartyBookingId ? this.bookings.get(r.counterpartyBookingId) : undefined;
+        return r.status === 'PENDING' && asked?.candidateId === actor.id && asked.status === 'CONFIRMED';
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((r) => this.toSwitchRequestDTO(r, actor));
+    return { ok: true, requestId, data: incoming };
+  }
+
+  /** The counterparty accepts (the two bookings trade slots) or declines a swap. No admin step. */
+  async respondToSwapRequest(token: string, payload: RespondSwapPayload): Promise<ApiResult<SlotSwitchRequestDTO>> {
+    const requestId = createRequestId();
+    const refuse = (code: ApiErrorCode, message: string) => ({
+      ok: false as const,
+      requestId,
+      error: { code, message },
+    });
+    const actor = this.resolveActor(token);
+    if (!actor) return refuse('UNAUTHORIZED', 'Authentication required.');
+    if (!hasPermission(actor.role, 'switch_requests.respond')) {
+      return refuse('FORBIDDEN', 'You do not have permission for this action.');
+    }
+    const accept = payload.decision === 'ACCEPT';
+    if (!accept && payload.decision !== 'DECLINE') return refuse('VALIDATION_ERROR', 'Choose accept or decline.');
+
+    this.expireLapsedSwaps();
+    const rec = this.switchRequests.get(payload.switchRequestId);
+    if (!rec?.counterpartyBookingId) return refuse('NOT_FOUND', 'Swap request not found.');
+    const mine = this.bookings.get(rec.counterpartyBookingId);
+    const theirs = this.bookings.get(rec.requesterBookingId);
+    if (!mine || mine.candidateId !== actor.id) {
+      return refuse('FORBIDDEN', 'Only the candidate this swap was asked of can answer it.');
+    }
+    // EXPIRED is recorded with why: the cut-off passed (CUTOFF_PASSED) or a booking moved (CONFLICT).
+    if (rec.status === 'EXPIRED') {
+      return rec.reviewNote === SWAP_WINDOW_CLOSED_NOTE
+        ? refuse('CUTOFF_PASSED', 'The swap window has closed.')
+        : refuse('CONFLICT', SWAP_CHANGED_MESSAGE);
+    }
+    if (rec.status !== 'PENDING') return refuse('CONFLICT', ALREADY_ANSWERED_MESSAGE);
+
+    if (!accept) {
+      const declined = this.setSwitchStatus(rec, { status: 'REJECTED', reviewedBy: actor.id });
+      const requester = this.users.get(rec.requesterId);
+      if (requester) this.enqueue('EMAIL', 'swap.declined', rec.id, requester.email);
+      this.recordAudit(actor, 'switchRequests.decline', 'slot_switch_requests', rec.id, 'Declined swap');
+      return { ok: true, requestId, data: this.toSwitchRequestDTO(declined, actor) };
+    }
+
+    const theirSlot = theirs && this.slots.get(theirs.slotId);
+    const mySlot = this.slots.get(mine.slotId);
+    if (!theirs || theirs.status !== 'CONFIRMED' || mine.status !== 'CONFIRMED' || !theirSlot || !mySlot) {
+      return refuse('CONFLICT', SWAP_CHANGED_MESSAGE);
+    }
+    const refusal = swapSlotRefusal(theirSlot, mySlot);
+    if (refusal) return refuse('VALIDATION_ERROR', refusal);
+
+    // Resolve the request first so closing the bookings does not close it too; then close both
+    // (freeing both seats) before confirming the exchanged bookings.
+    const approved = this.setSwitchStatus(rec, { status: 'APPROVED', reviewedBy: actor.id });
+    this.closeBooking(theirs, 'RESCHEDULED', 'Slot swap');
+    this.closeBooking(mine, 'RESCHEDULED', 'Slot swap');
+    const exchange = (old: LocalBookingRecord, slotId: string, suffix: 'a' | 'b') =>
+      this.insertConfirmedBooking(old.candidateId, this.slots.get(slotId)!, {
+        topicNote: old.topicNote,
+        idempotencyKey: `swap_${rec.id}_${suffix}`,
+        rescheduledFromId: old.id,
+      });
+    const theirNew = exchange(theirs, mySlot.id, 'a');
+    const myNew = exchange(mine, theirSlot.id, 'b');
+    this.notifyBooking(theirNew, 'booking.rescheduled');
+    this.notifyBooking(myNew, 'booking.rescheduled');
+    // The new bookings were assigned afresh, so both old interviewers are told their slot was released.
+    for (const old of [theirs, mine]) {
+      const email = old.interviewerId ? this.users.get(old.interviewerId)?.email : undefined;
+      if (email) this.enqueue('EMAIL', 'booking.cancelled', old.id, email);
+    }
+    this.recordAudit(actor, 'switchRequests.swap', 'slot_switch_requests', rec.id, 'Accepted swap', {
+      requesterBookingId: theirs.id,
+      counterpartyBookingId: mine.id,
+      newRequesterBookingId: theirNew.id,
+      newCounterpartyBookingId: myNew.id,
+    });
+    return { ok: true, requestId, data: this.toSwitchRequestDTO(approved, actor) };
   }
 
   async createSwitchRequest(
@@ -2042,8 +2356,18 @@ export abstract class LocalCoreAdapter {
     if (!hasPermission(actor.role, 'switch_requests.create')) {
       return { ok: false, requestId, error: { code: 'FORBIDDEN', message: 'Your role cannot request slot switches.' } };
     }
+    const noUsername = this.usernameRefusal(actor, requestId);
+    if (noUsername) return noUsername;
 
-    const reason = sanitizeName(payload.reason);
+    const kind = payload.kind ?? 'ADMIN';
+    if (kind !== 'SWAP' && kind !== 'ADMIN') {
+      return {
+        ok: false,
+        requestId,
+        error: { code: 'VALIDATION_ERROR', message: 'Choose a swap or an admin request.' },
+      };
+    }
+    const reason = sanitizeNote(payload.reason);
     if (reason.length < 3) {
       return {
         ok: false,
@@ -2077,8 +2401,31 @@ export abstract class LocalCoreAdapter {
       };
     }
 
+    // A swap needs another candidate's confirmed booking in the target slot, and both slots must
+    // still be before their booking cut-off.
+    let holder: LocalBookingRecord | undefined;
+    if (kind === 'SWAP') {
+      holder = Array.from(this.bookings.values()).find((b) => b.slotId === targetSlot.id && b.status === 'CONFIRMED');
+      if (!holder || holder.candidateId === actor.id) {
+        return {
+          ok: false,
+          requestId,
+          error: { code: 'VALIDATION_ERROR', message: 'That slot has no one to swap with.' },
+        };
+      }
+      const own = this.slots.get(booking.slotId);
+      const lapsed = (deadline?: string) => !!deadline && Date.now() > Date.parse(deadline);
+      if (lapsed(own?.bookingDeadlineUtc) || lapsed(targetSlot.bookingDeadlineUtc)) {
+        return { ok: false, requestId, error: { code: 'CUTOFF_PASSED', message: 'The swap window has closed.' } };
+      }
+      const refusal = swapSlotRefusal(own, targetSlot);
+      if (refusal) return { ok: false, requestId, error: { code: 'VALIDATION_ERROR', message: refusal } };
+    }
+
+    // One open request (swap or admin) per booking. Lapsed swaps no longer count.
+    this.expireLapsedSwaps();
     const hasOpen = Array.from(this.switchRequests.values()).some(
-      (r) => r.requesterBookingId === booking.id && (r.status === 'PENDING' || r.status === 'COUNTERPARTY_ACCEPTED'),
+      (r) => r.requesterBookingId === booking.id && isOpenSwitch(r),
     );
     if (hasOpen) {
       return {
@@ -2094,7 +2441,7 @@ export abstract class LocalCoreAdapter {
       requesterBookingId: booking.id,
       requesterId: actor.id,
       targetSlotId: targetSlot.id,
-      counterpartyBookingId: null,
+      counterpartyBookingId: holder?.id ?? null,
       reason,
       status: 'PENDING',
       reviewedBy: null,
@@ -2104,14 +2451,17 @@ export abstract class LocalCoreAdapter {
       version: 1,
     };
     this.switchRequests.set(rec.id, rec);
+    const holderEmail = holder && this.users.get(holder.candidateId)?.email;
+    if (holderEmail) this.enqueue('EMAIL', 'swap.requested', rec.id, holderEmail);
     this.recordAudit(
       actor,
       'switchRequests.create',
       'slot_switch_requests',
       rec.id,
-      `Requested switch to ${targetSlot.label}`,
+      holder ? `Requested swap into ${targetSlot.label}` : `Requested switch to ${targetSlot.label}`,
+      { kind, counterpartyBookingId: holder?.id ?? null },
     );
-    return { ok: true, requestId, data: this.toSwitchRequestDTO(rec, false) };
+    return { ok: true, requestId, data: this.toSwitchRequestDTO(rec, actor) };
   }
 
   async cancelSwitchRequest(token: string, switchRequestId: string): Promise<ApiResult<SlotSwitchRequestDTO>> {
@@ -2120,6 +2470,7 @@ export abstract class LocalCoreAdapter {
     if (!actor) {
       return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
     }
+    this.expireLapsedSwaps();
     const rec = this.switchRequests.get(switchRequestId);
     if (!rec) {
       return { ok: false, requestId, error: { code: 'NOT_FOUND', message: 'Switch request not found.' } };
@@ -2131,18 +2482,13 @@ export abstract class LocalCoreAdapter {
         error: { code: 'FORBIDDEN', message: 'You can only cancel your own switch request.' },
       };
     }
-    if (rec.status !== 'PENDING' && rec.status !== 'COUNTERPARTY_ACCEPTED') {
+    if (!isOpenSwitch(rec)) {
       return { ok: false, requestId, error: { code: 'CONFLICT', message: 'This switch request is already resolved.' } };
     }
 
-    const updated: SlotSwitchRequestRecord = {
-      ...rec,
-      status: 'CANCELLED',
-      updatedAt: new Date().toISOString(),
-      version: rec.version + 1,
-    };
-    this.switchRequests.set(updated.id, updated);
-    return { ok: true, requestId, data: this.toSwitchRequestDTO(updated, false) };
+    const updated = this.setSwitchStatus(rec, { status: 'CANCELLED' });
+    this.recordAudit(actor, 'switchRequests.cancel', 'slot_switch_requests', rec.id, 'Cancelled switch request');
+    return { ok: true, requestId, data: this.toSwitchRequestDTO(updated, actor) };
   }
 }
 

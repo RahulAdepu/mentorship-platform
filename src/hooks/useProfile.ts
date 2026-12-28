@@ -27,6 +27,18 @@ export function useUserProfile(token: string | null, userId: string | null) {
   });
 }
 
+/** Choose or change the name other candidates see (docs/USERNAMES.md). */
+export function useSetUsername(token: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (username: string) => apiClient.setUsername(token!, username).then(unwrap),
+    onSuccess: () => {
+      // Slots, staff lists and swap requests all show the name.
+      void qc.invalidateQueries();
+    },
+  });
+}
+
 export function useUpdateProfile(token: string | null) {
   const qc = useQueryClient();
   return useMutation({

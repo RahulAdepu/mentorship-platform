@@ -174,7 +174,12 @@ const showMerged = (c: { req: { query: (k: string) => string | undefined } }) =>
 function listConditions(c: { req: { query: (k: string) => string | undefined } }) {
   const role = c.req.query('role') || '';
   const status = c.req.query('status') || '';
-  const search = (c.req.query('search') ?? c.req.query('q') ?? '').normalize('NFC').trim().toLowerCase().slice(0, 100);
+  const search = (c.req.query('search') ?? c.req.query('q') ?? '')
+    .normalize('NFC')
+    .trim()
+    .toLowerCase()
+    .replace(/^@/, '') // usernames are shown as @name
+    .slice(0, 100);
   const conditions: SQL[] = [];
   // Merged-away accounts are hidden unless asked for (?showMerged=1; docs/ACCOUNT_MERGE.md).
   if (!showMerged(c)) conditions.push(sql`${schema.users.mergedIntoId} IS NULL`);
@@ -192,6 +197,7 @@ function listConditions(c: { req: { query: (k: string) => string | undefined } }
       or(
         sql`${schema.users.email} LIKE ${pattern} ESCAPE '\\'`,
         sql`LOWER(${schema.users.fullName}) LIKE ${pattern} ESCAPE '\\'`,
+        sql`LOWER(${schema.users.username}) LIKE ${pattern} ESCAPE '\\'`,
       )!,
     );
   }

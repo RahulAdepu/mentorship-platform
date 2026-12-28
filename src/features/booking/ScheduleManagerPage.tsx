@@ -47,7 +47,6 @@ const TEMPLATE_KEYS = [
   'windowEndHourIst',
   'defaultDurationMin',
   'bufferMinutes',
-  'defaultCapacityPerSlot',
   'cancelCutoffHours',
   'bookingDeadlineHours',
   'maxActiveBookingsPerCandidate',
@@ -328,19 +327,6 @@ export function ScheduleManagerPage() {
     );
   }
 
-  function handleCapacityDelta(slot: { id: string; slotType: string; capacity: number }, delta: number) {
-    if (slot.slotType === 'BREAK') return;
-    const nextCap = slot.capacity + delta;
-    if (nextCap < 1) return;
-    setError(null);
-    updateSlotMutation.mutate(
-      { slotId: slot.id, capacity: nextCap },
-      {
-        onError: (err) => setError(getErrorMessage(err)),
-      },
-    );
-  }
-
   /** Saves a new start/length for the slot being edited; on success closes the form (the list refetches). */
   function handleSaveSlotTime(
     slot: { id: string; label: string },
@@ -484,14 +470,6 @@ export function ScheduleManagerPage() {
                   max={60}
                   value={settings.bufferMinutes}
                   onChange={(e) => editSettings({ bufferMinutes: Number(e.target.value) })}
-                />
-                <Input
-                  label="Default capacity / slot"
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={settings.defaultCapacityPerSlot}
-                  onChange={(e) => editSettings({ defaultCapacityPerSlot: Number(e.target.value) })}
                 />
                 <Input
                   label="Booking deadline (hrs before)"
@@ -690,7 +668,7 @@ export function ScheduleManagerPage() {
           <Card>
             <CardHeader
               title="Saturday slot timeline"
-              description="Generate a Saturday from the default template, adjust seat capacity, block/unblock slots, or change the time of any slot nobody has booked."
+              description="Generate a Saturday from the default template, block/unblock slots, or change the time of any slot nobody has booked."
             />
             <div className="mb-4 flex flex-wrap items-end gap-3">
               <div className="min-w-[220px]">
@@ -791,28 +769,11 @@ export function ScheduleManagerPage() {
                                   className="text-ink-muted"
                                   title={slot.bookedCount > 0 ? "Booked slots can't be moved" : undefined}
                                 >
-                                  {slot.bookedCount}/{slot.capacity} booked
+                                  {plural(slot.capacity, 'seat')} · {slot.bookedCount} booked
                                   {slot.bookedCount > 0 && (
                                     <span className="sr-only">. Booked slots can't be moved.</span>
                                   )}
                                 </span>
-                                <button
-                                  type="button"
-                                  aria-label={`Decrease capacity for ${slot.label}`}
-                                  disabled={slot.capacity <= Math.max(1, slot.bookedCount)}
-                                  onClick={() => void handleCapacityDelta(slot, -1)}
-                                  className="ml-1 flex h-8 w-8 items-center justify-center rounded font-bold hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
-                                >
-                                  −
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label={`Increase capacity for ${slot.label}`}
-                                  onClick={() => void handleCapacityDelta(slot, 1)}
-                                  className="flex h-8 w-8 items-center justify-center rounded font-bold hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                >
-                                  +
-                                </button>
                               </div>
                               <Button
                                 variant="secondary"

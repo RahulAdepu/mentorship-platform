@@ -84,7 +84,7 @@ export function SettingsPage() {
               }
             />
             <p className="text-sm text-ink-muted">
-              Hours, breaks, capacity and cutoffs are in{' '}
+              Hours, breaks and cutoffs are in{' '}
               <Link to="/admin/schedule" className="font-medium text-brand-700 underline dark:text-brand-200">
                 Schedule &amp; Slots
               </Link>

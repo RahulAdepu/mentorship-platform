@@ -1,3 +1,4 @@
+import { sql, type SQL } from 'drizzle-orm';
 import { auditSeverityOf } from '../../../shared/audit-severity';
 import type { ActorInfo } from '../env';
 import { generateId } from '../lib/crypto';
@@ -26,11 +27,14 @@ export function auditStatement(
   entityId: string,
   summary: string,
   diff: Record<string, unknown> = {},
+  opts: { guard?: SQL } = {},
 ) {
+  const actorId = actor?.id ?? 'system';
   return db.insert(schema.auditLogs).values({
     id: generateId('aud'),
     timestampUtc: new Date().toISOString(),
-    actorId: actor?.id ?? 'system',
+    // With a guard the row (and so the whole batch) fails NOT NULL unless the guard holds.
+    actorId: opts.guard ? sql`CASE WHEN ${opts.guard} THEN ${actorId} END` : actorId,
     actorRole: actor?.role ?? 'SYSTEM',
     action,
     entityType,

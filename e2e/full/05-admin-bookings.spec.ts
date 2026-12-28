@@ -39,9 +39,18 @@ test.describe('Admin bookings', () => {
     expect(options.some((o) => o.startsWith('Ivan Interviewer'))).toBe(true);
     expect(options.join('|')).not.toMatch(/Farah Founder|Cora Cofounder/);
 
-    // Book on Dora's behalf (she never booked herself).
+    // Booking the same candidate twice is refused with a readable message in the dialog.
+    // (Tried before Dora is booked: with one seat per slot, hers is the last free one.)
     await page.getByRole('button', { name: 'Book for a candidate' }).click();
     const dialog = page.getByRole('dialog', { name: 'Book for a candidate' });
+    await dialog.getByLabel('Candidate').selectOption({ label: 'Asha Candidate (asha@e2e.test)' });
+    await dialog.getByLabel('Slot').selectOption({ index: 1 });
+    await dialog.getByRole('button', { name: 'Book interview' }).click();
+    await expect(dialog.getByRole('alert')).toHaveText('This candidate already has an active booking.');
+    await dialog.getByRole('button', { name: 'Go back' }).click();
+
+    // Book on Dora's behalf (she never booked herself).
+    await page.getByRole('button', { name: 'Book for a candidate' }).click();
     await dialog.getByLabel('Candidate').selectOption({ label: 'Dora Candidate (dora@e2e.test)' });
     // 6:15 PM IST, shown in Toronto time.
     await selectOptionContaining(dialog.getByLabel('Slot'), slotText(SATURDAY, '18:15'));
@@ -51,14 +60,6 @@ test.describe('Admin bookings', () => {
     await expect(dialog).toBeHidden();
     await expect(page.getByText('Interview booked.')).toBeVisible();
     await expect(page.getByText('Dora Candidate', { exact: true })).toBeVisible();
-
-    // Booking the same candidate twice is refused with a readable message in the dialog.
-    await page.getByRole('button', { name: 'Book for a candidate' }).click();
-    await dialog.getByLabel('Candidate').selectOption({ label: 'Dora Candidate (dora@e2e.test)' });
-    await dialog.getByLabel('Slot').selectOption({ index: 1 });
-    await dialog.getByRole('button', { name: 'Book interview' }).click();
-    await expect(dialog.getByRole('alert')).toHaveText('This candidate already has an active booking.');
-    await dialog.getByRole('button', { name: 'Go back' }).click();
 
     // Cancel Dora's booking with a reason.
     await bookingCard(page, 'Dora Candidate').last().getByRole('button', { name: 'Cancel' }).click();
@@ -100,7 +101,9 @@ test.describe('Admin bookings', () => {
     const admin = await openAs(browser, 'founder', '/admin/bookings?tab=switches');
     const page = admin.page;
     await waitForLoaded(page);
-    await expect(page.getByText(`${SATURDAY} · Slot 4 → ${SATURDAY} · Slot 5`).last()).toBeVisible();
+    await expect(
+      page.getByText(new RegExp(String.raw`^\w{3}, \w{3} \d{1,2} · .+ → \w{3}, \w{3} \d{1,2} · .+$`)).last(),
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Reject' }).click();
     const reject = page.getByRole('dialog', { name: 'Reject switch request' });
     await reject.getByLabel('Reason').fill('Slot 5 is reserved for panel calibration');
@@ -120,6 +123,9 @@ test.describe('Admin bookings', () => {
     await page.reload();
     await waitForLoaded(page);
     await page.getByRole('button', { name: 'Approve' }).click();
+    const approve = page.getByRole('dialog', { name: 'Approve switch request' });
+    await expect(approve.getByLabel('Move to').locator('option:checked')).toContainText('Slot 5');
+    await approve.getByRole('button', { name: 'Approve and move' }).click();
     await expect(page.getByText('Approved. The booking has moved to the new slot.')).toBeVisible();
     await expect(page.getByText('Approved', { exact: true })).toBeVisible();
     await shot(page, 'admin-switches-1280');

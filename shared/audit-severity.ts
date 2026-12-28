@@ -52,6 +52,9 @@ export const AUDIT_ACTION_SEVERITY = {
   'switchRequests.create': 'HIGH',
   'switchRequests.cancel': 'HIGH',
   'switchRequests.review': 'HIGH',
+  // Peer swaps (docs/SLOT_SWAPS.md): the counterparty accepts (bookings trade slots) or declines
+  'switchRequests.swap': 'HIGH',
+  'switchRequests.decline': 'HIGH',
   'waitlist.join': 'HIGH',
   'waitlist.leave': 'HIGH',
   'waitlist.updateStatus': 'HIGH',
@@ -63,6 +66,8 @@ export const AUDIT_ACTION_SEVERITY = {
   'users.invite': 'HIGH',
   'users.resendInvite': 'HIGH',
   'profile.updateSelf': 'HIGH',
+  // A candidate chose or changed the username other candidates see (docs/USERNAMES.md)
+  'profile.usernameSet': 'HIGH',
   // Team operations
   'demos.create': 'HIGH',
   'demos.update': 'HIGH',

@@ -7,9 +7,10 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
+import { Textarea } from '@/components/ui/Textarea';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
-import { humanize, isUpcoming } from '@/features/shared/format';
+import { handleOf, humanize, isOpenSwitch, isUpcoming } from '@/features/shared/format';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { getUpcomingSaturdaysIst } from '@/lib/scheduling';
 import {
@@ -25,7 +26,14 @@ import { useDisplayZone } from '@/hooks/useDisplayZone';
 import { createRequestId } from '@/lib/validators';
 import { useSettings } from '@/hooks/useSettings';
 import { useSlots } from '@/hooks/useSlots';
-import { useMyBookings, useCreateBooking, useCancelBooking, useRescheduleBooking } from '@/hooks/useBookings';
+import {
+  useMyBookings,
+  useMySwitchRequests,
+  useCreateBooking,
+  useCancelBooking,
+  useRescheduleBooking,
+  useCreateSwitchRequest,
+} from '@/hooks/useBookings';
 import type { BookingDTO, SlotDTO } from '@/types/domain';
 
 export function CandidateBookingPage() {
@@ -42,6 +50,10 @@ export function CandidateBookingPage() {
     refetch: refetchSlots,
   } = useSlots(token, selectedDate);
   const { data: myBookings = [], refetch: refetchBookings } = useMyBookings(token);
+  // Every slot: the viewer's own may be on a Saturday that is not on screen.
+  const { data: allSlots = [], refetch: refetchAllSlots } = useSlots(token);
+
+  const { data: mySwitches = [], refetch: refetchSwitches } = useMySwitchRequests(token);
 
   // One Saturday in India can be two days elsewhere (Fri evening + Sat morning in Toronto).
   const dayGroups = useMemo(() => groupByDay(slots, (s) => s.startUtc, zone), [slots, zone]);
@@ -51,6 +63,7 @@ export function CandidateBookingPage() {
   const createBookingMut = useCreateBooking(token);
   const cancelBookingMut = useCancelBooking(token);
   const rescheduleMut = useRescheduleBooking(token);
+  const createSwitchMut = useCreateSwitchRequest(token);
 
   // Book modal
   const [bookTarget, setBookTarget] = useState<SlotDTO | null>(null);
@@ -66,15 +79,56 @@ export function CandidateBookingPage() {
   const [rescheduleBooking, setRescheduleBooking] = useState<BookingDTO | null>(null);
   const [rescheduleReason, setRescheduleReason] = useState('');
 
+  // Swap modal: asking the holder of a booked slot.
+  const [swapTarget, setSwapTarget] = useState<SlotDTO | null>(null);
+  const [swapNote, setSwapNote] = useState('');
+  const [swapError, setSwapError] = useState<string | null>(null);
+
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   function reload() {
     void refetchSlots();
+    void refetchAllSlots();
     void refetchBookings();
+    void refetchSwitches();
   }
 
   const activeBooking = myBookings.find(isUpcoming) ?? null;
+
+  // One open request (swap or admin) per booking.
+  const requestPending = mySwitches.some((s) => s.requesterBookingId === activeBooking?.id && isOpenSwitch(s));
+  // A swap also closes at the cut-off of the viewer's own slot.
+  const ownDeadline = allSlots.find((s) => s.id === activeBooking?.slotId)?.bookingDeadlineUtc;
+  const ownCutoffPassed = Boolean(ownDeadline) && Date.now() > Date.parse(ownDeadline!);
+
+  function openSwapModal(slot: SlotDTO) {
+    setActionError(null);
+    setActionSuccess(null);
+    setSwapError(null);
+    setSwapNote('');
+    setSwapTarget(slot);
+  }
+
+  async function handleRequestSwap(e: FormEvent) {
+    e.preventDefault();
+    if (!swapTarget || !activeBooking) return;
+    setSwapError(null);
+    try {
+      await createSwitchMut.mutateAsync({
+        requesterBookingId: activeBooking.id,
+        targetSlotId: swapTarget.id,
+        reason: swapNote,
+        kind: 'SWAP',
+      });
+      const name = handleOf(swapTarget.holderName);
+      setSwapTarget(null);
+      setActionSuccess(name ? `Swap request sent to ${name}.` : 'Swap request sent.');
+    } catch (err) {
+      setSwapError(getErrorMessage(err));
+      reload();
+    }
+  }
 
   function openBookModal(slot: SlotDTO) {
     setActionError(null);
@@ -274,6 +328,8 @@ export function CandidateBookingPage() {
                   const range = formatTimeRange(slot.startUtc, slot.endUtc, zone);
                   const isBreak = slot.slotType === 'BREAK';
                   const deadlinePassed = Date.now() > new Date(slot.bookingDeadlineUtc).getTime();
+                  // The candidate's own booked slot reads "Your slot", not "Full".
+                  const isMine = slot.heldByMe || activeBooking?.slotId === slot.id;
                   const canBook =
                     !isBreak &&
                     slot.status === 'OPEN' &&
@@ -281,6 +337,16 @@ export function CandidateBookingPage() {
                     !deadlinePassed &&
                     Boolean(settings?.bookingsOpen) &&
                     (!activeBooking || Boolean(rescheduleBooking && rescheduleBooking.slotId !== slot.id));
+
+                  const canSwap =
+                    !isBreak &&
+                    !rescheduleBooking &&
+                    Boolean(activeBooking) &&
+                    slot.status === 'FULL' &&
+                    !isMine &&
+                    Boolean(slot.holderName) &&
+                    !deadlinePassed &&
+                    !ownCutoffPassed;
 
                   if (isBreak) {
                     return (
@@ -306,45 +372,67 @@ export function CandidateBookingPage() {
                           <span className="text-sm font-semibold text-ink">{slot.label}</span>
                           <Badge
                             tone={
-                              slot.status === 'OPEN' && !deadlinePassed
+                              isMine
                                 ? 'success'
-                                : slot.status === 'FULL'
-                                  ? 'brand'
-                                  : 'neutral'
+                                : slot.status === 'OPEN' && !deadlinePassed
+                                  ? 'success'
+                                  : slot.status === 'FULL'
+                                    ? 'brand'
+                                    : 'neutral'
                             }
                           >
-                            {deadlinePassed
-                              ? 'Closed'
-                              : slot.status === 'OPEN'
-                                ? 'Available'
-                                : slot.status === 'FULL'
-                                  ? 'Full'
-                                  : humanize(slot.status)}
+                            {isMine
+                              ? 'Your slot'
+                              : deadlinePassed
+                                ? 'Closed'
+                                : slot.status === 'OPEN'
+                                  ? 'Available'
+                                  : slot.status === 'FULL'
+                                    ? 'Full'
+                                    : humanize(slot.status)}
                           </Badge>
                         </div>
                         <p className="mt-1 text-base font-semibold text-ink" data-testid="slot-time">
                           {range}
                         </p>
                         <p className="text-xs text-ink-muted">{slot.durationMin} minutes</p>
+                        {slot.status === 'FULL' && !isMine && slot.holderName && (
+                          <p className="text-xs text-ink-muted">
+                            {handleOf(slot.holderName) ? `Booked by ${slot.holderName}` : slot.holderName}
+                          </p>
+                        )}
                       </div>
-                      <Button
-                        variant={canBook ? 'primary' : 'secondary'}
-                        size="sm"
-                        disabled={!canBook}
-                        onClick={() => openBookModal(slot)}
-                      >
-                        {rescheduleBooking
-                          ? rescheduleBooking.slotId === slot.id
-                            ? 'Current slot'
-                            : canBook
-                              ? 'Move here'
-                              : 'Unavailable'
-                          : canBook
-                            ? 'Book slot'
-                            : slot.status === 'FULL'
-                              ? 'Full'
-                              : 'Unavailable'}
-                      </Button>
+                      {canSwap ? (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={requestPending}
+                          onClick={() => openSwapModal(slot)}
+                        >
+                          {requestPending ? 'Request pending' : 'Request swap'}
+                        </Button>
+                      ) : (
+                        <Button
+                          variant={canBook ? 'primary' : 'secondary'}
+                          size="sm"
+                          disabled={!canBook}
+                          onClick={() => openBookModal(slot)}
+                        >
+                          {rescheduleBooking
+                            ? rescheduleBooking.slotId === slot.id
+                              ? 'Current slot'
+                              : canBook
+                                ? 'Move here'
+                                : 'Unavailable'
+                            : isMine
+                              ? 'Your slot'
+                              : canBook
+                                ? 'Book slot'
+                                : slot.status === 'FULL'
+                                  ? 'Full'
+                                  : 'Unavailable'}
+                        </Button>
+                      )}
                     </Card>
                   );
                 })}
@@ -406,6 +494,39 @@ export function CandidateBookingPage() {
             </div>
           </form>
         )}
+      </Modal>
+
+      {/* Request swap Modal */}
+      <Modal
+        open={Boolean(swapTarget)}
+        title={`Ask ${handleOf(swapTarget?.holderName) ?? 'the holder'} to swap`}
+        description={
+          swapTarget
+            ? `${swapTarget.label} · ${formatSlot(swapTarget.startUtc, swapTarget.endUtc, zone)}. If they accept, you trade slots.`
+            : undefined
+        }
+        onClose={() => setSwapTarget(null)}
+      >
+        <form onSubmit={handleRequestSwap} className="space-y-4">
+          {swapError && <Alert tone="error">{swapError}</Alert>}
+          <Textarea
+            label="Note"
+            placeholder="e.g. Exam clash during my slot"
+            value={swapNote}
+            onChange={(e) => setSwapNote(e.target.value)}
+            required
+            minLength={3}
+            maxLength={300}
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setSwapTarget(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" isLoading={createSwitchMut.isPending}>
+              Send request
+            </Button>
+          </div>
+        </form>
       </Modal>
 
       {/* Cancel Booking Modal */}

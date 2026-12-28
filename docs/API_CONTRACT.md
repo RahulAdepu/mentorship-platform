@@ -75,6 +75,15 @@ Error:
 - `PATCH /api/users/profile` and `PUT /api/me/profile`: a `timezone` different from the stored one sets the source to `manual`; it is then never auto-replaced.
 - Invites and sign-ups always start as `default`, even when an invite passes a zone.
 
+### Usernames (migration 0014)
+
+- `PUT /api/me/username` `{ username }` (any authenticated) returns the updated `UserDTO`. Errors: `VALIDATION_ERROR` (format or reserved), `CONFLICT` (taken, or changed within 30 days, with the date).
+- `UserDTO` carries `username` (null until chosen) and `usernameChangeableAt` (null = can change now). The current user's values come from `GET /auth/session` and `POST /auth/verify-otp`; there is no `GET /api/me`.
+- `bookings.create`, `bookings.reschedule`, `waitlist.join` and `switchRequests.create` by a candidate without one: `409 USERNAME_REQUIRED`.
+- Candidates receive `holderName`, `counterpartyName` and `requesterShortName` as `@username` (`Booked` without one). The admin switch list has real names plus `requesterUsername` and `counterpartyUsername`.
+
+Full rules: [Usernames](USERNAMES.md).
+
 ### Audit log (migration 0010)
 
 `GET /api/users/audit` (`audit.view`: Founder, Co-Founder) returns the newest entries first; `data` is still the array and each item now carries `severity` (`CRITICAL` | `HIGH` | `MEDIUM`, from the action: `shared/audit-severity.ts`). Optional query parameters, combinable:
@@ -97,7 +106,7 @@ Displayed times: the web app shows every time in the viewer's browser zone, or I
 | `settings.update`        | `FOUNDER`, `CO_FOUNDER`              | Allowlisted keys, validates hours/duration/buffer                        |
 | `slots.list`             | Any authenticated                    | Anonymized seat counts only (no other candidate info)                    |
 | `slots.generateSaturday` | `FOUNDER`, `CO_FOUNDER`              | Saturday-only validation, refuses regenerating booked days               |
-| `slots.update`           | `FOUNDER`, `CO_FOUNDER`              | Block/unblock/capacity (`capacity >= bookedCount`); breaks stay blocked  |
+| `slots.update`           | `FOUNDER`, `CO_FOUNDER`              | Block/unblock/label (`capacity` accepts only 1); breaks stay blocked     |
 | `bookings.create`        | `FOUNDER`, `CO_FOUNDER`, `CANDIDATE` | Locked, idempotencyKey dedupe, open-flag, deadline, capacity, max-active |
 | `bookings.cancel`        | Own / Admin                          | Mandatory reason, cutoff enforcement for candidates, seat released       |
 | `bookings.reschedule`    | Own / Admin                          | Atomic release + book with cutoff & lock (TS + GAS complete)             |
@@ -106,28 +115,32 @@ Displayed times: the web app shows every time in the viewer's browser zone, or I
 
 ## Phase 5 Implemented Endpoints (Candidate Portal)
 
-| Action                    | Allowed Roles                        | Security / Privacy Rule                                                     |
-| :------------------------ | :----------------------------------- | :-------------------------------------------------------------------------- |
-| `results.listMine`        | Any authenticated                    | Own published evaluations only (`privateNotes` & drafts stripped, TS + GAS) |
-| `waitlist.listMine`       | Any authenticated                    | Own waitlist entries only                                                   |
-| `waitlist.join`           | `FOUNDER`, `CO_FOUNDER`, `CANDIDATE` | Saturday-only, duplicate prevented, FIFO position (TS + GAS)                |
-| `waitlist.leave`          | Own / Admin                          | Cancels active waitlist entry                                               |
-| `switchRequests.listMine` | Any authenticated                    | Own switch requests only                                                    |
-| `switchRequests.create`   | `FOUNDER`, `CO_FOUNDER`, `CANDIDATE` | Must own confirmed booking, no duplicate pending request                    |
-| `switchRequests.cancel`   | Own / Admin                          | Cancels pending switch request                                              |
+| Action                        | Allowed Roles                        | Security / Privacy Rule                                                     |
+| :---------------------------- | :----------------------------------- | :-------------------------------------------------------------------------- |
+| `results.listMine`            | Any authenticated                    | Own published evaluations only (`privateNotes` & drafts stripped, TS + GAS) |
+| `waitlist.listMine`           | Any authenticated                    | Own waitlist entries only                                                   |
+| `waitlist.join`               | `FOUNDER`, `CO_FOUNDER`, `CANDIDATE` | Saturday-only, duplicate prevented, FIFO position (TS + GAS)                |
+| `waitlist.leave`              | Own / Admin                          | Cancels active waitlist entry                                               |
+| `switchRequests.listMine`     | Any authenticated                    | Own switch requests only                                                    |
+| `switchRequests.create`       | `FOUNDER`, `CO_FOUNDER`, `CANDIDATE` | Must own confirmed booking, no duplicate pending request                    |
+| `switchRequests.cancel`       | Own / Admin                          | Cancels pending switch request                                              |
+| `switchRequests.listIncoming` | Any authenticated                    | Swaps asked of the actor's confirmed bookings that are still pending        |
+| `switchRequests.respond`      | `FOUNDER`, `CO_FOUNDER`, `CANDIDATE` | Accept or decline; must own `counterpartyBookingId`                         |
 
 ## Phase 6 Endpoints (Admin Portal)
 
 All are `FOUNDER` / `CO_FOUNDER` only.
 
-| Action                       | Rule                                                                                                                                            |
-| :--------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `admin.manualBooking`        | Candidate account, open seat, slot not started. Skips the deadline and the closed flag, keeps the active-booking limit                          |
-| `bookings.assignInterviewer` | Confirmed bookings only; refuses overlapping interviews; `null` unassigns                                                                       |
-| `waitlist.listAll`           | With candidate names and live queue positions                                                                                                   |
-| `waitlist.updateStatus`      | `WAITING` → `OFFERED` / `EXPIRED` / `CANCELLED`; `OFFERED` → `CONVERTED` / `EXPIRED` / `CANCELLED`. Offers last 24 hours and do not hold a seat |
-| `switchRequests.listAll`     | With requester names                                                                                                                            |
-| `switchRequests.review`      | Approving moves the booking; rejecting needs a note                                                                                             |
+| Action                       | Rule                                                                                                                                                      |
+| :--------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `admin.manualBooking`        | Candidate account, open seat, slot not started. Skips the deadline and the closed flag, keeps the active-booking limit                                    |
+| `bookings.assignInterviewer` | Confirmed bookings only; refuses overlapping interviews; `null` unassigns                                                                                 |
+| `waitlist.listAll`           | With candidate names and live queue positions                                                                                                             |
+| `waitlist.updateStatus`      | `WAITING` → `OFFERED` / `EXPIRED` / `CANCELLED`; `OFFERED` → `CONVERTED` / `EXPIRED` / `CANCELLED`. Offers last 24 hours and do not hold a seat           |
+| `switchRequests.listAll`     | With requester names                                                                                                                                      |
+| `switchRequests.review`      | Admin requests only (swaps: `CONFLICT`). Approving moves the booking to the requested slot, or to the free slot in `targetSlotId`; rejecting needs a note |
+
+Switch request routes, bodies and the swap rules: [Slot swaps](SLOT_SWAPS.md#data-and-api).
 
 ## Phase 7 Endpoints (Interviewer Portal)
 

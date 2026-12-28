@@ -7,6 +7,7 @@ import type {
   RescheduleBookingPayload,
   JoinWaitlistPayload,
   CreateSwitchRequestPayload,
+  RespondSwapPayload,
 } from '@/services/contract';
 
 export function useMyBookings(token: string | null) {
@@ -49,6 +50,14 @@ export function useMySwitchRequests(token: string | null) {
   });
 }
 
+export function useIncomingSwapRequests(token: string | null) {
+  return useQuery({
+    queryKey: ['switch-requests', 'incoming'],
+    queryFn: () => apiClient.listIncomingSwapRequests(token!).then(unwrap),
+    enabled: !!token,
+  });
+}
+
 export function useCreateBooking(token: string | null) {
   const qc = useQueryClient();
   return useMutation({
@@ -67,6 +76,8 @@ export function useCancelBooking(token: string | null) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['bookings'] });
       qc.invalidateQueries({ queryKey: ['slots'] });
+      // A cancelled or moved booking closes the requests that involve it (mine and incoming).
+      qc.invalidateQueries({ queryKey: ['switch-requests'] });
     },
   });
 }
@@ -78,6 +89,8 @@ export function useRescheduleBooking(token: string | null) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['bookings'] });
       qc.invalidateQueries({ queryKey: ['slots'] });
+      // A cancelled or moved booking closes the requests that involve it (mine and incoming).
+      qc.invalidateQueries({ queryKey: ['switch-requests'] });
     },
   });
 }
@@ -102,7 +115,7 @@ export function useCreateSwitchRequest(token: string | null) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (payload: CreateSwitchRequestPayload) => apiClient.createSwitchRequest(token!, payload).then(unwrap),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['switch-requests'] }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['switch-requests'] }),
   });
 }
 
@@ -110,6 +123,20 @@ export function useCancelSwitchRequest(token: string | null) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (requestId: string) => apiClient.cancelSwitchRequest(token!, requestId).then(unwrap),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['switch-requests'] }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['switch-requests'] }),
+  });
+}
+
+export function useRespondToSwap(token: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: RespondSwapPayload) => apiClient.respondToSwapRequest(token!, payload).then(unwrap),
+    onSettled: () => {
+      // Refetch after a refusal too ("already answered", window closed), so no stale card keeps a live button.
+      // An accepted swap moves both bookings; 'switch-requests' covers both my requests and incoming ones.
+      qc.invalidateQueries({ queryKey: ['slots'] });
+      qc.invalidateQueries({ queryKey: ['bookings'] });
+      qc.invalidateQueries({ queryKey: ['switch-requests'] });
+    },
   });
 }

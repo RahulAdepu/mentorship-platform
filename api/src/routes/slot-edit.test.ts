@@ -216,6 +216,23 @@ describe('PATCH /api/slots/:id time edit', () => {
     expect((await patch(founder, 'slt_nope', { startMinuteIst: 660 })).status).toBe(404);
   });
 
+  it('slot PATCH capacity 2 is rejected', async () => {
+    const id = await makeSlot(18 * 60, 19 * 60);
+    const res = await patch(founder, id, { capacity: 2 });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as Body).error).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'Each slot seats one candidate.',
+    });
+  });
+
+  it('slot PATCH capacity 1 is accepted', async () => {
+    const id = await makeSlot(19 * 60, 20 * 60);
+    const res = await patch(founder, id, { capacity: 1 });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as Body).data).toMatchObject({ capacity: 1, status: 'OPEN' });
+  });
+
   it('is founders/co-founders only', async () => {
     const id = await makeSlot(1 * 60 + 15, 2 * 60 - 15 + 15, { label: 'Guarded' });
     expect((await patch(candidate, id, { startMinuteIst: 70 })).status).toBe(403);

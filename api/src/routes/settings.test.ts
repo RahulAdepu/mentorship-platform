@@ -101,6 +101,7 @@ describe('Settings routes (/api/settings, used by d1Adapter.getSettings/updateSe
     ['end before start', { windowStartHourIst: 18, windowEndHourIst: 10 }],
     ['end before stored start', { windowEndHourIst: 8 }],
     ['capacity zero', { defaultCapacityPerSlot: 0 }],
+    ['capacity two', { defaultCapacityPerSlot: 2 }],
     ['max active zero', { maxActiveBookingsPerCandidate: 0 }],
     ['empty rubric', { defaultRubric: [] }],
     ['rubric bad maxScore', { defaultRubric: [{ id: 'abc', label: 'Label', maxScore: 50 }] }],
@@ -131,13 +132,20 @@ describe('Settings routes (/api/settings, used by d1Adapter.getSettings/updateSe
     expect(after!.n).toBe(before!.n);
   });
 
+  it('settings rejects defaultCapacityPerSlot 2', async () => {
+    const res = await patch(founderToken, { defaultCapacityPerSlot: 2 });
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: { code: string; message: string } };
+    expect(body.error).toMatchObject({ code: 'VALIDATION_ERROR', message: 'Each slot seats one candidate.' });
+  });
+
   it('PATCH accepts the full template payload ScheduleManagerPage sends', async () => {
     const res = await patch(founderToken, {
       windowStartHourIst: 10,
       windowEndHourIst: 18,
       defaultDurationMin: 45,
       bufferMinutes: 15,
-      defaultCapacityPerSlot: 3,
+      defaultCapacityPerSlot: 1,
       cancelCutoffHours: 12,
       bookingDeadlineHours: 24,
       maxActiveBookingsPerCandidate: 2,

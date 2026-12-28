@@ -55,6 +55,8 @@ function allEmails(): Array<[string, RenderedEmail, { code?: string }]> {
     'user.invited',
     'waitlist.offered',
     'switch.rejected',
+    'swap.requested',
+    'swap.declined',
     'evaluation.published',
     'ops.backup_failed',
     'x.unknown',

@@ -48,6 +48,7 @@ import type {
   RequestOtpPayload,
   RequestOtpResponse,
   RescheduleBookingPayload,
+  RespondSwapPayload,
   ReviewSwitchRequestPayload,
   SaveEvaluationPayload,
   TransferOwnershipPayload,
@@ -288,6 +289,9 @@ export class D1ApiAdapter implements ApiAdapter {
   syncTimezone(_token: string, payload: SyncTimezonePayload) {
     return this.patch<TimezoneSyncDTO>('/api/me/timezone', payload);
   }
+  setUsername(_token: string, username: string) {
+    return this.put<UserDTO>('/api/me/username', { username });
+  }
   listIdentityAudit(_token: string) {
     return this.get<AuditEventDTO[]>('/api/users/audit');
   }
@@ -377,6 +381,12 @@ export class D1ApiAdapter implements ApiAdapter {
   }
   cancelSwitchRequest(_token: string, requestId: string) {
     return this.del<SlotSwitchRequestDTO>(`/api/bookings/switch-requests/${requestId}`);
+  }
+  listIncomingSwapRequests(_token: string) {
+    return this.get<SlotSwitchRequestDTO[]>('/api/bookings/switch-requests/incoming');
+  }
+  respondToSwapRequest(_token: string, { switchRequestId, decision }: RespondSwapPayload) {
+    return this.post<SlotSwitchRequestDTO>(`/api/bookings/switch-requests/${switchRequestId}/respond`, { decision });
   }
 
   // â”€â”€ Admin â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

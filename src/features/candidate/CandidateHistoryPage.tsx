@@ -10,7 +10,16 @@ import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
-import { humanize, isUpcoming } from '@/features/shared/format';
+import {
+  humanize,
+  isOpenSwitch,
+  isUpcoming,
+  statusTone,
+  switchCurrentSlotText,
+  switchTargetSlotText,
+  handleOf,
+} from '@/features/shared/format';
+import { IncomingSwaps } from './IncomingSwaps';
 import { OUTCOME_LABELS } from '@/lib/evaluations';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { getUpcomingSaturdaysIst } from '@/lib/scheduling';
@@ -21,6 +30,7 @@ import {
   useMyResults,
   useMyWaitlists,
   useMySwitchRequests,
+  useIncomingSwapRequests,
   useJoinWaitlist,
   useLeaveWaitlist,
   useCreateSwitchRequest,
@@ -58,6 +68,8 @@ export function CandidateHistoryPage() {
     error: swError,
     refetch: refetchSwitches,
   } = useMySwitchRequests(token);
+  // IncomingSwaps shows these; held here so Refresh reloads them too.
+  const { refetch: refetchIncoming } = useIncomingSwapRequests(token);
   const { data: allSlots = [], isLoading: slLoading, error: slError, refetch: refetchSlots } = useSlots(token);
 
   const loading = bLoading || rLoading || wLoading || swLoading || slLoading;
@@ -84,6 +96,7 @@ export function CandidateHistoryPage() {
     void refetchResults();
     void refetchWaitlists();
     void refetchSwitches();
+    void refetchIncoming();
     void refetchSlots();
   }
 
@@ -291,10 +304,12 @@ export function CandidateHistoryPage() {
         </div>
       ) : tab === 'switch' ? (
         <div className="space-y-8">
+          <IncomingSwaps />
+
           <Card>
             <CardHeader
               title="Request a slot switch"
-              description="Submit a preferred Saturday slot if you need to swap your confirmed booking."
+              description="Need a different time? An admin can arrange it, even if the slot you pick is taken. To trade with another candidate, use Request swap on their slot."
             />
             {!activeBooking ? (
               <Alert tone="info">You need an active confirmed booking before submitting a slot-switch request.</Alert>
@@ -344,24 +359,19 @@ export function CandidateHistoryPage() {
                 {switches.map((req) => (
                   <li key={req.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                     <div>
+                      <p className="text-xs font-semibold text-ink-muted">
+                        {req.kind === 'SWAP'
+                          ? `Swap with ${handleOf(req.counterpartyName) ?? 'another candidate'}`
+                          : 'Admin request'}
+                      </p>
                       <p className="font-medium text-ink">
-                        {req.currentSlotLabel} → {req.targetSlotLabel ?? 'Any available'}
+                        {switchCurrentSlotText(req, zone)} → {switchTargetSlotText(req, zone) ?? 'Any available'}
                       </p>
                       <p className="text-xs text-ink-muted">Reason: {req.reason}</p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <Badge
-                        tone={
-                          req.status === 'APPROVED'
-                            ? 'success'
-                            : req.status === 'REJECTED' || req.status === 'CANCELLED'
-                              ? 'danger'
-                              : 'warning'
-                        }
-                      >
-                        {humanize(req.status)}
-                      </Badge>
-                      {(req.status === 'PENDING' || req.status === 'COUNTERPARTY_ACCEPTED') && (
+                      <Badge tone={statusTone(req.status)}>{humanize(req.status)}</Badge>
+                      {isOpenSwitch(req) && (
                         <Button
                           variant="secondary"
                           size="sm"

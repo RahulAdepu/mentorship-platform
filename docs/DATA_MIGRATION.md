@@ -67,6 +67,11 @@ wrangler d1 execute mentorship-prod --file=scripts/migration.sql
 | audit_logs           | audit_logs                          |                                       |
 | system_settings      | system_settings                     | Uses INSERT OR REPLACE                |
 
+Slot seats are not copied from the sheet: an interview slot gets 1 seat and a break 0, because interviews are
+one-to-one ([Schedule settings › Seats per slot](SCHEDULE_SETTINGS.md#seats-per-slot)). A slot whose imported bookings
+already hold more seats (an old two-seat slot) gets exactly that many, so the import is not rejected and no free seat
+is left.
+
 ## What is skipped
 
 | Sheet Tab       | Reason                                      |

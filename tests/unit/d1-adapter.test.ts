@@ -73,3 +73,28 @@ describe('D1ApiAdapter error mapping', () => {
     expect(res.error.message).toMatch(/^Network error/);
   });
 });
+
+describe('D1ApiAdapter swap requests', () => {
+  const stub = (data: unknown) => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json({ ok: true, requestId: 'r', data }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  };
+
+  it('lists incoming swaps', async () => {
+    const fetchMock = stub([]);
+    await new D1ApiAdapter('').listIncomingSwapRequests('t');
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/bookings/switch-requests/incoming');
+    expect(fetchMock.mock.calls[0]?.[1]?.method ?? 'GET').toBe('GET');
+  });
+
+  it('posts the answer to a swap', async () => {
+    const fetchMock = stub({});
+    await new D1ApiAdapter('').respondToSwapRequest('t', { switchRequestId: 'swr_1', decision: 'ACCEPT' });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/bookings/switch-requests/swr_1/respond');
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST');
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ decision: 'ACCEPT' });
+  });
+});

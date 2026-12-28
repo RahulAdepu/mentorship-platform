@@ -45,6 +45,10 @@ test.describe('Candidate booking', () => {
     await expect(page.getByText(`Interview confirmed for Slot 1 · ${slotText(SATURDAY, '09:00')}.`)).toBeVisible();
     await expect(page.getByText('Your confirmed interview')).toBeVisible();
     await expect(page.getByText('Topic: Backend system design')).toBeVisible();
+    // Her own booked slot reads "Your slot", not "Full".
+    await expect(slot(page, 'Slot 1').getByRole('button')).toHaveText('Your slot');
+    await expect(slot(page, 'Slot 1').getByRole('button')).toBeDisabled();
+    await expect(slot(page, 'Slot 1')).not.toContainText('Full');
     // One active booking at a time: other slots are not bookable now.
     await expect(slot(page, 'Slot 3').getByRole('button')).toBeDisabled();
     await expectNoHorizontalOverflow(page, 'candidate booking');
@@ -164,7 +168,10 @@ test.describe('Candidate booking', () => {
     await selectOptionContaining(page.getByLabel('Preferred target slot'), 'Slot 5 · ', '(Available)');
     await page.getByRole('button', { name: 'Submit switch request' }).click();
     await expect(page.getByText('Slot-switch request submitted for review.')).toBeVisible();
-    await expect(page.getByText(`${SATURDAY} · Slot 4 → ${SATURDAY} · Slot 5`)).toBeVisible();
+    // Both slots are shown as interview times ("Sat, Jan 2 · 8–9 AM EST"), not slot labels.
+    await expect(
+      page.getByText(new RegExp(String.raw`^\w{3}, \w{3} \d{1,2} · .+ → \w{3}, \w{3} \d{1,2} · .+$`)),
+    ).toBeVisible();
     await expect(page.getByText('Pending', { exact: true })).toBeVisible();
 
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();

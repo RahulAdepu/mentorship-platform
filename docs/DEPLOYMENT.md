@@ -15,6 +15,8 @@ The frontend is a static Vite build on Vercel; the API is a Cloudflare Worker wi
 
 Tooling needs Node.js 22+ (the workflows use Node 22).
 
+> **Release order for candidate usernames (migration 0014):** deploy the Worker first (its deploy applies the migrations, including 0014), then the Vercel frontend. Frontend first: saving a username returns 404, because the old Worker has no `PUT /api/me/username`. New Worker with the old frontend: booking is refused with `USERNAME_REQUIRED` and there is nowhere to choose a username, so keep that gap short. A push to `main` starts both deploys at once; to guarantee the order, apply the migrations and deploy the Worker by hand (commands under "Manual deploy") before pushing.
+
 ## 1. API (Cloudflare Worker + D1)
 
 Secrets are set per environment with `wrangler secret put` (never in `wrangler.toml` or the frontend). Pipe the value in so it never shows up in arguments, terminal output or logs:

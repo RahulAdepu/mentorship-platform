@@ -13,6 +13,7 @@ const FRIENDLY: Record<ApiErrorCode, { message: string; preferServerMessage: boo
   CONFLICT: { message: 'That clashes with a recent change. Refresh and try again.', preferServerMessage: true },
   DUPLICATE_BOOKING: { message: 'You already have a booking for this.', preferServerMessage: true },
   SLOT_FULL: { message: 'That slot has just filled up. Please pick another one.', preferServerMessage: true },
+  USERNAME_REQUIRED: { message: 'Choose a username before booking.', preferServerMessage: true },
   CUTOFF_PASSED: { message: 'It is too late to change this booking.', preferServerMessage: true },
   RATE_LIMITED: { message: 'Too many attempts. Please wait a minute and try again.', preferServerMessage: true },
   BUSY_RETRY: { message: 'The server is busy. Please try again in a moment.', preferServerMessage: false },
