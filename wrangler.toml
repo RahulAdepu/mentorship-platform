@@ -11,7 +11,7 @@ crons = ["*/5 * * * *"]
 [vars]
 APP_ENV = "production"
 # Same Vercel project serves production for now; CSRF fails closed on any other origin.
-CORS_ORIGIN = "https://mentorship-platform-gilt.vercel.app"
+CORS_ORIGIN = "https://slots.arvostra.com,https://mentorship-platform-gilt.vercel.app"
 # Linked from emails ("open the app").
 APP_URL = "https://mentorship-platform-gilt.vercel.app"
 EMAIL_FROM = "Mentorship Platform <noreply@mail.arvostra.com>"
@@ -44,7 +44,7 @@ name = "mentorship-api-staging"
 [env.staging.vars]
 APP_ENV = "staging"
 # Vercel frontend; it proxies /api/*, /auth/*, /health here same-origin (session cookie is SameSite=Lax).
-CORS_ORIGIN = "https://mentorship-platform-gilt.vercel.app"
+CORS_ORIGIN = "https://slots.arvostra.com,https://mentorship-platform-gilt.vercel.app"
 # Linked from emails ("open the app").
 APP_URL = "https://mentorship-platform-gilt.vercel.app"
 # Sender on the Resend-verified domain mail.arvostra.com (DKIM/SPF/MX on Cloudflare DNS).
