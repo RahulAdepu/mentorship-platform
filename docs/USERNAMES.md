@@ -45,6 +45,19 @@ A holder who has not chosen a username yet (an existing account that has not sig
 Screens then use neutral words: "Ask the holder to swap", "Swap request sent.", "Another candidate wants to swap…",
 "Swap with another candidate".
 
+## Clearing a username
+
+A Founder can remove a username that should not be shown (offensive, a real name, someone else's name): **Users and
+access › Details › Clear username**, after a confirmation. Co-founders cannot.
+
+- The person has no username again. Their next visit shows "Choose your username", and they cannot book, reschedule,
+  join a waitlist or ask for a swap until they choose one.
+- Their 30-day date is kept, so clearing never gives them an extra early change. Their first new choice is allowed
+  at once; changing it again waits for that date.
+- The old name is free for anyone, including them. If they pick it again, clear it again.
+- Bookings and open swap requests are not changed. Until a new name is chosen, other candidates see **Booked**.
+- No email is sent. The change is audited as `users.clearUsername` (CRITICAL) with the old name.
+
 ## Account merge
 
 The kept account's username survives. If it has none and the duplicate has one, the kept account takes it, with its
@@ -52,9 +65,10 @@ The kept account's username survives. If it has none and the duplicate has one, 
 
 ## API
 
-| Route                  | Who       | Body / result                        |
-| ---------------------- | --------- | ------------------------------------ |
-| `PUT /api/me/username` | Signed in | `{ username }`, returns your account |
+| Route                                | Who       | Body / result                        |
+| ------------------------------------ | --------- | ------------------------------------ |
+| `PUT /api/me/username`               | Signed in | `{ username }`, returns your account |
+| `POST /api/users/:id/clear-username` | Founder   | none, returns the account            |
 
 Your own `username` and `usernameChangeableAt` (`null` = it can change now) come with your account from
 `GET /auth/session` and `POST /auth/verify-otp`. The admin user list and search include them too.
@@ -65,7 +79,9 @@ Your own `username` and `usernameChangeableAt` (`null` = it can change now) come
 | `CONFLICT`          | 409    | "That username is taken."; "You can change your username again on {date}."; "Your username just changed. Refresh and try again." (a race) |
 | `USERNAME_REQUIRED` | 409    | "Choose a username before booking."                                                                                                       |
 
-Every set or change is audited as `profile.usernameSet`.
+Every set or change is audited as `profile.usernameSet`; a Founder clearing one as `users.clearUsername`. Clearing
+refuses: `FORBIDDEN` (not a Founder), `NOT_FOUND`, `CONFLICT` ("This account has no username to clear.", a merged account,
+or "The username just changed. Refresh and try again.").
 
 ## Data
 

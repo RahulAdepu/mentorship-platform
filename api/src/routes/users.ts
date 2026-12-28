@@ -687,6 +687,41 @@ export function usersRoutes() {
   });
 
   /**
+   * Founder only: remove a username that should not be shown (docs/USERNAMES.md "Clearing a username").
+   * The person picks a new one at their next visit and cannot book until they do. username_changed_at
+   * is kept, so clearing never hands out an extra early change. Bookings and swap requests stay as they
+   * are; other candidates see "Booked" until a new name is chosen.
+   */
+  app.post('/:id/clear-username', async (c) => {
+    const actor = c.get('actor');
+    authorize(actor.role, 'users.clear_username');
+    const db = getDb(c.env.DB);
+    const target = await findUser(db, c.req.param('id'));
+    assertNotMerged(target);
+    const previous = target.username;
+    if (!previous) throw new AppError('CONFLICT', 'This account has no username to clear.');
+
+    const now = new Date().toISOString();
+    // Guarded on the name the founder saw: if the person renamed themselves meanwhile, nothing changes.
+    const cleared = await db
+      .update(schema.users)
+      .set({ username: null, updatedAt: now })
+      .where(and(eq(schema.users.id, target.id), eq(schema.users.username, previous)))
+      .returning({ id: schema.users.id });
+    if (!cleared.length) throw new AppError('CONFLICT', 'The username just changed. Refresh and try again.');
+    await appendAudit(
+      db,
+      actor,
+      'users.clearUsername',
+      'user',
+      target.id,
+      `Cleared the username @${previous} of ${target.email}`,
+      { before: { username: previous }, after: { username: null } },
+    );
+    return ok(c, toUserDTO(await findUser(db, target.id)));
+  });
+
+  /**
    * Revoke a pending invite: hard-deletes an INVITED account that never signed in and has no
    * history. Accounts with bookings, evaluations or sessions are never deleted; suspend them.
    */

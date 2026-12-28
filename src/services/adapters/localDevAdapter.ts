@@ -1299,6 +1299,31 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
     });
   }
 
+  /** Mirrors POST /api/users/:id/clear-username (api/src/routes/users.ts): same checks, same messages. */
+  clearUsername(token: string, userId: string): Promise<ApiResult<UserDTO>> {
+    return this.guarded(token, 'users.clear_username', (actor) => {
+      const target = this.users.get(userId);
+      if (!target) return fail('NOT_FOUND', 'User not found.');
+      if (target.mergedIntoId) {
+        fail('CONFLICT', 'This account was merged into another account and can no longer be changed.');
+      }
+      const previous = target.username;
+      if (!previous) return fail('CONFLICT', 'This account has no username to clear.');
+      // usernameChangeableAt is kept: clearing never hands out an extra early change.
+      const next: UserDTO = { ...target, username: null, updatedAt: new Date().toISOString() };
+      this.users.set(next.id, next);
+      this.recordAudit(
+        actor,
+        'users.clearUsername',
+        'user',
+        next.id,
+        `Cleared the username @${previous} of ${next.email}`,
+        { before: { username: previous }, after: { username: null } },
+      );
+      return { ...next };
+    });
+  }
+
   updateUserDetails(token: string, payload: UpdateUserDetailsPayload): Promise<ApiResult<UserDTO>> {
     return this.guarded(token, 'users.manage', (actor) => {
       const target = this.users.get(payload.userId);

@@ -67,6 +67,19 @@ export function useRevokeInvite(token: string | null) {
   return useUserMutation((userId: string) => apiClient.revokeInvite(token!, userId).then(unwrap));
 }
 
+/** Founder only (docs/USERNAMES.md). Slot and swap lists show the name too, so refresh them as well. */
+export function useClearUsername(token: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => apiClient.clearUsername(token!, userId).then(unwrap),
+    onSettled: () => {
+      for (const key of ['users', 'audit-log', 'slots', 'bookings', 'switch-requests']) {
+        void qc.invalidateQueries({ queryKey: [key] });
+      }
+    },
+  });
+}
+
 export function useUpdateUserDetails(token: string | null) {
   return useUserMutation((payload: UpdateUserDetailsPayload) =>
     apiClient.updateUserDetails(token!, payload).then(unwrap),

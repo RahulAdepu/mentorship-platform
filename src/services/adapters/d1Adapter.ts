@@ -262,6 +262,9 @@ export class D1ApiAdapter implements ApiAdapter {
   revokeInvite(_token: string, userId: string) {
     return this.del<{ id: string; removed: true }>(`/api/users/${encodeURIComponent(userId)}`);
   }
+  clearUsername(_token: string, userId: string) {
+    return this.post<UserDTO>(`/api/users/${encodeURIComponent(userId)}/clear-username`);
+  }
   updateUserDetails(_token: string, { userId, ...patch }: UpdateUserDetailsPayload) {
     return this.patch<UserDTO>(`/api/users/${encodeURIComponent(userId)}/details`, patch);
   }

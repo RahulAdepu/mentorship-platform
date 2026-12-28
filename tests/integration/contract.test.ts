@@ -1219,4 +1219,29 @@ describe('API contract: local backend usernames', () => {
       'kavya.rao@example.com': null,
     });
   });
+
+  it('founder clears a username: same checks, name freed, slot shows "Booked", 30-day clock kept', async () => {
+    ok(await api.setUsername(tony.token, 'tony_one'));
+    ok(await api.setUsername(tony.token, 'rude_name'));
+    const changeableAt = (await me(tony)).usernameChangeableAt;
+    expect(changeableAt).not.toBeNull();
+    await book(tony, slot1);
+
+    ok(await api.inviteUser(founder, { email: 'co@people.example.com', fullName: 'Co Founder', role: 'CO_FOUNDER' }));
+    const co = await login('co@people.example.com');
+    expect(error(await api.clearUsername(co, tony.id))).toMatch(/^FORBIDDEN/);
+    expect(error(await api.clearUsername(ram.token, tony.id))).toMatch(/^FORBIDDEN/);
+    expect(error(await api.clearUsername(founder, ram.id))).toBe('CONFLICT: This account has no username to clear.');
+    expect(error(await api.clearUsername(founder, 'usr_nobody'))).toMatch(/^NOT_FOUND/);
+
+    expect(ok(await api.clearUsername(founder, tony.id))).toMatchObject({ id: tony.id, username: null });
+    expect(await me(tony)).toMatchObject({ username: null, usernameChangeableAt: changeableAt });
+    expect((await holderOf(ram, slot1)).holderName).toBe('Booked');
+    const audit = ok(await api.listIdentityAudit(founder)).find((a) => a.action === 'users.clearUsername');
+    expect(audit?.summary).toBe('Cleared the username @rude_name of tony@people.example.com');
+
+    ok(await api.setUsername(ram.token, 'rude_name'));
+    ok(await api.setUsername(tony.token, 'tony_two'));
+    expect(error(await api.setUsername(tony.token, 'tony_three'))).toMatch(/^CONFLICT: /);
+  });
 });

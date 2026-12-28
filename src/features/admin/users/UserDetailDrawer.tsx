@@ -10,10 +10,17 @@ import { useDisplayZone } from '@/hooks/useDisplayZone';
 import { humanize } from '@/features/shared/format';
 import { formatDateTime } from '@/lib/datetime';
 import { getErrorMessage } from '@/lib/errorMessages';
-import { ROLE_LABELS } from '@/lib/rbac';
-import { useResendInvite, useRevokeInvite, useUpdateUserDetails, useUserDetail } from '@/hooks/useUsers';
+import { hasPermission, ROLE_LABELS } from '@/lib/rbac';
+import {
+  useClearUsername,
+  useResendInvite,
+  useRevokeInvite,
+  useUpdateUserDetails,
+  useUserDetail,
+} from '@/hooks/useUsers';
 import type { UserDTO } from '@/types/domain';
 import { formatPhone, validateEmailAddress, validatePersonName } from '../../../../shared/identity';
+import { formatHandle } from '../../../../shared/username';
 import { STATUS_BADGE_TONE } from './userUi';
 import { AuditSeverityBadge } from '@/features/ops/AuditSeverityBadge';
 
@@ -42,12 +49,14 @@ export function UserDetailDrawer({
   const resend = useResendInvite(token);
   const revoke = useRevokeInvite(token);
   const update = useUpdateUserDetails(token);
+  const clearName = useClearUsername(token);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [fieldErrors, setFieldErrors] = useState<{ name?: string; email?: string }>({});
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [confirmClearName, setConfirmClearName] = useState(false);
 
   useEffect(() => {
     setEditing(false);
@@ -57,6 +66,9 @@ export function UserDetailDrawer({
 
   const user = data?.user;
   const isSelf = !!user && user.id === actor?.id;
+  // Founder only (docs/USERNAMES.md): not for merged-away accounts, which are history.
+  const canClearUsername =
+    !!user?.username && !user.mergedIntoId && !!actor && hasPermission(actor.role, 'users.clear_username');
 
   function startEdit() {
     if (!user) return;
@@ -144,6 +156,19 @@ export function UserDetailDrawer({
                 <dt className="text-xs text-ink-muted">Evaluations</dt>
                 <dd className="text-ink">{data.stats.evaluations}</dd>
               </div>
+              {user.role === 'CANDIDATE' && (
+                <div className="col-span-2">
+                  <dt className="text-xs text-ink-muted">Username</dt>
+                  <dd className="flex flex-wrap items-center gap-2 text-ink">
+                    <span className="break-all">{user.username ? formatHandle(user.username) : 'Not chosen yet'}</span>
+                    {canClearUsername && (
+                      <Button variant="quietDanger" size="sm" onClick={() => setConfirmClearName(true)}>
+                        Clear username
+                      </Button>
+                    )}
+                  </dd>
+                </div>
+              )}
               <div className="col-span-2">
                 <dt className="text-xs text-ink-muted">Timezone</dt>
                 <dd className="text-ink">{user.timezone}</dd>
@@ -298,6 +323,28 @@ export function UserDetailDrawer({
               },
               onError: (err) => {
                 setConfirmRevoke(false);
+                setActionError(getErrorMessage(err));
+              },
+            })
+          }
+        />
+        <ConfirmDialog
+          open={confirmClearName}
+          title={`Clear the username ${user?.username ? formatHandle(user.username) : ''}?`}
+          description="Other candidates see “Booked” on their slot until they choose a new username. They must choose one at their next visit before booking or asking for a swap. Their bookings and requests are not changed."
+          confirmLabel="Clear username"
+          isLoading={clearName.isPending}
+          onCancel={() => setConfirmClearName(false)}
+          onConfirm={() =>
+            user &&
+            clearName.mutate(user.id, {
+              onSuccess: () => {
+                setConfirmClearName(false);
+                onMessage(`Cleared the username of ${user.email}. They will choose a new one at their next visit.`);
+                void refetch();
+              },
+              onError: (err) => {
+                setConfirmClearName(false);
                 setActionError(getErrorMessage(err));
               },
             })
