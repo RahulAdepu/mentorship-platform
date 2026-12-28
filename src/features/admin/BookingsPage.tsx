@@ -14,7 +14,15 @@ import { Modal } from '@/components/ui/Modal';
 import { Select } from '@/components/ui/Select';
 import { Tabs } from '@/components/ui/Tabs';
 import { useAuth } from '@/features/auth/AuthContext';
-import { humanize, isUpcoming, statusTone } from '@/features/shared/format';
+import {
+  humanize,
+  isOpenSwitch,
+  isUpcoming,
+  statusTone,
+  switchCurrentSlotText,
+  switchTargetSlotText,
+  withHandle,
+} from '@/features/shared/format';
 import { IST_ZONE, dayKey, formatDateTime, formatSlot, formatTimeRange, groupByDay } from '@/lib/datetime';
 import { defaultOpenKeys } from '@/lib/dateGroups';
 import { plural } from '@/lib/plural';
@@ -42,9 +50,11 @@ type Tab = 'bookings' | 'waitlist' | 'switches';
 type Dialog =
   | { kind: 'book'; candidateId: string; dateIst?: string }
   | { kind: 'cancel'; booking: BookingDTO }
+  | { kind: 'approve'; request: SlotSwitchRequestDTO }
   | { kind: 'reject'; request: SlotSwitchRequestDTO };
 
-const isOpenSwitch = (s: SlotSwitchRequestDTO) => s.status === 'PENDING' || s.status === 'COUNTERPARTY_ACCEPTED';
+/** Swaps are settled between the candidates, so only admin requests wait for review. */
+const needsReview = (s: SlotSwitchRequestDTO) => s.kind === 'ADMIN' && isOpenSwitch(s);
 const isActiveWait = (w: WaitlistDTO) => w.status === 'WAITING' || w.status === 'OFFERED';
 
 export function BookingsPage() {
@@ -88,7 +98,9 @@ export function BookingsPage() {
     setActionError(null);
     setNotice(null);
     setText('');
-    setSlotId('');
+    // Approving starts on the slot the candidate asked for, when it is still free.
+    const asked = next.kind === 'approve' ? next.request.targetSlotId : null;
+    setSlotId(openSlots.find((s) => s.id === asked)?.id ?? '');
     setCandidateId(next.kind === 'book' ? next.candidateId : '');
     setDialog(next);
   }
@@ -116,6 +128,17 @@ export function BookingsPage() {
         'dialog',
         () => manualBooking.mutateAsync({ candidateId, slotId, topicNote: text }),
         'Interview booked.',
+      );
+    } else if (dialog.kind === 'approve') {
+      void change(
+        'dialog',
+        () =>
+          reviewSwitchRequest.mutateAsync({
+            switchRequestId: dialog.request.id,
+            decision: 'APPROVE',
+            targetSlotId: slotId,
+          }),
+        'Approved. The booking has moved to the new slot.',
       );
     } else if (dialog.kind === 'cancel') {
       void change(
@@ -212,7 +235,7 @@ export function BookingsPage() {
             items={[
               { value: 'bookings', label: 'Bookings', count: bookingsData.filter(isUpcoming).length },
               { value: 'waitlist', label: 'Waiting list', count: waitlistsData.filter(isActiveWait).length },
-              { value: 'switches', label: 'Switch requests', count: switchesData.filter(isOpenSwitch).length },
+              { value: 'switches', label: 'Switch requests', count: switchesData.filter(needsReview).length },
             ]}
           />
 
@@ -397,28 +420,23 @@ export function BookingsPage() {
                   <Card key={s.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
                     <div className="min-w-0 space-y-1 text-sm">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-ink">{s.requesterName}</span>
+                        <span className="font-semibold text-ink">
+                          {s.kind === 'SWAP'
+                            ? `Swap between ${withHandle(s.requesterName, s.requesterUsername)} and ${withHandle(s.counterpartyName, s.counterpartyUsername)}`
+                            : withHandle(s.requesterName, s.requesterUsername)}
+                        </span>
                         <Badge tone={statusTone(s.status)}>{humanize(s.status)}</Badge>
                       </div>
                       <p className="text-ink-muted">
-                        {s.currentSlotLabel} → {s.targetSlotLabel ?? 'slot no longer exists'}
+                        {switchCurrentSlotText(s, zone)} {s.kind === 'SWAP' ? '⇄' : '→'}{' '}
+                        {switchTargetSlotText(s, zone) ?? 'slot no longer exists'}
                       </p>
                       <p className="break-words text-ink-muted">Reason: {s.reason}</p>
                       {s.reviewNote && <p className="break-words text-ink-muted">Our note: {s.reviewNote}</p>}
                     </div>
-                    {isOpenSwitch(s) && (
+                    {needsReview(s) && (
                       <div className="flex gap-2">
-                        <Button
-                          size="sm"
-                          isLoading={busy === s.id}
-                          onClick={() =>
-                            void change(
-                              s.id,
-                              () => reviewSwitchRequest.mutateAsync({ switchRequestId: s.id, decision: 'APPROVE' }),
-                              'Approved. The booking has moved to the new slot.',
-                            )
-                          }
-                        >
+                        <Button size="sm" onClick={() => open({ kind: 'approve', request: s })}>
                           Approve
                         </Button>
                         <Button size="sm" variant="secondary" onClick={() => open({ kind: 'reject', request: s })}>
@@ -440,12 +458,16 @@ export function BookingsPage() {
             ? 'Book for a candidate'
             : dialog?.kind === 'cancel'
               ? `Cancel ${dialog.booking.candidateName}'s interview?`
-              : 'Reject switch request'
+              : dialog?.kind === 'approve'
+                ? 'Approve switch request'
+                : 'Reject switch request'
         }
         description={
           dialog?.kind === 'book'
             ? 'This skips the booking deadline and works while bookings are closed.'
-            : 'The candidate will be told the reason.'
+            : dialog?.kind === 'approve'
+              ? `Move ${dialog.request.requesterName} from ${switchCurrentSlotText(dialog.request, zone)}. They asked for ${switchTargetSlotText(dialog.request, zone) ?? 'a slot that no longer exists'}.`
+              : 'The candidate will be told the reason.'
         }
         onClose={() => setDialog(null)}
       >
@@ -469,7 +491,7 @@ export function BookingsPage() {
                 value={slotId}
                 onChange={(e) => setSlotId(e.target.value)}
                 hint={
-                  openSlots.length === 0 ? 'No open seats. Add a Saturday or raise capacity in Schedule.' : undefined
+                  openSlots.length === 0 ? 'No open seats. Add a Saturday or free up a slot in Schedule.' : undefined
                 }
                 options={[
                   { value: '', label: 'Choose a slot' },
@@ -481,28 +503,53 @@ export function BookingsPage() {
               />
             </>
           )}
-          <Input
-            label={dialog?.kind === 'book' ? 'Topic (optional)' : 'Reason'}
-            value={text}
-            maxLength={100}
-            minLength={dialog?.kind === 'book' ? undefined : 3}
-            required={dialog?.kind !== 'book'}
-            onChange={(e) => setText(e.target.value)}
-          />
+          {dialog?.kind === 'approve' ? (
+            <Select
+              label="Move to"
+              required
+              value={slotId}
+              onChange={(e) => setSlotId(e.target.value)}
+              hint={
+                openSlots.length === 0
+                  ? 'No free slots. Add a Saturday or free up a slot in Schedule.'
+                  : openSlots.some((s) => s.id === dialog.request.targetSlotId)
+                    ? undefined
+                    : 'The requested slot is not free. Pick another one.'
+              }
+              options={[
+                { value: '', label: 'Choose a slot' },
+                ...openSlots.map((s) => ({
+                  value: s.id,
+                  label: `${formatSlot(s.startUtc, s.endUtc, zone)} · ${s.label}`,
+                })),
+              ]}
+            />
+          ) : (
+            <Input
+              label={dialog?.kind === 'book' ? 'Topic (optional)' : 'Reason'}
+              value={text}
+              maxLength={100}
+              minLength={dialog?.kind === 'book' ? undefined : 3}
+              required={dialog?.kind !== 'book'}
+              onChange={(e) => setText(e.target.value)}
+            />
+          )}
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setDialog(null)}>
               Go back
             </Button>
             <Button
               type="submit"
-              variant={dialog?.kind === 'book' ? 'primary' : 'danger'}
+              variant={dialog?.kind === 'book' || dialog?.kind === 'approve' ? 'primary' : 'danger'}
               isLoading={busy === 'dialog'}
             >
               {dialog?.kind === 'book'
                 ? 'Book interview'
                 : dialog?.kind === 'cancel'
                   ? 'Cancel interview'
-                  : 'Reject request'}
+                  : dialog?.kind === 'approve'
+                    ? 'Approve and move'
+                    : 'Reject request'}
             </Button>
           </div>
         </form>

@@ -11,6 +11,11 @@ async function loginAs(adapter: LocalDevAdapter, email: string) {
     timezone: 'America/New_York',
   });
   if (!sess.ok) throw new Error(`Verify failed for ${email}`);
+  // Candidates choose a username before booking (docs/USERNAMES.md).
+  if (sess.data.user.role === 'CANDIDATE' && !sess.data.user.username) {
+    const named = await adapter.setUsername(sess.data.token, email.split('@')[0]!.replace(/[^A-Za-z0-9_]/g, '_'));
+    if (!named.ok) throw new Error(`Username failed for ${email}`);
+  }
   return sess.data;
 }
 

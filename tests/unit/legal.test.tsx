@@ -42,6 +42,16 @@ describe('Legal pages', () => {
     expect(document.activeElement).toHaveAttribute('id', 'rights');
   });
 
+  it('the privacy policy says what candidates see of each other: usernames, not names', async () => {
+    openSignedOut('#/legal/privacy');
+    await screen.findByRole('heading', { level: 1, name: 'Privacy Policy' });
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('the username each of them chose');
+    expect(text).toContain('not their real name');
+    expect(text).not.toContain('last initial');
+    expect(LEGAL_INFO.lastUpdated).toBe('2026-12-27');
+  });
+
   it('the privacy policy names the real processors and publishes no email address', async () => {
     openSignedOut('#/legal/privacy');
     await screen.findByRole('heading', { level: 1, name: 'Privacy Policy' });

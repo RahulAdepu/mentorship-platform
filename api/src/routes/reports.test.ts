@@ -27,7 +27,7 @@ async function slot(
       `${dateIst}T04:30:00.000Z`,
       `${dateIst}T05:30:00.000Z`,
       opts.capacity ?? 2,
-      opts.booked ?? 1,
+      opts.booked ?? 0,
       opts.type ?? 'INTERVIEW',
       `Label ${id}`,
       opts.status ?? 'OPEN',
@@ -67,29 +67,19 @@ describe('Reports routes (d1Adapter.getReport / exportReport)', () => {
     candidateToken = await insertSession(db.db, TEST_IDS.CANDIDATE_ID, SECRET);
 
     const I = TEST_IDS.INTERVIEWER_ID;
-    await slot(db.db, 'slt_r1', '2026-01-03', { capacity: 2, booked: 1 });
-    await slot(db.db, 'slt_r2', '2026-01-10', { capacity: 3, booked: 1 });
-    await slot(db.db, 'slt_r3', '2026-01-17', { status: 'BLOCKED', capacity: 4, booked: 1 });
+    // Slots start empty; the bookings inserted below count their seats (migration 0004 triggers).
+    await slot(db.db, 'slt_r1', '2026-01-03', { capacity: 2, booked: 0 });
+    await slot(db.db, 'slt_r2', '2026-01-10', { capacity: 3, booked: 0 });
+    await slot(db.db, 'slt_r3', '2026-01-17', { status: 'BLOCKED', capacity: 4, booked: 0 });
     await slot(db.db, 'slt_r4', '2026-01-24', { status: 'CANCELLED', capacity: 2, booked: 0 });
     await slot(db.db, 'slt_rb', '2026-01-24', { type: 'BREAK', capacity: 0, booked: 0 });
-    await slot(db.db, 'slt_out', '2026-02-07', { capacity: 2, booked: 1 });
+    await slot(db.db, 'slt_out', '2026-02-07', { capacity: 2, booked: 0 });
 
     await booking(db.db, 'bkg_r1', 'slt_r1', 'COMPLETED', 'PRESENT', I);
     await booking(db.db, 'bkg_r2', 'slt_r2', 'COMPLETED', 'LATE', I);
     await booking(db.db, 'bkg_r3', 'slt_r3', 'NO_SHOW', 'NO_SHOW', I);
     await booking(db.db, 'bkg_r4', 'slt_r1', 'CANCELLED', 'PENDING', null);
     await booking(db.db, 'bkg_out', 'slt_out', 'COMPLETED', 'PRESENT', I);
-    // Pin the counters: a migration may maintain booked_count with triggers on booking insert.
-    for (const [id, booked] of [
-      ['slt_r1', 1],
-      ['slt_r2', 1],
-      ['slt_r3', 1],
-      ['slt_r4', 0],
-      ['slt_out', 1],
-    ] as const) {
-      await db.db.prepare('UPDATE interview_slots SET booked_count = ? WHERE id = ?').bind(booked, id).run();
-    }
-
     const scores = JSON.stringify([{ criterionId: 'a', label: 'Approach', score: 4, maxScore: 5 }]);
     await db.db
       .prepare(

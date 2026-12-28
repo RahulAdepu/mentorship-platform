@@ -12,6 +12,7 @@ import { appendAudit } from '../db/audit';
 import { authorize, isAdmin } from '../middleware/rbac';
 import { loadSettings } from '../services/settings';
 import { enqueueNotifications } from '../services/notifications';
+import { closeOpenRequestsStmts } from '../services/switch-requests';
 import { getDb, type DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
 
@@ -207,11 +208,14 @@ export function evaluationsRoutes() {
     }
 
     const now = new Date().toISOString();
-    await ddb
-      .update(schema.bookings)
-      .set({ attendance: body.attendance, status: attended ? 'COMPLETED' : 'NO_SHOW', updatedAt: now })
-      .where(eq(schema.bookings.id, booking.id))
-      .run();
+    // The interview happened (or was missed): any request still open on this booking is closed with it.
+    await ddb.batch([
+      ddb
+        .update(schema.bookings)
+        .set({ attendance: body.attendance, status: attended ? 'COMPLETED' : 'NO_SHOW', updatedAt: now })
+        .where(eq(schema.bookings.id, booking.id)),
+      ...closeOpenRequestsStmts(ddb, booking.id, now),
+    ]);
 
     await appendAudit(ddb, actor, 'bookings.markAttendance', 'bookings', booking.id, `Marked ${body.attendance}`);
 
@@ -311,15 +315,17 @@ export function evaluationsRoutes() {
     }
 
     if (booking.status !== 'COMPLETED') {
-      await ddb
-        .update(schema.bookings)
-        .set({
-          status: 'COMPLETED',
-          attendance: sql`CASE WHEN ${schema.bookings.attendance} = 'PENDING' THEN 'PRESENT' ELSE ${schema.bookings.attendance} END`,
-          updatedAt: now,
-        })
-        .where(eq(schema.bookings.id, booking.id))
-        .run();
+      await ddb.batch([
+        ddb
+          .update(schema.bookings)
+          .set({
+            status: 'COMPLETED',
+            attendance: sql`CASE WHEN ${schema.bookings.attendance} = 'PENDING' THEN 'PRESENT' ELSE ${schema.bookings.attendance} END`,
+            updatedAt: now,
+          })
+          .where(eq(schema.bookings.id, booking.id)),
+        ...closeOpenRequestsStmts(ddb, booking.id, now),
+      ]);
     }
 
     await appendAudit(

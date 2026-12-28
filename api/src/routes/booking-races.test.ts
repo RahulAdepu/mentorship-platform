@@ -65,10 +65,10 @@ async function addCandidates(db: TestDb, prefix: string, n: number): Promise<str
     const id = `usr_${prefix}${String(i).padStart(11 - prefix.length, '0')}`;
     await db.db
       .prepare(
-        `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, created_at, updated_at)
-       VALUES (?, ?, ?, 'CANDIDATE', 1, 'ACTIVE', 'Asia/Kolkata', ?, ?)`,
+        `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, username, created_at, updated_at)
+       VALUES (?, ?, ?, 'CANDIDATE', 1, 'ACTIVE', 'Asia/Kolkata', ?, ?, ?)`,
       )
-      .bind(id, `${prefix}${i}@test.com`, `${prefix} ${i}`, now, now)
+      .bind(id, `${prefix}${i}@test.com`, `${prefix} ${i}`, id, now, now)
       .run();
     tokens.push(await insertSession(db.db, id, SECRET));
   }
@@ -147,7 +147,7 @@ describe('Concurrent cancel / reschedule / switch keep slot counters exact', () 
 
   it('two concurrent cancels of one booking decrement booked_count exactly once', async () => {
     const a = await bookingId(await api.book(t[0]!, SLOT1, 'dc-a'));
-    await bookingId(await api.book(t[1]!, SLOT1, 'dc-b'));
+    const b = await bookingId(await api.book(t[1]!, SLOT1, 'dc-b'));
     expect((await slotRow(db, SLOT1))?.booked_count).toBe(2);
     expect((await slotRow(db, SLOT1))?.status).toBe('FULL');
 
@@ -156,9 +156,11 @@ describe('Concurrent cancel / reschedule / switch keep slot counters exact', () 
 
     const slot = await slotRow(db, SLOT1);
     expect(slot?.booked_count).toBe(1);
-    expect(slot?.status).toBe('OPEN');
+    // A legacy two-seat slot shrinks to one seat on release (migration 0013).
+    expect(slot?.status).toBe('FULL');
 
-    // The freed seat can be taken once, and only once: the slot must not overbook.
+    // Once empty, the seat can be taken once, and only once: the slot must not overbook.
+    expect((await api.cancel(t[1]!, b)).status).toBe(200);
     const refill = await Promise.all([api.book(t[2]!, SLOT1, 'dc-c'), api.book(t[3]!, SLOT1, 'dc-d')]);
     expect(refill.map((r) => r.status).sort()).toEqual([201, 409]);
     expect((await slotRow(db, SLOT1))?.status).toBe('FULL');

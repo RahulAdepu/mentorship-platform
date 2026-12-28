@@ -222,10 +222,11 @@ export async function seedTestData(db: D1Database) {
     .bind(INTERVIEWER_ID, 'interviewer@test.com', 'Test Interviewer', 'INTERVIEWER', now, now)
     .run();
 
+  // The seeded candidate has a username, so it can book (docs/USERNAMES.md).
   await db
     .prepare(
-      `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 1, 'ACTIVE', 'Asia/Kolkata', ?, ?)`,
+      `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, username, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 1, 'ACTIVE', 'Asia/Kolkata', 'test_candidate', ?, ?)`,
     )
     .bind(CANDIDATE_ID, 'candidate@test.com', 'Test Candidate', 'CANDIDATE', now, now)
     .run();

@@ -7,7 +7,8 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState, LoadingState } from '@/components/feedback/States';
 import { useAuth } from '@/features/auth/AuthContext';
-import { isUpcoming } from '@/features/shared/format';
+import { isOpenSwitch, isUpcoming } from '@/features/shared/format';
+import { IncomingSwaps } from './IncomingSwaps';
 import { downloadIcs } from '@/lib/ics';
 import { OUTCOME_LABELS } from '@/lib/evaluations';
 import { dayDifferenceHint, formatSlot, zoneAbbr } from '@/lib/datetime';
@@ -55,7 +56,7 @@ export function CandidateDashboardPage() {
   const activeBooking = bookings.find(isUpcoming) ?? null;
   const completedCount = bookings.filter((b) => b.status === 'COMPLETED').length;
   const activeWaitlists = waitlists.filter((w) => w.status === 'WAITING' || w.status === 'OFFERED');
-  const pendingSwitches = switches.filter((s) => s.status === 'PENDING' || s.status === 'COUNTERPARTY_ACCEPTED');
+  const pendingSwitches = switches.filter(isOpenSwitch);
 
   return (
     <div className="space-y-8">
@@ -79,6 +80,8 @@ export function CandidateDashboardPage() {
           status below.
         </Alert>
       )}
+
+      <IncomingSwaps />
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

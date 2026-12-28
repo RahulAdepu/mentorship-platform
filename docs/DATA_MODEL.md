@@ -26,7 +26,7 @@ Sources of truth:
 | `bookings`                | `id`                        | `bkg`  | Confirmed/cancelled/rescheduled bookings + idempotencyKey |
 | `evaluations`             | `id`                        | `evl`  | Structured scorecards, privateNotes & published flag      |
 | `waitlists`               | `id`                        | `wtl`  | FIFO waitlist queue & offer expiry                        |
-| `slot_switch_requests`    | `id`                        | `swr`  | Candidate slot-switch requests & approvals                |
+| `slot_switch_requests`    | `id`                        | `swr`  | Swaps and admin slot requests (SLOT_SWAPS.md)             |
 | `change_requests`         | `id`                        | `crq`  | Technical operations CR lifecycle                         |
 | `technical_demos`         | `id`                        | `dmo`  | Scheduled team demos                                      |
 | `notifications`           | `id`                        | `ntf`  | Idempotent email queue with retry backoff                 |
@@ -42,6 +42,8 @@ Sources of truth:
 `users.timezone_source` (migration 0009, `TEXT NOT NULL DEFAULT 'default'`, CHECK `default|auto|manual`) records where `users.timezone` came from; rows whose zone was not India at migration time were backfilled to `manual`. See [API_CONTRACT.md](API_CONTRACT.md#time-zones-migration-0009).
 
 `users.merged_into_id` (`REFERENCES users(id)`) and `users.merged_at` (migration 0012, ADD COLUMN, NULL by default) mark an account merged into another one; such a row is `SUSPENDED` with the email `merged+<id>@invalid.local` and is hidden from user lists unless asked for. `user_email_aliases` holds its old address for the kept account; triggers keep an address unique across `users.email` and the aliases (`EMAIL_IS_ALIAS`). `account_merges` (`UNIQUE(remove_id)`) records each merge. Every users foreign key has a merge rule (`USER_FK_RULES` in `api/src/services/merge.ts`, enforced by a test). See [ACCOUNT_MERGE.md](ACCOUNT_MERGE.md).
+
+`users.username` and `users.username_changed_at` (migration 0014, both `TEXT NULL`) hold the name other candidates see and when it last changed; a unique index on `username COLLATE NOCASE` (where set) keeps it unique. See [USERNAMES.md](USERNAMES.md).
 
 `audit_logs.severity` (migration 0010, `TEXT NOT NULL DEFAULT 'HIGH'`, CHECK `CRITICAL|HIGH|MEDIUM`) is set from the action (`shared/audit-severity.ts`); existing rows were backfilled by action. Indexes `idx_audit_severity(severity, timestamp_utc)` and `idx_audit_actor(actor_id, timestamp_utc)` back the audit filters. Old sessions, sign-in codes, sent emails and audit entries are deleted daily (`api/src/services/retention.ts`; periods in [RUNBOOK.md](RUNBOOK.md#audit-log-and-data-retention)), so "append-only" means entries are never edited, only expired after 2 years.
 

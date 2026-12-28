@@ -270,7 +270,7 @@ const privacy: LegalSection[] = [
           rows={[
             [
               'Account',
-              'Name, email address, role, account status, time zone, optional phone number',
+              'Name, email address, candidates’ chosen username, role, account status, time zone, optional phone number',
               'You or the administrator who invited you',
             ],
             [
@@ -365,7 +365,9 @@ const privacy: LegalSection[] = [
         </li>
         <li>
           <Strong>Candidates</Strong> see their own records, and their evaluations only after an administrator publishes
-          them. Candidates do not see other candidates&apos; information.
+          them. Candidates do not see other candidates&apos; information, except the username each of them chose (not
+          their real name), shown on a slot they hold so others can ask to swap, and in swap requests. A candidate who
+          is asked to swap also sees the asker&apos;s interview time and the note they wrote.
         </li>
         <li>
           <Strong>Service providers</Strong> listed below process data on our behalf only to run the Platform.

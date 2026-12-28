@@ -34,6 +34,13 @@ export const users = sqliteTable('users', {
   /** Set when this account was merged into another one (migration 0012, docs/ACCOUNT_MERGE.md). */
   mergedIntoId: text('merged_into_id').references((): AnySQLiteColumn => users.id),
   mergedAt: text('merged_at'),
+  /**
+   * The name other candidates see as @username (migration 0014, docs/USERNAMES.md). Unique regardless of
+   * case through idx_users_username_nocase (a partial expression index, so it is not declared here).
+   */
+  username: text('username'),
+  /** Last change (not the first choice): another change is allowed 30 days later. */
+  usernameChangedAt: text('username_changed_at'),
 });
 
 export const sessions = sqliteTable(
@@ -77,7 +84,7 @@ export const interviewSlots = sqliteTable(
     endUtc: text('end_utc').notNull(),
     durationMin: integer('duration_min').notNull(),
     bufferMin: integer('buffer_min').notNull().default(15),
-    capacity: integer('capacity').notNull().default(2),
+    capacity: integer('capacity').notNull().default(1),
     bookedCount: integer('booked_count').notNull().default(0),
     slotType: text('slot_type', { enum: ['INTERVIEW', 'BREAK'] }).notNull(),
     label: text('label').notNull(),

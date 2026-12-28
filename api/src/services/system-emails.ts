@@ -1,7 +1,7 @@
 /**
  * Emails that are not about one booking or access request: sign-in and access-request codes, the
  * "you already have an account" notice, and the short generic notifications (invite, waitlist seat,
- * switch rejected, feedback ready, backup failed). Every one goes through the shared layout
+ * switch rejected, swap requested/declined, feedback ready, backup failed). Every one goes through the shared layout
  * (email-layout.ts). Wording rules are in docs/EMAILS.md.
  */
 import { appLink, oneLine, renderEmail, type RenderedEmail } from './email-layout';
@@ -127,6 +127,28 @@ function genericContent(template: string): Generic {
         intro: [
           'Your slot switch request was not approved this time, so your original interview time stays exactly as it was.',
           'You can still reschedule in the app if you need a different time.',
+        ],
+        cta: 'View your booking',
+      };
+    case 'swap.requested':
+      return {
+        subject: 'Another candidate asked to swap interview slots with you',
+        preheader: 'Accept or decline in the app before the booking cut-off.',
+        heading: 'Someone would like your interview time',
+        intro: [
+          'Another candidate asked to swap interview slots with you. Nothing changes unless you accept.',
+          'Open the app to see both times, then accept or decline before the booking cut-off.',
+        ],
+        cta: 'Answer the request',
+      };
+    case 'swap.declined':
+      return {
+        subject: 'Your slot swap request was declined',
+        preheader: 'Your interview time stays as it was.',
+        heading: 'Your original time still stands',
+        intro: [
+          'The other candidate declined your swap request, so your interview time stays exactly as it was.',
+          'You can ask an administrator for a different slot in the app.',
         ],
         cta: 'View your booking',
       };

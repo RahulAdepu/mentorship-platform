@@ -6,12 +6,19 @@ why it works this way. Code: `src/features/booking/ScheduleManagerPage.tsx`, `sr
 
 ## Seats per slot
 
-- New slots get **one seat** (`defaultCapacityPerSlot: 1`, in `api/src/services/settings.ts` and
-  `src/services/schema.ts`). Interviews are one-to-one; a slot with more seats is the exception.
-- To allow more people in a slot: change **Default capacity / slot** in the template (affects Saturdays
-  generated afterwards) or press **+** on a slot in the timeline. **−** is disabled at one seat, and never
-  goes below the seats already booked.
-- Existing Saturdays keep the capacity they were generated with; the default only applies to new slots.
+- **Every slot seats one candidate.** Interviews are one-to-one, so there is no capacity setting and no **+** /
+  **−** buttons; the timeline shows "1 seat".
+- The API accepts only `1` for `capacity` (`PATCH /api/slots/:id`) and `defaultCapacityPerSlot`
+  (`PATCH /api/settings`). Anything else is `VALIDATION_ERROR`: "Each slot seats one candidate."
+- Migration `0013_one_seat_per_slot.sql` shrinks every upcoming interview slot with more than one seat to the seats
+  already taken (at least one), so no free extra seat is left; a booked one becomes Full (a Blocked slot stays
+  Blocked). It also sets the stored default to 1. Past slots and breaks are not touched.
+- **Slots that already hold two or more bookings keep them all**, so nobody is removed. The timeline shows them as
+  "2 seats · 2 booked". These slots cannot be swapped ([Slot swaps](SLOT_SWAPS.md#rules-and-edge-cases)). When one of the bookings is cancelled or moved, the slot gives up that seat and stays
+  Full (trigger `trg_slot_legacy_seats_shrink` in 0013), so nobody new can join. To list them:
+  `SELECT id, date_ist, label, capacity, booked_count FROM interview_slots WHERE capacity > 1;`
+  (the result also includes past slots, which keep their history).
+- Generating a Saturday always creates one-seat slots, even if an old backup restored a larger stored default.
 
 ## What candidates see
 
@@ -24,7 +31,9 @@ Candidates see a slot's state, not a seat count:
 | **Closed**    | Past the booking deadline                              |
 | BLOCKED       | Blocked by an admin (shown with an Unavailable button) |
 
-Admins still see seats: "0/2 booked" in the timeline, "(1 seat left)" in **Book for a candidate**.
+Admins still see seats: "1 seat · 0 booked" in the timeline, "(1 seat left)" in **Book for a candidate**.
+
+A candidate's own slot shows **Your slot**, and a booked slot names its holder; see [Slot swaps](SLOT_SWAPS.md).
 
 ## Default Saturday template
 
@@ -80,8 +89,7 @@ from saving templates that would generate odd days.
 
 ## Decisions
 
-- **One seat by default.** Most interviews are one candidate with one panel; extra seats are opt-in per
-  slot or per template.
+- **Exactly one seat.** Every interview is one candidate with one panel.
 - **"Available" instead of "N left".** A seat count invites candidates to read it as scarcity (or confusion
   when it says "2 left" for a one-person interview); they only need to know whether they can book.
 - **Breaks edit the draft, not the server.** Matches the rest of the template form: one Save, one audit entry,

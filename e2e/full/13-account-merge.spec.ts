@@ -1,5 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectNoHorizontalOverflow, newUserContext, openAs, shot, signIn, signOutButton } from './helpers';
+import {
+  chooseUsername,
+  expectNoHorizontalOverflow,
+  newUserContext,
+  openAs,
+  shot,
+  signIn,
+  signOutButton,
+} from './helpers';
 
 // Account merge (docs/ACCOUNT_MERGE.md): one person invited twice. The founder merges the old
 // address into the new one with the wizard; the old address then signs in to the kept account.
@@ -86,6 +94,8 @@ test.describe('Merge accounts', () => {
     await expect(dupPage.getByLabel('Email address')).toBeVisible();
     await signIn(dupPage, DUP.email);
     await expect(signOutButton(dupPage)).toBeVisible();
+    // Neither account had a username, so the kept candidate is asked for one first.
+    await chooseUsername(dupPage, 'mina_m');
     await expect(dupPage.getByText(KEEP.name).first()).toBeVisible();
 
     await dupContext.close();

@@ -146,7 +146,8 @@ describe('local demo adapter', () => {
     const slots = await adapter.listSlots(founder, getUpcomingSaturdaysIst(2)[1]!);
     if (!slots.ok) throw new Error('no slots');
     const slot = slots.data.find((s) => s.slotType === 'INTERVIEW' && s.bookedCount === 0)!;
-    expect((await adapter.updateSlot(founder, { slotId: slot.id, capacity: 2 })).ok).toBe(true);
+    // A legacy two-seat slot: the API no longer allows making one.
+    (adapter as unknown as { slots: Map<string, { capacity: number }> }).slots.get(slot.id)!.capacity = 2;
 
     const b1 = await adapter.createManualBooking(founder, { candidateId: 'usr_candidate_01', slotId: slot.id });
     const users = await adapter.listUsers(founder);

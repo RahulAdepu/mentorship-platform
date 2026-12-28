@@ -11,6 +11,7 @@ import { auditStatement } from '../db/audit';
 import { generateId } from '../lib/crypto';
 import { toUserDTO } from '../lib/user-dto';
 import { loadSettings } from './settings';
+import { closeOpenRequestsStmts } from './switch-requests';
 import {
   MERGE_BLOCKER_TEXT,
   PROFILE_FIELD_COLUMNS,
@@ -280,7 +281,7 @@ export async function planMerge(db: DrizzleDb, actor: ActorInfo, keepId: string,
     conflicts.push({
       kind: 'SWITCH_REQUEST_CLOSED',
       message: 'An open slot switch request involves a booking that the merge cancels.',
-      resolution: 'The switch request is cancelled.',
+      resolution: cancel.has(s.requester_booking_id) ? 'The switch request is cancelled.' : 'The swap request expires.',
       entityId: s.id,
     });
   }
@@ -471,7 +472,14 @@ export async function executeMerge(
 
   const record = {
     keep: { id: keepId, email: keep.email, role: keep.role, status: keep.status },
-    remove: { id: removeId, email: remove.email, role: remove.role, status: remove.status, fullName: remove.fullName },
+    remove: {
+      id: removeId,
+      email: remove.email,
+      role: remove.role,
+      status: remove.status,
+      fullName: remove.fullName,
+      username: remove.username ?? null,
+    },
     tombstone: tomb,
     moved: Object.fromEntries(plan.preview.moves.map((m) => [m.key, m.count])),
     movedIds: plan.movedIds,
@@ -513,13 +521,9 @@ export async function executeMerge(
         WHERE id IN (SELECT value FROM json_each(${jsonIds(plan.cancelBookingIds)})) AND status = 'CONFIRMED'`),
     );
   }
-  if (plan.closeSwitchRequestIds.length) {
-    stmts.push(
-      q(sql`
-        UPDATE slot_switch_requests SET status = 'CANCELLED', review_note = ${reason}, updated_at = ${now}
-        WHERE id IN (SELECT value FROM json_each(${jsonIds(plan.closeSwitchRequestIds)}))
-          AND status IN ('PENDING', 'COUNTERPARTY_ACCEPTED')`),
-    );
+  // Same rule as every other booking close: its own requests are CANCELLED, swaps asked of it EXPIRE.
+  for (const bookingId of plan.cancelBookingIds) {
+    for (const stmt of closeOpenRequestsStmts(db, bookingId, now)) stmts.push(prepared(stmt.toSQL()));
   }
   if (plan.cancelWaitlistIds.length) {
     stmts.push(
@@ -579,10 +583,11 @@ export async function executeMerge(
   stmts.push(q(sql`UPDATE sessions SET revoked_at = ${now} WHERE user_id = ${removeId} AND revoked_at IS NULL`));
   stmts.push(q(sql`DELETE FROM auth_challenges WHERE email = ${remove.email}`));
 
-  // 7. Retire the duplicate, then keep its old address as a sign-in alias of the primary.
+  // 7. Retire the duplicate, then keep its old address as a sign-in alias of the primary. The duplicate's
+  //    username is cleared first, so the primary can take it below without tripping the unique index.
   stmts.push(
     q(sql`
-      UPDATE users SET status = 'SUSPENDED', email = ${tomb}, merged_into_id = ${keepId}, merged_at = ${now}, updated_at = ${now}
+      UPDATE users SET status = 'SUSPENDED', email = ${tomb}, username = NULL, merged_into_id = ${keepId}, merged_at = ${now}, updated_at = ${now}
       WHERE id = ${removeId}`),
   );
   stmts.push(
@@ -590,7 +595,15 @@ export async function executeMerge(
       INSERT INTO user_email_aliases (email, user_id, source_user_id, created_by, created_at)
       VALUES (${remove.email}, ${keepId}, ${removeId}, ${actor.id}, ${now})`),
   );
-  stmts.push(q(sql`UPDATE users SET updated_at = ${now} WHERE id = ${keepId}`));
+  // The primary keeps its username; with none, it takes the duplicate's (and its 30-day clock).
+  stmts.push(
+    q(sql`
+      UPDATE users SET
+        username = COALESCE(username, ${remove.username ?? null}),
+        username_changed_at = CASE WHEN username IS NULL THEN ${remove.usernameChangedAt ?? null} ELSE username_changed_at END,
+        updated_at = ${now}
+      WHERE id = ${keepId}`),
+  );
 
   // 8. Audit on both accounts' history.
   const moved = plan.preview.moves.reduce((n, m) => n + m.count, 0);

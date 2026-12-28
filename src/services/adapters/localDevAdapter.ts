@@ -12,7 +12,13 @@ import {
   rangesOverlap,
 } from '../../../shared/interviewers';
 import { IST_ZONE, isSameTimeZone } from '@/lib/datetime';
-import { LocalCoreAdapter, sanitizeName, type LocalBookingRecord } from './localCoreAdapter';
+import {
+  LocalCoreAdapter,
+  isOpenSwitch,
+  sanitizeName,
+  sanitizeNote,
+  type LocalBookingRecord,
+} from './localCoreAdapter';
 import {
   aliasKey,
   applyLocalMerge,
@@ -94,6 +100,7 @@ import type {
   Permission,
   ReportDTO,
   SlotSwitchRequestDTO,
+  SlotSwitchRequestRecord,
   TechnicalDemoDTO,
   TechnicalDemoRecord,
   UserDTO,
@@ -324,37 +331,55 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
   }
 
   listAllSwitchRequests(token: string): Promise<ApiResult<SlotSwitchRequestDTO[]>> {
-    return this.guarded(token, 'switch_requests.approve', () =>
-      Array.from(this.switchRequests.values())
+    return this.guarded(token, 'switch_requests.approve', (actor) => {
+      this.expireLapsedSwaps();
+      return Array.from(this.switchRequests.values())
         .sort(newest)
-        .map((r) => this.toSwitchRequestDTO(r, true)),
-    );
+        .map((r) => this.toSwitchRequestDTO(r, actor, true));
+    });
   }
 
   reviewSwitchRequest(token: string, payload: ReviewSwitchRequestPayload): Promise<ApiResult<SlotSwitchRequestDTO>> {
     return this.guarded(token, 'switch_requests.approve', (actor) => {
-      const rec = this.switchRequests.get(payload.switchRequestId);
-      if (!rec) return fail('NOT_FOUND', 'Switch request not found.');
-      if (rec.status !== 'PENDING' && rec.status !== 'COUNTERPARTY_ACCEPTED') {
-        fail('CONFLICT', 'This switch request is already resolved.');
-      }
       if (payload.decision !== 'APPROVE' && payload.decision !== 'REJECT') {
         fail('VALIDATION_ERROR', 'Choose approve or reject.');
       }
-      const reviewNote = sanitizeName(payload.reviewNote ?? '');
+      const reviewNote = sanitizeNote(payload.reviewNote ?? '');
       const approved = payload.decision === 'APPROVE';
       if (!approved && reviewNote.length < 3) {
         fail('VALIDATION_ERROR', 'Add a short note explaining the rejection.');
       }
-      const { booking } = this.bookingWithSlot(rec.requesterBookingId);
-      if (approved && booking.status !== 'CONFIRMED') {
-        fail('CONFLICT', 'The original booking is no longer confirmed.');
+      this.expireLapsedSwaps();
+      const rec = this.switchRequests.get(payload.switchRequestId);
+      if (!rec) return fail('NOT_FOUND', 'Switch request not found.');
+      // Swaps are settled between the two candidates; admins only see them (docs/SLOT_SWAPS.md).
+      if (rec.counterpartyBookingId) fail('CONFLICT', 'Candidates settle swaps themselves.');
+      if (!isOpenSwitch(rec)) fail('CONFLICT', 'This switch request is already resolved.');
+      const booking = this.bookings.get(rec.requesterBookingId);
+      if (!booking) return fail('NOT_FOUND', 'Booking not found.');
+
+      // The admin may move the candidate into any free slot, not only the one they asked for.
+      let target: InterviewSlotRecord | null = null;
+      if (approved) {
+        if (booking.status !== 'CONFIRMED') fail('CONFLICT', 'The original booking is no longer confirmed.');
+        const newSlotId = payload.targetSlotId?.trim() || rec.targetSlotId;
+        if (!newSlotId) fail('VALIDATION_ERROR', 'Choose a slot to move the candidate to.');
+        if (newSlotId === booking.slotId) {
+          fail('VALIDATION_ERROR', 'Choose a slot other than the candidate’s current one.');
+        }
+        const slot = this.slots.get(newSlotId ?? '');
+        if (!slot) return fail('NOT_FOUND', 'Slot not found.');
+        if (slot.slotType !== 'INTERVIEW' || slot.status !== 'OPEN' || slot.bookedCount >= slot.capacity) {
+          fail('SLOT_FULL', 'Target slot is unavailable.');
+        }
+        if (Date.parse(slot.startUtc) <= Date.now()) fail('CUTOFF_PASSED', 'The requested slot has already started.');
+        target = slot;
       }
-      const target = approved ? this.bookableSlot(rec.targetSlotId ?? '') : null;
       // Resolve the request first so moving the booking does not auto-cancel it.
-      const updated = {
+      const updated: SlotSwitchRequestRecord = {
         ...rec,
-        status: approved ? ('APPROVED' as const) : ('REJECTED' as const),
+        status: approved ? 'APPROVED' : 'REJECTED',
+        targetSlotId: target ? target.id : rec.targetSlotId,
         reviewedBy: actor.id,
         reviewNote,
         updatedAt: new Date().toISOString(),
@@ -373,8 +398,11 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
         'slot_switch_requests',
         rec.id,
         `${updated.status}${reviewNote ? `: ${reviewNote}` : ''}`,
+        target
+          ? { requestedSlotId: rec.targetSlotId, targetSlotId: target.id, overridden: target.id !== rec.targetSlotId }
+          : {},
       );
-      return this.toSwitchRequestDTO(updated, true);
+      return this.toSwitchRequestDTO(updated, actor, true);
     });
   }
 
@@ -424,6 +452,8 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
         version: booking.version + 1,
       };
       this.bookings.set(updated.id, updated);
+      // The interview happened (or was missed): any request still open on this booking closes with it.
+      this.closeOpenRequests(updated.id);
       this.recordAudit(actor, 'bookings.markAttendance', 'bookings', updated.id, `Marked ${payload.attendance}`);
       return this.toBookingDTO(updated, true);
     });
@@ -506,6 +536,7 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
           updatedAt: ts,
           version: booking.version + 1,
         });
+        this.closeOpenRequests(booking.id);
       }
       this.recordAudit(actor, 'evaluations.save', 'evaluations', record.id, `Saved scorecard for ${booking.id}`);
       return this.toEvaluationDTO(record);
@@ -1120,7 +1151,7 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
       if (!['newest', 'oldest', 'name', 'email', 'lastLogin'].includes(sort)) fail('VALIDATION_ERROR', 'Unknown sort.');
       const pageSize = Math.min(100, Math.max(1, Math.trunc(query.pageSize ?? 25) || 25));
       const page = Math.max(1, Math.trunc(query.page ?? 1) || 1);
-      const search = (query.search ?? '').normalize('NFC').trim().toLowerCase().slice(0, 100);
+      const search = (query.search ?? '').normalize('NFC').trim().toLowerCase().replace(/^@/, '').slice(0, 100);
       // Merged-away accounts are hidden unless asked for (like the Worker).
       const all = Array.from(this.users.values()).filter((u) => query.showMerged || !u.mergedIntoId);
       const counts: UserCountsDTO = {
@@ -1148,7 +1179,7 @@ export class LocalDevAdapter extends LocalCoreAdapter implements ApiAdapter {
         .filter((u) => {
           if (query.role && query.role !== 'ALL' && u.role !== query.role) return false;
           if (query.status && query.status !== 'ALL' && u.status !== query.status) return false;
-          return !search || u.email.includes(search) || u.fullName.toLowerCase().includes(search);
+          return !search || [u.email, u.fullName, u.username ?? ''].some((v) => v.toLowerCase().includes(search));
         })
         .sort(compare[sort]);
       const items = matching.slice((page - 1) * pageSize, page * pageSize).map((u) => ({ ...u }));

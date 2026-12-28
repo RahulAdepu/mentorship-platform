@@ -12,6 +12,7 @@ import { getErrorMessage } from '@/lib/errorMessages';
 import { isAdminRole } from '@/lib/rbac';
 import { ProfileEditor } from './ProfileEditor';
 import { ProfileView } from './ProfileView';
+import { UsernameCard } from './UsernameCard';
 import { isProfileEmpty, toFormState, toPayload, type ProfileFormState } from './profileForm';
 
 /** Self-service details / skills profile, available to every role. */
@@ -112,6 +113,9 @@ export function MyProfilePage() {
   return (
     <div className="space-y-8">
       <PageHeader title="My profile" description={description} />
+      {user.role === 'CANDIDATE' && user.username && (
+        <UsernameCard user={{ ...user, username: user.username }} onSaved={() => setToast('Username saved.')} />
+      )}
       {body}
       <Modal
         open={confirmDiscard}

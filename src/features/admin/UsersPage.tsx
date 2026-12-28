@@ -30,6 +30,7 @@ import {
 import type { UserSort } from '@/services/contract';
 import type { Role, UserDTO, UserStatus } from '@/types/domain';
 import { validateEmailAddress, validatePersonName } from '../../../shared/identity';
+import { formatHandle } from '../../../shared/username';
 import { BulkInviteDialog } from './users/BulkInviteDialog';
 import { IdentityAuditTab } from './users/IdentityAuditTab';
 import { UserDetailDrawer } from './users/UserDetailDrawer';
@@ -499,19 +500,22 @@ export function UsersPage() {
                   </caption>
                   <thead className="border-b border-border bg-surface-muted/70 text-xs font-semibold uppercase tracking-wide text-ink-muted">
                     <tr>
-                      <th scope="col" className="w-[28%] px-4 py-3">
+                      <th scope="col" className="w-[25%] px-4 py-3">
                         User
                       </th>
-                      <th scope="col" className="w-[15%] px-4 py-3">
-                        Role
-                      </th>
-                      <th scope="col" className="w-[11%] px-4 py-3">
-                        Status
+                      <th scope="col" className="w-[13%] px-4 py-3">
+                        Username
                       </th>
                       <th scope="col" className="w-[14%] px-4 py-3">
+                        Role
+                      </th>
+                      <th scope="col" className="w-[10%] px-4 py-3">
+                        Status
+                      </th>
+                      <th scope="col" className="w-[12%] px-4 py-3">
                         Last sign-in
                       </th>
-                      <th scope="col" className="w-[32%] px-4 py-3 text-right">
+                      <th scope="col" className="w-[26%] px-4 py-3 text-right">
                         Actions
                       </th>
                     </tr>
@@ -529,6 +533,9 @@ export function UsersPage() {
                           <p className="truncate text-xs text-ink-muted" title={u.email}>
                             {u.email}
                           </p>
+                        </td>
+                        <td className="truncate px-4 py-3 text-xs text-ink-muted" title={u.username ?? undefined}>
+                          {u.username ? formatHandle(u.username) : '—'}
                         </td>
                         <td className="px-4 py-3">{roleSelect(u)}</td>
                         <td className="px-4 py-3">{statusBadge(u)}</td>
@@ -583,6 +590,7 @@ export function UsersPage() {
                         <p className="truncate text-xs text-ink-muted" title={u.email}>
                           {u.email}
                         </p>
+                        {u.username && <p className="truncate text-xs text-ink-muted">{formatHandle(u.username)}</p>}
                       </div>
                       {statusBadge(u)}
                     </div>

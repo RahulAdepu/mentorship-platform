@@ -7,7 +7,7 @@ import { Stat } from '@/components/ui/Stat';
 import { formatSlot } from '@/lib/datetime';
 import { useDisplayZone } from '@/hooks/useDisplayZone';
 import { useAuth } from '@/features/auth/AuthContext';
-import { hasStarted, isUpcoming } from '@/features/shared/format';
+import { hasStarted, isUpcoming, isOpenSwitch } from '@/features/shared/format';
 import { PageHeader } from '@/features/shared/PageHeader';
 import { plural } from '@/lib/plural';
 import { useSettings } from '@/hooks/useSettings';
@@ -44,7 +44,8 @@ export function AdminDashboardPage() {
   const unscored = bookings.filter(
     (b) => (b.status === 'CONFIRMED' || b.status === 'COMPLETED') && hasStarted(b) && !scored.has(b.id),
   ).length;
-  const switchCount = switches.filter((s) => s.status === 'PENDING' || s.status === 'COUNTERPARTY_ACCEPTED').length;
+  // Swaps are settled between the candidates; only admin requests wait for review.
+  const switchCount = switches.filter((s) => s.kind === 'ADMIN' && isOpenSwitch(s)).length;
   const waiting = waitlists.filter((w) => w.status === 'WAITING').length;
   const unpublished = evaluations.filter((e) => !e.isPublished).length;
   const failed = notifications.filter((n) => n.status === 'DEAD_LETTER').length;

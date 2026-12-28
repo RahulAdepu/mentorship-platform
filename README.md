@@ -123,6 +123,8 @@ See [docs/DATA_MIGRATION.md](docs/DATA_MIGRATION.md) for full instructions.
 | [Test Plan](docs/TEST_PLAN.md)                           | Test coverage and verification log                           |
 | [Deployment](docs/DEPLOYMENT.md)                         | Vercel + Cloudflare Workers deployment                       |
 | [Schedule](docs/SCHEDULE_SETTINGS.md)                    | Seats per slot, panel breaks, 12h/24h times                  |
+| [Slot swaps](docs/SLOT_SWAPS.md)                         | Candidate swaps, admin slot changes, rules and emails        |
+| [Usernames](docs/USERNAMES.md)                           | @usernames candidates see, the first-time screen, API        |
 | [Account merge](docs/ACCOUNT_MERGE.md)                   | Merging duplicate accounts, rules, recovery                  |
 | [Backups](docs/BACKUPS.md)                               | Weekly R2 backups, encryption key, restore, Time Travel      |
 | [Users page](docs/USERS_ADMIN.md)                        | Users and Identity audit tabs, audit scope and filters       |

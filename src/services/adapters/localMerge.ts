@@ -193,7 +193,7 @@ export function planLocalMerge(store: LocalMergeStore, actor: UserDTO, keepId: s
     conflicts.push({
       kind: 'SWITCH_REQUEST_CLOSED',
       message: 'An open slot switch request involves a booking that the merge cancels.',
-      resolution: 'The switch request is cancelled.',
+      resolution: cancel.has(s.requesterBookingId) ? 'The switch request is cancelled.' : 'The swap request expires.',
       entityId: s.id,
     });
   }
@@ -369,18 +369,6 @@ export function applyLocalMerge(store: LocalMergeStore, actor: UserDTO, payload:
     const b = store.bookings.get(id);
     if (b && b.status === 'CONFIRMED') store.closeBooking(b, reason);
   }
-  for (const id of plan.closeSwitch) {
-    const s = store.switchRequests.get(id);
-    if (s && OPEN_SWITCH.includes(s.status)) {
-      store.switchRequests.set(id, {
-        ...s,
-        status: 'CANCELLED',
-        reviewNote: reason,
-        updatedAt: now,
-        version: s.version + 1,
-      });
-    }
-  }
   for (const id of plan.cancelWaitlist) {
     const w = store.waitlists.get(id);
     if (w) store.waitlists.set(id, { ...w, status: 'CANCELLED', updatedAt: now, version: w.version + 1 });
@@ -442,17 +430,25 @@ export function applyLocalMerge(store: LocalMergeStore, actor: UserDTO, payload:
   store.users.set(removeId, {
     ...remove,
     email: tombstoneEmail(removeId),
+    // Frees the duplicate's username; the primary takes it below when it has none (docs/USERNAMES.md).
+    username: null,
     status: 'SUSPENDED',
     mergedIntoId: keepId,
     mergedAt: now,
     updatedAt: now,
   });
   store.aliases.set(normalizeEmail(remove.email), keepId);
-  store.users.set(keepId, { ...keep, updatedAt: now });
+  store.users.set(keepId, {
+    ...keep,
+    ...(keep.username
+      ? {}
+      : { username: remove.username ?? null, usernameChangeableAt: remove.usernameChangeableAt ?? null }),
+    updatedAt: now,
+  });
 
   const diff = {
     keep: { id: keepId, email: keep.email },
-    remove: { id: removeId, email: remove.email },
+    remove: { id: removeId, email: remove.email, username: remove.username ?? null },
     moved: Object.fromEntries(plan.preview.moves.map((m) => [m.key, m.count])),
     cancelledBookingIds: plan.cancel,
     aliasesAdded: [remove.email],

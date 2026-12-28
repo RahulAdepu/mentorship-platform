@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono';
-import { and, asc, eq, ne, inArray } from 'drizzle-orm';
+import { and, asc, eq, ne, inArray, type SQL } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import type { Env, ActorInfo } from '../env';
 import { AppError } from '../lib/errors';
@@ -13,6 +13,7 @@ import { loadSettings } from '../services/settings';
 import { getDb } from '../db/drizzle';
 import * as schema from '../db/schema';
 import type { PlatformSettings } from '../../../shared/types';
+import { formatHandle } from '../../../shared/username';
 import { SLOT_BOOKED_MESSAGE, formatIstRange, istMinuteOfDay, validateSlotTimeEdit } from '../../../shared/slot-edit';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
@@ -98,7 +99,7 @@ function buildTemplate(dateIst: string, settings: PlatformSettings): SlotTemplat
       endUtc: istDateMinToUtcIso(dateIst, slotEnd),
       durationMin: dur,
       bufferMin: buf,
-      capacity: settings.defaultCapacityPerSlot,
+      capacity: 1, // one seat, whatever a restored or old stored setting says
       slotType: 'INTERVIEW',
       label: `Slot ${idx}`,
       status: 'OPEN',
@@ -120,7 +121,44 @@ function isDuplicateSlotStart(err: unknown): boolean {
   );
 }
 
-function toSlotDTO(s: SlotRow) {
+type SlotHolder = { holderName: string | null; heldByMe: boolean };
+const NO_HOLDER: SlotHolder = { holderName: null, heldByMe: false };
+
+/**
+ * Slots with who holds them, read in one query. Only the holder's @username (or "Booked") leaves the server: never another
+ * candidate's full name, email or id. A legacy two-seat slot names its earliest confirmed booking.
+ */
+async function listSlotDTOs(ddb: ReturnType<typeof getDb>, viewerId: string, where: SQL | undefined) {
+  const rows = await ddb
+    .select({
+      slot: schema.interviewSlots,
+      candidateId: schema.bookings.candidateId,
+      username: schema.users.username,
+    })
+    .from(schema.interviewSlots)
+    .leftJoin(
+      schema.bookings,
+      and(eq(schema.bookings.slotId, schema.interviewSlots.id), eq(schema.bookings.status, 'CONFIRMED')),
+    )
+    .leftJoin(schema.users, eq(schema.users.id, schema.bookings.candidateId))
+    .where(where)
+    .orderBy(asc(schema.interviewSlots.startUtc), asc(schema.bookings.createdAt), asc(schema.bookings.id))
+    .all();
+
+  const bySlot = new Map<string, { slot: SlotRow; holder: SlotHolder }>();
+  for (const { slot, candidateId, username } of rows) {
+    let entry = bySlot.get(slot.id);
+    if (!entry) {
+      const holderName = candidateId && slot.slotType !== 'BREAK' ? formatHandle(username) : null;
+      entry = { slot, holder: { holderName, heldByMe: false } };
+      bySlot.set(slot.id, entry);
+    }
+    if (candidateId === viewerId) entry.holder.heldByMe = true;
+  }
+  return Array.from(bySlot.values(), ({ slot, holder }) => toSlotDTO(slot, holder));
+}
+
+function toSlotDTO(s: SlotRow, holder: SlotHolder = NO_HOLDER) {
   const cap = Number(s.capacity ?? 0);
   const booked = Number(s.bookedCount ?? 0);
   return {
@@ -137,6 +175,7 @@ function toSlotDTO(s: SlotRow) {
     label: s.label,
     status: s.status as string,
     bookingDeadlineUtc: s.bookingDeadlineUtc,
+    ...holder,
   };
 }
 
@@ -229,18 +268,11 @@ export function slotsRoutes() {
     const ddb = getDb(c.env.DB);
     const dateIst = c.req.query('dateIst') || '';
 
-    const rows = await ddb
-      .select()
-      .from(schema.interviewSlots)
-      .where(
-        and(
-          ne(schema.interviewSlots.status, 'CANCELLED'),
-          dateIst ? eq(schema.interviewSlots.dateIst, dateIst) : undefined,
-        ),
-      )
-      .orderBy(asc(schema.interviewSlots.startUtc))
-      .all();
-    return ok(c, rows.map(toSlotDTO));
+    const where = and(
+      ne(schema.interviewSlots.status, 'CANCELLED'),
+      dateIst ? eq(schema.interviewSlots.dateIst, dateIst) : undefined,
+    );
+    return ok(c, await listSlotDTOs(ddb, c.get('actor').id, where));
   });
 
   app.post('/generate', async (c) => {
@@ -365,7 +397,10 @@ export function slotsRoutes() {
       .where(and(eq(schema.interviewSlots.dateIst, dateIst), ne(schema.interviewSlots.status, 'CANCELLED')))
       .orderBy(asc(schema.interviewSlots.startUtc))
       .all();
-    return ok(c, created.map(toSlotDTO));
+    return ok(
+      c,
+      created.map((s) => toSlotDTO(s)),
+    );
   });
 
   app.patch('/:id', async (c) => {
@@ -399,10 +434,8 @@ export function slotsRoutes() {
       throw new AppError('CONFLICT', 'Cancel or move the bookings in this slot first.');
 
     if (body.capacity !== undefined && !isBreak) {
-      capacity = Math.round(Number(body.capacity));
-      // NaN (e.g. "lots" or {}) slipped past the range check and failed the NOT NULL write as a 500.
-      if (!Number.isFinite(capacity) || capacity < 1 || capacity > 100)
-        throw new AppError('VALIDATION_ERROR', 'Capacity per slot must be at least 1.');
+      if (body.capacity !== 1) throw new AppError('VALIDATION_ERROR', 'Each slot seats one candidate.');
+      capacity = 1;
       if (capacity < booked) throw new AppError('CONFLICT', 'Capacity cannot be lower than current booked count.');
     }
 
@@ -427,8 +460,8 @@ export function slotsRoutes() {
 
     await appendAudit(ddb, actor, 'slots.update', 'interview_slots', slotId, `Updated ${label} (${status})`);
 
-    const updated = await ddb.select().from(schema.interviewSlots).where(eq(schema.interviewSlots.id, slotId)).get();
-    return ok(c, toSlotDTO(updated!));
+    const [updated] = await listSlotDTOs(ddb, actor.id, eq(schema.interviewSlots.id, slotId));
+    return ok(c, updated!);
   });
 
   return app;

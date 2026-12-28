@@ -203,7 +203,30 @@ function migrateUsers(rows: SheetRow[]): string[] {
   return sql;
 }
 
-function migrateSlots(rows: SheetRow[]): { slotSql: string[]; siSql: string[] } {
+/**
+ * Seats per slot: one for an interview, none for a break (interviews are one-to-one). A legacy slot
+ * whose imported bookings already hold more seats keeps exactly that many, so the capacity trigger
+ * (migration 0002) does not reject the import and no free seat is left over.
+ */
+function importedCapacity(slotType: string, seatsHeld: number): number {
+  if (slotType === 'BREAK') return 0;
+  return Math.max(1, seatsHeld);
+}
+
+/** Seat-holding bookings per slot id (every status except CANCELLED / RESCHEDULED, as in migration 0004). */
+function seatsHeldBySlot(bookings: SheetRow[] | undefined): Map<string, number> {
+  const held = new Map<string, number>();
+  for (const b of bookings ?? []) {
+    const slotId = clean(b.slotId);
+    const status = clean(b.status) ?? 'CONFIRMED';
+    if (!slotId || status === 'CANCELLED' || status === 'RESCHEDULED') continue;
+    held.set(slotId, (held.get(slotId) ?? 0) + 1);
+  }
+  return held;
+}
+
+function migrateSlots(rows: SheetRow[], bookings?: SheetRow[]): { slotSql: string[]; siSql: string[] } {
+  const seatsHeld = seatsHeldBySlot(bookings);
   const slotSql: string[] = [];
   const siSql: string[] = [];
   const seen = new Set<string>();
@@ -230,9 +253,11 @@ function migrateSlots(rows: SheetRow[]): { slotSql: string[]; siSql: string[] } 
       continue;
     }
 
+    const slotType = clean(r.slotType) ?? 'INTERVIEW';
+    const capacity = importedCapacity(slotType, seatsHeld.get(id) ?? 0);
     slotSql.push(
       // booked_count and FULL status are derived by the slot-counter triggers (migration 0004) as bookings are imported.
-      `INSERT OR IGNORE INTO interview_slots (id, date_ist, start_utc, end_utc, duration_min, buffer_min, capacity, booked_count, slot_type, label, status, booking_deadline_utc, created_at, updated_at) VALUES (${sqlStr(id)}, ${sqlStr(clean(r.dateIst) ?? '')}, ${sqlStr(startUtc)}, ${sqlStr(endUtc)}, ${sqlInt(toIntOrNull(r.durationMin) ?? 60)}, ${sqlInt(toIntOrNull(r.bufferMin) ?? 15)}, ${sqlInt(toIntOrNull(r.capacity) ?? 2)}, 0, ${sqlStr(clean(r.slotType) ?? 'INTERVIEW')}, ${sqlStr(clean(r.label) ?? '')}, ${sqlStr(clean(r.status) === 'FULL' ? 'OPEN' : (clean(r.status) ?? 'OPEN'))}, ${sqlStr(clean(r.bookingDeadlineUtc) ?? '')}, ${sqlStr(clean(r.createdAt) ?? new Date().toISOString())}, ${sqlStr(clean(r.updatedAt) ?? new Date().toISOString())});`,
+      `INSERT OR IGNORE INTO interview_slots (id, date_ist, start_utc, end_utc, duration_min, buffer_min, capacity, booked_count, slot_type, label, status, booking_deadline_utc, created_at, updated_at) VALUES (${sqlStr(id)}, ${sqlStr(clean(r.dateIst) ?? '')}, ${sqlStr(startUtc)}, ${sqlStr(endUtc)}, ${sqlInt(toIntOrNull(r.durationMin) ?? 60)}, ${sqlInt(toIntOrNull(r.bufferMin) ?? 15)}, ${sqlInt(capacity)}, 0, ${sqlStr(slotType)}, ${sqlStr(clean(r.label) ?? '')}, ${sqlStr(clean(r.status) === 'FULL' ? 'OPEN' : (clean(r.status) ?? 'OPEN'))}, ${sqlStr(clean(r.bookingDeadlineUtc) ?? '')}, ${sqlStr(clean(r.createdAt) ?? new Date().toISOString())}, ${sqlStr(clean(r.updatedAt) ?? new Date().toISOString())});`,
     );
     counts.interview_slots.inserted++;
 
@@ -597,7 +622,7 @@ async function main() {
 
   // 2. Interview slots + slot_interviewers
   if (tabData.interview_slots?.length) {
-    const { slotSql, siSql } = migrateSlots(tabData.interview_slots);
+    const { slotSql, siSql } = migrateSlots(tabData.interview_slots, tabData.bookings);
     allSql.push('-- interview_slots');
     allSql.push(...slotSql);
     allSql.push('');

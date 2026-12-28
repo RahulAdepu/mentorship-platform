@@ -58,7 +58,8 @@ export function useReviewSwitchRequest(token: string | null) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (payload: ReviewSwitchRequestPayload) => apiClient.reviewSwitchRequest(token!, payload).then(unwrap),
-    onSuccess: () => {
+    onSettled: () => {
+      // Refetch after a refusal too, so a stale request or slot list does not stay on screen.
       qc.invalidateQueries({ queryKey: ['switch-requests'] });
       qc.invalidateQueries({ queryKey: ['bookings'] });
       qc.invalidateQueries({ queryKey: ['slots'] });

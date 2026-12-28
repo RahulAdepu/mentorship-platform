@@ -18,7 +18,7 @@ test.describe('Schedule & slots', () => {
     await waitForLoaded(page);
 
     // Slots default to one seat.
-    await expect(page.getByLabel('Default capacity / slot')).toHaveValue('1');
+    await expect(page.getByLabel('Default capacity / slot')).toHaveCount(0);
 
     // Break editor validation (client side).
     await page.getByLabel('Break label').fill('');
@@ -103,19 +103,9 @@ test.describe('Schedule & slots', () => {
       .click();
     await expect(page.getByText(new RegExp(`Generated \\d+ slots .* for ${SATURDAY}`))).toBeVisible();
 
-    // Slots get one seat by default (Slot 1 is used to test a full slot). Capacity can go up and back down,
-    // but never below one seat. Slot 2 is blocked.
-    const slot1Card = page.getByRole('button', { name: 'Decrease capacity for Slot 1' }).locator('..');
-    await expect(slot1Card).toContainText('0/1 booked');
-    await expect(page.getByRole('button', { name: 'Decrease capacity for Slot 1' })).toBeDisabled();
-    await page.getByRole('button', { name: 'Increase capacity for Slot 1' }).click();
-    await expect(slot1Card).toContainText('0/2 booked');
-    await page.getByRole('button', { name: 'Decrease capacity for Slot 1' }).click();
-    await expect(slot1Card).toContainText('0/1 booked');
-    // Slot 5 takes two: the admin books Dora into it later and Chen's approved switch also lands there.
-    const slot5Card = page.getByRole('button', { name: 'Increase capacity for Slot 5' }).locator('..');
-    await page.getByRole('button', { name: 'Increase capacity for Slot 5' }).click();
-    await expect(slot5Card).toContainText('0/2 booked');
+    // Every slot seats one candidate; there are no capacity controls. Slot 2 is blocked.
+    await expect(page.getByText('1 seat · 0 booked').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /capacity for/ })).toHaveCount(0);
     await page.getByRole('button', { name: 'Block Slot 2' }).click();
     await expect(page.getByText('Slot 2 is now blocked.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Unblock Slot 2' })).toBeVisible();

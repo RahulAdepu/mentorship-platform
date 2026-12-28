@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 import type { Env, ActorInfo } from '../env';
 import { AppError } from '../lib/errors';
 import { readJsonObject } from '../lib/body';
@@ -11,6 +11,13 @@ import { loadProfileRow, toProfileDTO } from '../services/profiles';
 import { validateMyProfile } from '../../../shared/profile';
 import { isSameTimeZone, isValidTimeZone, shouldAutoUpdateTimezone } from '../../../shared/datetime';
 import { toUserDTO } from '../lib/user-dto';
+import {
+  USERNAME_TAKEN_MESSAGE,
+  normalizeUsername,
+  usernameChangeableAt,
+  usernameTooSoonMessage,
+  validateUsername,
+} from '../../../shared/username';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
 
@@ -127,5 +134,72 @@ export function meRoutes() {
     return ok(c, { user: toUserDTO(user!), applied });
   });
 
+  /**
+   * PUT /api/me/username { username }: choose or change the name other candidates see (docs/USERNAMES.md).
+   * The first choice is free; a later change is allowed once every 30 days; changing only the casing is
+   * always allowed and does not start the clock. The unique index (migration 0014) decides who gets a
+   * name, so two people choosing it at the same moment cannot both succeed. Responds with the updated me.
+   */
+  app.put('/username', async (c) => {
+    const actor = c.get('actor');
+    const db = getDb(c.env.DB);
+    const body = await readJsonObject(c);
+    const raw = typeof body.username === 'string' ? body.username : '';
+    const current = await db.select().from(schema.users).where(eq(schema.users.id, actor.id)).get();
+    if (!current) throw new AppError('NOT_FOUND', 'User not found.');
+    const invalid = validateUsername(raw, current.username);
+    if (invalid) throw new AppError('VALIDATION_ERROR', invalid);
+    const username = normalizeUsername(raw);
+    const previous = current.username ?? null;
+    if (previous === username) return ok(c, toUserDTO(current));
+
+    const nowDate = new Date();
+    const now = nowDate.toISOString();
+    const isChange = previous !== null && previous.toLowerCase() !== username.toLowerCase();
+    if (isChange) {
+      const changeableAt = usernameChangeableAt(current.usernameChangedAt, nowDate);
+      if (changeableAt) throw new AppError('CONFLICT', usernameTooSoonMessage(changeableAt));
+    }
+
+    let changed: number;
+    try {
+      const result = await db
+        .update(schema.users)
+        .set({ username, ...(isChange ? { usernameChangedAt: now } : {}), updatedAt: now })
+        // Only from the name read above, so two changes sent together cannot both pass the 30-day check.
+        .where(
+          and(
+            eq(schema.users.id, actor.id),
+            previous === null ? isNull(schema.users.username) : eq(schema.users.username, previous),
+          ),
+        )
+        .run();
+      changed = Number((result as { meta?: { changes?: number } }).meta?.changes ?? 0);
+    } catch (err) {
+      if (isUsernameTaken(err)) throw new AppError('CONFLICT', USERNAME_TAKEN_MESSAGE);
+      throw err;
+    }
+    if (!changed) throw new AppError('CONFLICT', 'Your username just changed. Refresh and try again.');
+
+    await appendAudit(
+      db,
+      actor,
+      'profile.usernameSet',
+      'user',
+      actor.id,
+      previous ? `Changed username to @${username}` : `Chose username @${username}`,
+      { before: { username: previous }, after: { username } },
+    );
+    const user = await db.select().from(schema.users).where(eq(schema.users.id, actor.id)).get();
+    return ok(c, toUserDTO(user!));
+  });
+
   return app;
+}
+
+/** The unique index on users.username (migration 0014) refused the write: someone else has the name. */
+function isUsernameTaken(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const text = `${err.message} ${String((err as { cause?: unknown }).cause ?? '')}`;
+  return /UNIQUE constraint failed: (users\.username|index 'idx_users_username_nocase')/.test(text);
 }

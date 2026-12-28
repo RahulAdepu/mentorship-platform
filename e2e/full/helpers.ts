@@ -14,9 +14,9 @@ export const USERS = {
   founder: { email: 'founder@e2e.test', name: 'Farah Founder', role: 'Founder' },
   cofounder: { email: 'cofounder@e2e.test', name: 'Cora Cofounder', role: 'Co-Founder' },
   interviewer: { email: 'interviewer@e2e.test', name: 'Ivan Interviewer', role: 'Interviewer' },
-  asha: { email: 'asha@e2e.test', name: 'Asha Candidate', role: 'Candidate' },
-  bilal: { email: 'bilal@e2e.test', name: 'Bilal Candidate', role: 'Candidate' },
-  chen: { email: 'chen@e2e.test', name: 'Chen Candidate', role: 'Candidate' },
+  asha: { email: 'asha@e2e.test', name: 'Asha Candidate', role: 'Candidate', username: 'asha_c' },
+  bilal: { email: 'bilal@e2e.test', name: 'Bilal Candidate', role: 'Candidate', username: 'bilal_c' },
+  chen: { email: 'chen@e2e.test', name: 'Chen Candidate', role: 'Candidate', username: 'chen_c' },
 } as const;
 export type UserKey = keyof typeof USERS;
 
@@ -105,6 +105,13 @@ export async function signIn(page: Page, email: string) {
   await page.getByLabel('6-digit verification code').fill(code);
   await page.getByRole('button', { name: 'Verify & sign in' }).click();
   await expect(signOutButton(page)).toBeVisible();
+}
+
+/** Fills and saves the first-time "Choose your username" screen (docs/USERNAMES.md). */
+export async function chooseUsername(page: Page, username: string) {
+  await page.getByRole('textbox', { name: 'Username' }).fill(username);
+  await page.getByRole('button', { name: 'Save username' }).click();
+  await expect(page).toHaveURL(/#\/candidate$/);
 }
 
 /** Navigates with the in-app hash router (no reload). */

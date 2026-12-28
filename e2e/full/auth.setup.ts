@@ -101,6 +101,23 @@ setup('founder bootstraps the platform and everyone signs in', async ({ browser 
     const p = await context.newPage();
     await signIn(p, USERS[key].email);
     await expect(p).toHaveURL(homes[key]);
+    const u = USERS[key];
+    if ('username' in u) {
+      // Candidates choose a username before booking (docs/USERNAMES.md); set through the API, as the app does.
+      const status = await p.evaluate(
+        async (username) =>
+          (
+            await fetch('/api/me/username', {
+              method: 'PUT',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ username }),
+            })
+          ).status,
+        u.username,
+      );
+      expect(status, `username for ${key}`).toBe(200);
+    }
     await context.storageState({ path: authFile(key) });
     await context.close();
   }

@@ -73,7 +73,7 @@ const VALIDATORS: { [K in SettingKey]: (v: unknown) => PlatformSettings[K] } = {
   cancelCutoffHours: (v) => int(v, 'Cancellation cutoff', 0, 336),
   bookingDeadlineHours: (v) => int(v, 'Booking deadline', 0, 336),
   maxActiveBookingsPerCandidate: (v) => int(v, 'Active bookings per candidate', 1, 10),
-  defaultCapacityPerSlot: (v) => int(v, 'Capacity per slot', 1, 50),
+  defaultCapacityPerSlot: (v) => (v === 1 ? v : fail('Each slot seats one candidate.')),
   defaultBreaks: breaks,
   defaultRubric: rubric,
   reminderLeadMinutes: (v) => int(v, 'Reminder lead time (minutes)', 0, 1440),

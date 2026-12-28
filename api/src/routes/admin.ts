@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { and, asc, count, desc, eq, gt, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { Env, ActorInfo } from '../env';
 import { AppError } from '../lib/errors';
@@ -8,7 +8,7 @@ import { generateId } from '../lib/crypto';
 import { sanitize } from '../lib/validate';
 import { ok, okPage } from '../lib/response';
 import { afterCondition, readPage, toPage, type SortKey } from '../lib/pagination';
-import { appendAudit } from '../db/audit';
+import { appendAudit, auditStatement } from '../db/audit';
 import { authorize } from '../middleware/rbac';
 import { loadSettings } from '../services/settings';
 import { autoAssignInterviewer } from '../services/auto-assign';
@@ -17,6 +17,18 @@ import { enqueueNotifications, interviewerReleaseItems, notificationsForBooking 
 import { getDb, type DrizzleDb } from '../db/drizzle';
 import * as schema from '../db/schema';
 import { slotSummaryFields, toBookingDTO } from './bookings';
+import {
+  ALREADY_ANSWERED_MESSAGE,
+  OPEN_SWITCH_STATUSES,
+  approvedInThisBatch,
+  closeOpenRequestsStmts,
+  effectiveSwitchStatus,
+  expireLapsedSwaps,
+  isApprovalGuardFailure,
+  swapExpiresAt,
+  switchRequestKind,
+} from '../services/switch-requests';
+import { formatHandle } from '../../../shared/username';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
 
@@ -33,6 +45,8 @@ const candidateUser = alias(schema.users, 'cu');
 const interviewerUser = alias(schema.users, 'iu');
 const currentSlot = alias(schema.interviewSlots, 'cs');
 const targetSlot = alias(schema.interviewSlots, 'ts');
+const counterpartyBooking = alias(schema.bookings, 'cb');
+const counterpartyUser = alias(schema.users, 'cpu');
 
 const WAITLIST_ORDER: SortKey[] = [
   { column: schema.waitlists.targetDateIst, dir: 'desc' },
@@ -109,26 +123,52 @@ function adminSwitchRequestQuery(db: DrizzleDb) {
       r: schema.slotSwitchRequests,
       currentDate: currentSlot.dateIst,
       currentLabel: currentSlot.label,
+      currentStart: currentSlot.startUtc,
+      currentEnd: currentSlot.endUtc,
       targetDate: targetSlot.dateIst,
       targetLabel: targetSlot.label,
+      targetStart: targetSlot.startUtc,
+      targetEnd: targetSlot.endUtc,
+      currentDeadline: currentSlot.bookingDeadlineUtc,
+      targetDeadline: targetSlot.bookingDeadlineUtc,
       requesterName: schema.users.fullName,
+      counterpartyName: counterpartyUser.fullName,
+      requesterUsername: schema.users.username,
+      counterpartyUsername: counterpartyUser.username,
     })
     .from(schema.slotSwitchRequests)
     .leftJoin(schema.bookings, eq(schema.slotSwitchRequests.requesterBookingId, schema.bookings.id))
     .leftJoin(currentSlot, eq(schema.bookings.slotId, currentSlot.id))
     .leftJoin(targetSlot, eq(schema.slotSwitchRequests.targetSlotId, targetSlot.id))
-    .leftJoin(schema.users, eq(schema.slotSwitchRequests.requesterId, schema.users.id));
+    .leftJoin(schema.users, eq(schema.slotSwitchRequests.requesterId, schema.users.id))
+    .leftJoin(counterpartyBooking, eq(schema.slotSwitchRequests.counterpartyBookingId, counterpartyBooking.id))
+    .leftJoin(counterpartyUser, eq(counterpartyBooking.candidateId, counterpartyUser.id));
 }
 
+/**
+ * Staff see real names (requesterName, counterpartyName) plus each username; requesterShortName is the
+ * @username candidates see. `kind` tells swaps (read-only) from admin requests.
+ */
 function toAdminSwitchRequestDTO(row: {
   r: typeof schema.slotSwitchRequests.$inferSelect;
   currentDate: string | null;
   currentLabel: string | null;
+  currentStart: string | null;
+  currentEnd: string | null;
   targetDate: string | null;
   targetLabel: string | null;
+  targetStart: string | null;
+  targetEnd: string | null;
+  currentDeadline: string | null;
+  targetDeadline: string | null;
   requesterName: string | null;
+  requesterUsername: string | null;
+  counterpartyName: string | null;
+  counterpartyUsername: string | null;
 }) {
   const r = row.r;
+  const kind = switchRequestKind(r);
+  const expiresAt = swapExpiresAt(r, row.currentDeadline, row.targetDeadline);
   return {
     id: r.id,
     requesterBookingId: r.requesterBookingId,
@@ -137,10 +177,21 @@ function toAdminSwitchRequestDTO(row: {
     currentSlotLabel: row.currentDate ? `${row.currentDate} · ${row.currentLabel}` : '',
     targetSlotId: r.targetSlotId || null,
     targetSlotLabel: row.targetDate ? `${row.targetDate} · ${row.targetLabel}` : null,
+    currentSlotStartUtc: row.currentStart || null,
+    currentSlotEndUtc: row.currentEnd || null,
+    targetSlotStartUtc: row.targetStart || null,
+    targetSlotEndUtc: row.targetEnd || null,
     reason: r.reason ?? '',
-    status: r.status,
+    status: effectiveSwitchStatus(r.status, expiresAt),
     reviewNote: r.reviewNote ?? '',
     createdAt: r.createdAt,
+    kind,
+    counterpartyBookingId: r.counterpartyBookingId || null,
+    counterpartyName: kind === 'SWAP' ? (row.counterpartyName ?? '') : null,
+    counterpartyUsername: kind === 'SWAP' ? (row.counterpartyUsername ?? null) : null,
+    requesterUsername: row.requesterUsername ?? null,
+    requesterShortName: formatHandle(row.requesterUsername),
+    expiresAt,
   };
 }
 
@@ -422,6 +473,7 @@ export function adminRoutes() {
     const actor = c.get('actor');
     authorize(actor.role, 'switch_requests.approve');
     const ddb = getDb(c.env.DB);
+    await expireLapsedSwaps(ddb);
 
     const page = readPage(c, SWITCH_ORDER);
 
@@ -446,14 +498,21 @@ export function adminRoutes() {
     const note = sanitize(body.reviewNote, 300);
     if (!approve && note.length < 3)
       throw new AppError('VALIDATION_ERROR', 'Add a short note explaining the rejection.');
+    // The admin may move the candidate into any free slot, not only the one they asked for.
+    const overrideSlotId = sanitize(body.targetSlotId, 40);
 
+    await expireLapsedSwaps(ddb);
     const entry = await ddb
       .select()
       .from(schema.slotSwitchRequests)
       .where(eq(schema.slotSwitchRequests.id, reqId))
       .get();
     if (!entry) throw new AppError('NOT_FOUND', 'Switch request not found.');
-    if (entry.status !== 'PENDING' && entry.status !== 'COUNTERPARTY_ACCEPTED') {
+    // Swaps are settled between the two candidates; admins only see them (docs/SLOT_SWAPS.md).
+    if (switchRequestKind(entry) === 'SWAP') {
+      throw new AppError('CONFLICT', 'Candidates settle swaps themselves.');
+    }
+    if (!OPEN_SWITCH_STATUSES.includes(entry.status)) {
       throw new AppError('CONFLICT', 'This switch request is already resolved.');
     }
 
@@ -465,45 +524,77 @@ export function adminRoutes() {
     if (!booking) throw new AppError('NOT_FOUND', 'Booking not found.');
 
     const now = new Date().toISOString();
-    const reviewRequest = ddb
-      .update(schema.slotSwitchRequests)
-      .set({ status: approve ? 'APPROVED' : 'REJECTED', reviewedBy: actor.id, reviewNote: note, updatedAt: now })
-      .where(eq(schema.slotSwitchRequests.id, reqId));
+    // Every review only applies to a still-open row: a request withdrawn or reviewed concurrently
+    // is refused below (CONFLICT, no email).
+    const stillOpen = and(
+      eq(schema.slotSwitchRequests.id, reqId),
+      inArray(schema.slotSwitchRequests.status, OPEN_SWITCH_STATUSES),
+    );
 
     if (approve) {
       if (booking.status !== 'CONFIRMED')
         throw new AppError('CONFLICT', 'The original booking is no longer confirmed.');
-      const oldSlot = await ddb.select().from(slots).where(eq(slots.id, booking.slotId)).get();
-      const newSlot = entry.targetSlotId
-        ? await ddb.select().from(slots).where(eq(slots.id, entry.targetSlotId)).get()
-        : undefined;
-      if (!oldSlot || !newSlot) throw new AppError('NOT_FOUND', 'Slot not found.');
-
+      const newSlotId = overrideSlotId || entry.targetSlotId;
+      if (!newSlotId) throw new AppError('VALIDATION_ERROR', 'Choose a slot to move the candidate to.');
+      if (newSlotId === booking.slotId) {
+        throw new AppError('VALIDATION_ERROR', 'Choose a slot other than the candidate’s current one.');
+      }
+      const newSlot = await ddb.select().from(slots).where(eq(slots.id, newSlotId)).get();
+      if (!newSlot) throw new AppError('NOT_FOUND', 'Slot not found.');
+      // A free, open interview slot (requests can wait for review past a start; checked next).
       if (
-        newSlot.slotType === 'BREAK' ||
+        newSlot.slotType !== 'INTERVIEW' ||
         newSlot.status !== 'OPEN' ||
         Number(newSlot.bookedCount ?? 0) >= Number(newSlot.capacity ?? 0)
       ) {
         throw new AppError('SLOT_FULL', 'Target slot is unavailable.');
       }
-      // Requests can wait for review past the target's start; never move a booking into the past.
+      // Never move a booking into the past (kept from before: CUTOFF_PASSED, pinned by e2e-findings).
       if (new Date(newSlot.startUtc).getTime() <= Date.now()) {
         throw new AppError('CUTOFF_PASSED', 'The requested slot has already started.');
       }
 
       const newBookingId = generateId('bkg');
       const idemKey = `switch_${reqId}`;
+      const summary = `APPROVED${note ? ': ' + note : ''}`;
 
-      // Request approval, old-booking close and the new booking: one atomic D1 batch. Slot
-      // counters follow via triggers (migration 0004). If the booking was closed concurrently
-      // (cancel, reschedule, a second approval), the close aborts the batch: BOOKING_NOT_CONFIRMED.
+      // Approval (recording the chosen slot), its audit row, old-booking close and the new booking:
+      // one atomic D1 batch. Slot counters follow via triggers (migration 0004). The audit row is
+      // guarded on this approval having landed: a request withdrawn, rejected or approved by someone
+      // else in the meantime fails it (NOT NULL) before any booking is touched. If the booking was
+      // closed concurrently (cancel, reschedule), the close aborts the batch: BOOKING_NOT_CONFIRMED.
       try {
         await ddb.batch([
-          reviewRequest,
+          ddb
+            .update(schema.slotSwitchRequests)
+            .set({
+              status: 'APPROVED',
+              targetSlotId: newSlot.id,
+              reviewedBy: actor.id,
+              reviewNote: note,
+              updatedAt: now,
+            })
+            .where(stillOpen),
+          auditStatement(
+            ddb,
+            actor,
+            'switchRequests.review',
+            'slot_switch_requests',
+            reqId,
+            summary,
+            {
+              requestedSlotId: entry.targetSlotId,
+              targetSlotId: newSlot.id,
+              overridden: newSlot.id !== entry.targetSlotId,
+            },
+            { guard: approvedInThisBatch(reqId, actor.id, now) },
+          ),
           ddb
             .update(schema.bookings)
             .set({ status: 'RESCHEDULED', cancelReason: 'Slot switch approved', updatedAt: now })
             .where(eq(schema.bookings.id, booking.id)),
+          // The old booking moved: swaps asked of it expire (this request is already APPROVED above).
+          ...closeOpenRequestsStmts(ddb, booking.id, now),
           ddb.insert(schema.bookings).values({
             id: newBookingId,
             slotId: newSlot.id,
@@ -522,12 +613,23 @@ export function adminRoutes() {
       } catch (err) {
         const text =
           err instanceof Error ? `${err.message} ${String((err as { cause?: unknown }).cause ?? '')}` : String(err);
+        // The batch rolled back. A request that is no longer open lost a race to a withdrawal or
+        // another review, whatever trigger happened to fire.
+        const current = await ddb
+          .select({ status: schema.slotSwitchRequests.status })
+          .from(schema.slotSwitchRequests)
+          .where(eq(schema.slotSwitchRequests.id, reqId))
+          .get();
+        if (!current || !OPEN_SWITCH_STATUSES.includes(current.status) || isApprovalGuardFailure(text)) {
+          throw new AppError('CONFLICT', ALREADY_ANSWERED_MESSAGE);
+        }
         if (/BOOKING_NOT_CONFIRMED|UNIQUE constraint failed: bookings\.idempotency_key/.test(text)) {
           throw new AppError(
             'CONFLICT',
             'The original booking is no longer confirmed, or this request was already reviewed.',
           );
         }
+        if (/SLOT_FULL/.test(text)) throw new AppError('SLOT_FULL', 'Target slot is unavailable.');
         throw err;
       }
 
@@ -543,23 +645,28 @@ export function adminRoutes() {
       // ...and a free interviewer is assigned to the new time (or it is left for an admin).
       await autoAssignInterviewer(ddb, newBookingId);
     } else {
-      await reviewRequest.run();
+      const res = await ddb
+        .update(schema.slotSwitchRequests)
+        .set({ status: 'REJECTED', reviewedBy: actor.id, reviewNote: note, updatedAt: now })
+        .where(stillOpen)
+        .run();
+      if (!res.meta?.changes) throw new AppError('CONFLICT', ALREADY_ANSWERED_MESSAGE);
       const requesterEmail = await getUserEmail(ddb, entry.requesterId);
       if (requesterEmail) {
         await enqueueNotifications(ddb, [
           { channel: 'EMAIL', template: 'switch.rejected', entityId: reqId, email: requesterEmail },
         ]);
       }
+      await appendAudit(
+        ddb,
+        actor,
+        'switchRequests.review',
+        'slot_switch_requests',
+        reqId,
+        `REJECTED${note ? ': ' + note : ''}`,
+      );
     }
 
-    await appendAudit(
-      ddb,
-      actor,
-      'switchRequests.review',
-      'slot_switch_requests',
-      reqId,
-      `${approve ? 'APPROVED' : 'REJECTED'}${note ? ': ' + note : ''}`,
-    );
     // The admin client expects the reviewed SlotSwitchRequestDTO (contract.ts reviewSwitchRequest).
     const reviewed = await adminSwitchRequestQuery(ddb).where(eq(schema.slotSwitchRequests.id, reqId)).get();
     return ok(c, toAdminSwitchRequestDTO(reviewed!));

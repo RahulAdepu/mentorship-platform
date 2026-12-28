@@ -20,6 +20,7 @@ import type {
   SlotDTO,
   SlotStatus,
   SlotSwitchRequestDTO,
+  SwitchRequestKind,
   TechnicalDemoDTO,
   UserDTO,
   UserStatus,
@@ -122,6 +123,7 @@ export type ApiErrorCode =
   | 'CONFLICT'
   | 'DUPLICATE_BOOKING'
   | 'SLOT_FULL'
+  | 'USERNAME_REQUIRED'
   | 'CUTOFF_PASSED'
   | 'RATE_LIMITED'
   | 'BUSY_RETRY'
@@ -341,6 +343,13 @@ export interface CreateSwitchRequestPayload {
   requesterBookingId: string;
   targetSlotId: string;
   reason: string;
+  /** 'SWAP' asks the candidate holding the target slot; default 'ADMIN' (docs/SLOT_SWAPS.md). */
+  kind?: SwitchRequestKind;
+}
+
+export interface RespondSwapPayload {
+  switchRequestId: string;
+  decision: 'ACCEPT' | 'DECLINE';
 }
 
 export interface ManualBookingPayload {
@@ -363,6 +372,8 @@ export interface ReviewSwitchRequestPayload {
   switchRequestId: string;
   decision: 'APPROVE' | 'REJECT';
   reviewNote?: string;
+  /** Approve into this free slot instead of the one the candidate asked for (docs/SLOT_SWAPS.md). */
+  targetSlotId?: string;
 }
 
 export interface MarkAttendancePayload {
@@ -466,6 +477,8 @@ export interface ApiAdapter {
   updateSelfProfile(token: string, payload: UpdateSelfProfilePayload): Promise<ApiResult<UserDTO>>;
   /** Adopt the browser's zone unless the user chose one in My Profile (timezoneSource 'manual'). */
   syncTimezone(token: string, payload: SyncTimezonePayload): Promise<ApiResult<TimezoneSyncDTO>>;
+  /** Choose or change the name other candidates see (PUT /api/me/username, docs/USERNAMES.md). */
+  setUsername(token: string, username: string): Promise<ApiResult<UserDTO>>;
   listIdentityAudit(token: string): Promise<ApiResult<AuditEventDTO[]>>;
   /** Filtered, paged audit log (GET /api/users/audit with query parameters). */
   searchAudit(token: string, query: AuditQuery): Promise<ApiResult<AuditPageDTO>>;
@@ -500,6 +513,8 @@ export interface ApiAdapter {
   listMySwitchRequests(token: string): Promise<ApiResult<SlotSwitchRequestDTO[]>>;
   createSwitchRequest(token: string, payload: CreateSwitchRequestPayload): Promise<ApiResult<SlotSwitchRequestDTO>>;
   cancelSwitchRequest(token: string, requestId: string): Promise<ApiResult<SlotSwitchRequestDTO>>;
+  listIncomingSwapRequests(token: string): Promise<ApiResult<SlotSwitchRequestDTO[]>>;
+  respondToSwapRequest(token: string, payload: RespondSwapPayload): Promise<ApiResult<SlotSwitchRequestDTO>>;
 
   // Phase 6 â€” Admin Portal controls
   createManualBooking(token: string, payload: ManualBookingPayload): Promise<ApiResult<BookingDTO>>;

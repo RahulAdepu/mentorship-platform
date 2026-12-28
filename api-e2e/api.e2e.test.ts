@@ -449,9 +449,11 @@ describe('settings', () => {
   });
 
   it('patches valid settings as admin and rejects invalid ones', async () => {
-    const s = okData(await founder.patch('/api/settings', { bufferMinutes: 15, defaultCapacityPerSlot: 2 }));
+    const s = okData(await founder.patch('/api/settings', { bufferMinutes: 15, defaultCapacityPerSlot: 1 }));
     expectShape(s, SHAPES.settings, 'PlatformSettings');
-    expect(s.defaultCapacityPerSlot).toBe(2);
+    expect(s.defaultCapacityPerSlot).toBe(1);
+    // One seat per slot (docs/SCHEDULE_SETTINGS.md): 1 is the only seat count accepted.
+    expectError(await founder.patch('/api/settings', { defaultCapacityPerSlot: 2 }), 400, 'VALIDATION_ERROR');
     okData(await cofounder.patch('/api/settings', { cancelCutoffHours: 12 }));
 
     expectError(await founder.patch('/api/settings', {}), 400);
@@ -488,7 +490,7 @@ describe('slots', () => {
     const breaks = slots.filter((s: any) => s.slotType === 'BREAK');
     expect(iv.length).toBeGreaterThanOrEqual(5);
     expect(breaks.length).toBeGreaterThanOrEqual(1);
-    expect(iv.every((s: any) => s.status === 'OPEN' && s.capacity === 2 && s.availableSeats === 2)).toBe(true);
+    expect(iv.every((s: any) => s.status === 'OPEN' && s.capacity === 1 && s.availableSeats === 1)).toBe(true);
     expect(breaks.every((s: any) => s.status === 'BLOCKED' && s.capacity === 0)).toBe(true);
     expect(slots.every((s: any) => s.dateIst === S1)).toBe(true);
   });
@@ -530,9 +532,9 @@ describe('slots', () => {
     expectShape(blocked, SHAPES.slot, 'SlotDTO');
     expect(blocked).toMatchObject({ status: 'BLOCKED', label: 'Held back' });
     expectError(await cand[4]!.post('/api/bookings', { slotId: id, idempotencyKey: 'e2e-blocked' }), 409, 'SLOT_FULL');
-    const reopened = okData(await founder.patch(`/api/slots/${id}`, { status: 'OPEN', capacity: 3 }));
-    expect(reopened).toMatchObject({ status: 'OPEN', capacity: 3, availableSeats: 3 });
-    okData(await founder.patch(`/api/slots/${id}`, { capacity: 2 }));
+    const reopened = okData(await founder.patch(`/api/slots/${id}`, { status: 'OPEN', capacity: 1 }));
+    expect(reopened).toMatchObject({ status: 'OPEN', capacity: 1, availableSeats: 1 });
+    expectError(await founder.patch(`/api/slots/${id}`, { capacity: 2 }), 400, 'VALIDATION_ERROR');
 
     expectError(await founder.patch(`/api/slots/${id}`, { status: 'FULL' }), 400);
     expectError(await founder.patch(`/api/slots/${id}`, { capacity: 0 }), 400);
@@ -597,15 +599,16 @@ describe('bookings', () => {
     );
   });
 
-  it('fills a slot and refuses the extra seat with SLOT_FULL', async () => {
-    bk2 = okData(await cand[1]!.post('/api/bookings', { slotId: slotsS1[0].id, idempotencyKey: 'e2e-k2' }), 201);
+  it('one booking fills a slot (one seat): a second candidate gets SLOT_FULL', async () => {
     const slot = okData(await cand[2]!.get(`/api/slots?dateIst=${S1}`)).find((s: any) => s.id === slotsS1[0].id);
-    expect(slot).toMatchObject({ bookedCount: 2, availableSeats: 0, status: 'FULL' });
+    expect(slot).toMatchObject({ bookedCount: 1, availableSeats: 0, status: 'FULL' });
     expectError(
-      await cand[2]!.post('/api/bookings', { slotId: slotsS1[0].id, idempotencyKey: 'e2e-k3' }),
+      await cand[1]!.post('/api/bookings', { slotId: slotsS1[0].id, idempotencyKey: 'e2e-k3' }),
       409,
       'SLOT_FULL',
     );
+    // cand2 books another slot instead (cancelled in a later test).
+    bk2 = okData(await cand[1]!.post('/api/bookings', { slotId: slotsS1[2].id, idempotencyKey: 'e2e-k2' }), 201);
   });
 
   it('enforces the active-booking limit', async () => {
@@ -646,8 +649,8 @@ describe('bookings', () => {
     const cancelled = okData(await cand[1]!.del(`/api/bookings/${bk2.id}`, { reason: 'Clash with exam' }));
     expectShape(cancelled, SHAPES.booking, 'BookingDTO');
     expect(cancelled).toMatchObject({ status: 'CANCELLED', cancelReason: 'Clash with exam' });
-    const slot = okData(await cand[1]!.get(`/api/slots?dateIst=${S1}`)).find((s: any) => s.id === slotsS1[0].id);
-    expect(slot).toMatchObject({ bookedCount: 1, status: 'OPEN' });
+    const slot = okData(await cand[1]!.get(`/api/slots?dateIst=${S1}`)).find((s: any) => s.id === slotsS1[2].id);
+    expect(slot).toMatchObject({ bookedCount: 0, availableSeats: 1, status: 'OPEN' });
     expectError(await cand[1]!.del(`/api/bookings/${bk2.id}`, { reason: 'again please' }), 409, 'CONFLICT');
     expectError(await cand[1]!.del('/api/bookings/bkg_missing', { reason: 'nothing' }), 404);
   });
@@ -746,8 +749,15 @@ describe('bookings', () => {
       400,
       'CUTOFF_PASSED',
     );
-    ids.bk2b = okData(
+    // slotsS1[1] holds bk1b: one seat, so even an admin cannot add a second candidate.
+    expectError(
       await founder.post('/api/admin/bookings', { candidateId: ids[CANDIDATES[1]!], slotId: slotsS1[1].id }),
+      409,
+      'SLOT_FULL',
+    );
+    // slotsS1[0] is free again since bk1 was rescheduled out of it.
+    ids.bk2b = okData(
+      await founder.post('/api/admin/bookings', { candidateId: ids[CANDIDATES[1]!], slotId: slotsS1[0].id }),
       201,
     ).id;
   });
@@ -764,13 +774,26 @@ describe('bookings', () => {
       interviewerName: 'Ivy Interviewer',
     });
 
-    // bk2b is in the same slot, so the same interviewer would clash (each seat needs its own
-    // interviewer); the message names the time in IST and the other candidate.
-    const clash = await founder.post(`/api/admin/bookings/${ids.bk2b}/assign`, { interviewerId: ids[INTERVIEWER] });
-    expectError(clash, 409, 'CONFLICT');
-    expect(clash.body.error?.message).toMatch(
-      /^Ivy Interviewer already has an interview .+ IST \(with .+\)\. Choose another interviewer or time\.$/,
+    // One seat per slot, so two bookings can only clash in two overlapping slots. The API never
+    // creates overlapping slots, so bk2b's slot is moved 30 minutes into bk1b's (local D1) for this
+    // check and put back afterwards. The message names the time in IST and the other candidate.
+    okData(await cofounder.post(`/api/admin/bookings/${ids.bk2b}/assign`, { interviewerId: ids[INTERVIEWER2] }));
+    const [bk2bSlot, bk1bSlot] = [slotsS1[0], slotsS1[1]];
+    const shifted = (iso: string) => new Date(Date.parse(iso) + 30 * 60_000).toISOString();
+    await localSql(
+      `UPDATE interview_slots SET start_utc = '${shifted(bk1bSlot.startUtc)}', end_utc = '${shifted(bk1bSlot.endUtc)}' WHERE id = '${bk2bSlot.id}'`,
     );
+    try {
+      const clash = await founder.post(`/api/admin/bookings/${ids.bk2b}/assign`, { interviewerId: ids[INTERVIEWER] });
+      expectError(clash, 409, 'CONFLICT');
+      expect(clash.body.error?.message).toMatch(
+        /^Ivy Interviewer already has an interview .+ IST \(with .+\)\. Choose another interviewer or time\.$/,
+      );
+    } finally {
+      await localSql(
+        `UPDATE interview_slots SET start_utc = '${bk2bSlot.startUtc}', end_utc = '${bk2bSlot.endUtc}' WHERE id = '${bk2bSlot.id}'`,
+      );
+    }
     // Founders and co-founders are not interviewers unless foundersCanInterview is on
     // (docs/INTERVIEWER_ASSIGNMENT.md).
     for (const who of [ids.founder, ids[COFOUNDER]]) {
@@ -804,7 +827,8 @@ describe('bookings', () => {
   it('refuses to regenerate a Saturday that has bookings', async () => {
     expectError(await founder.post('/api/slots/generate', { dateIst: S1, replaceOpenUnbooked: true }), 409);
     expectError(await founder.patch(`/api/slots/${slotsS1[1].id}`, { status: 'CANCELLED' }), 409);
-    expectError(await founder.patch(`/api/slots/${slotsS1[1].id}`, { capacity: 1 }), 409);
+    // (A capacity check used to live here: lowering a two-booked slot to 1 seat was a 409. With one seat
+    // per slot, 1 is the only capacity the API accepts, so there is nothing left to lower.)
   });
 });
 
@@ -1667,6 +1691,64 @@ describe('booking emails and the 2-hour reminder (cron)', () => {
     await new Promise((r) => setTimeout(r, 1500));
     expect((await emailsTo(REMIND)).filter(isReminder)).toHaveLength(1);
     expect((await emailsTo(INTERVIEWER)).filter(isReminder)).toHaveLength(1);
+  });
+});
+
+// Last, so the bookings it moves change nothing that the sections above count.
+describe('peer slot swaps (docs/SLOT_SWAPS.md)', () => {
+  it('asks the holder of a booked slot; the holder accepts and the two bookings trade slots', async () => {
+    // cand4 (cand[3]) holds ids.s2slot since the waitlist section; cand3 (cand[2]) has no booking left.
+    const s2 = interviewSlots(okData(await founder.get(`/api/slots?dateIst=${S2}`)));
+    const held = s2.find((s: any) => s.id === ids.s2slot);
+    expect(held).toMatchObject({ status: 'FULL', bookedCount: 1, availableSeats: 0 });
+    const free = s2.find((s: any) => s.id !== ids.s2slot && s.status === 'OPEN');
+    expectError(
+      await cand[2]!.post('/api/bookings', { slotId: ids.s2slot, idempotencyKey: 'e2e-swap-full' }),
+      409,
+      'SLOT_FULL',
+    );
+    const own = okData(await cand[2]!.post('/api/bookings', { slotId: free.id, idempotencyKey: 'e2e-swap-a' }), 201);
+
+    // The slot list shows who holds it by @username only.
+    const seen = okData(await cand[2]!.get(`/api/slots?dateIst=${S2}`)).find((s: any) => s.id === ids.s2slot);
+    expect(seen).toMatchObject({ heldByMe: false });
+    expect(typeof seen.holderName).toBe('string');
+    expect(JSON.stringify(seen)).not.toContain(CANDIDATES[3]!);
+
+    const body = { requesterBookingId: own.id, targetSlotId: ids.s2slot, reason: 'Exam that morning', kind: 'SWAP' };
+    const swap = okData(await cand[2]!.post('/api/bookings/switch-requests', body), 201);
+    expectShape(swap, SHAPES.switchRequest, 'SlotSwitchRequestDTO(swap)');
+    const times = {
+      currentSlotStartUtc: free.startUtc,
+      currentSlotEndUtc: free.endUtc,
+      targetSlotStartUtc: held.startUtc,
+      targetSlotEndUtc: held.endUtc,
+    };
+    expect(swap).toMatchObject({ kind: 'SWAP', status: 'PENDING', ...times });
+    expectError(await cand[2]!.post('/api/bookings/switch-requests', body), 409);
+
+    // The holder sees it, with both times and without the requester's ids.
+    const incoming = okData(await cand[3]!.get('/api/bookings/switch-requests/incoming'));
+    expect(incoming.map((r: any) => r.id)).toEqual([swap.id]);
+    expect(incoming[0]).toMatchObject({ requesterId: '', requesterBookingId: '', reason: body.reason, ...times });
+    expect(okData(await cand[2]!.get('/api/bookings/switch-requests/incoming'))).toEqual([]);
+    expectError(await cand[2]!.post(`/api/bookings/switch-requests/${swap.id}/respond`, { decision: 'ACCEPT' }), 403);
+    expectError(await founder.post(`/api/admin/switch-requests/${swap.id}/review`, { decision: 'APPROVE' }), 409);
+
+    const accepted = okData(
+      await cand[3]!.post(`/api/bookings/switch-requests/${swap.id}/respond`, { decision: 'ACCEPT' }),
+    );
+    expect(accepted).toMatchObject({ id: swap.id, status: 'APPROVED' });
+    expectError(await cand[3]!.post(`/api/bookings/switch-requests/${swap.id}/respond`, { decision: 'ACCEPT' }), 409);
+
+    const requesterNow = okData(await cand[2]!.get('/api/bookings/mine')).find((b: any) => b.status === 'CONFIRMED');
+    expect(requesterNow).toMatchObject({ slotId: ids.s2slot, rescheduledFromId: own.id });
+    const holderNow = okData(await cand[3]!.get('/api/bookings/mine')).find((b: any) => b.status === 'CONFIRMED');
+    expect(holderNow).toMatchObject({ slotId: free.id });
+    const after = interviewSlots(okData(await founder.get(`/api/slots?dateIst=${S2}`)));
+    for (const id of [ids.s2slot, free.id]) {
+      expect(after.find((s: any) => s.id === id)).toMatchObject({ status: 'FULL', bookedCount: 1 });
+    }
   });
 });
 

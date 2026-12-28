@@ -16,7 +16,12 @@ export type EvaluationOutcome = 'STRONG_YES' | 'YES' | 'MAYBE' | 'NO' | 'NEEDS_F
 
 export type WaitlistStatus = 'WAITING' | 'OFFERED' | 'CONVERTED' | 'EXPIRED' | 'CANCELLED';
 
-export type SwitchRequestStatus = 'PENDING' | 'COUNTERPARTY_ACCEPTED' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+// COUNTERPARTY_ACCEPTED is kept for old rows only. EXPIRED: a swap whose window closed or whose
+// counterparty booking changed (docs/SLOT_SWAPS.md).
+export type SwitchRequestStatus =
+  'PENDING' | 'COUNTERPARTY_ACCEPTED' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
+/** SWAP: asked of another candidate's booking (no admin step). ADMIN: an administrator arranges the move. */
+export type SwitchRequestKind = 'SWAP' | 'ADMIN';
 
 export type ChangeRequestPriority = 'P0' | 'P1' | 'P2' | 'P3';
 
@@ -59,6 +64,10 @@ export interface UserDTO {
   /** Only on an account merged into another one (docs/ACCOUNT_MERGE.md). */
   mergedIntoId?: string | null;
   mergedAt?: string | null;
+  /** The name other candidates see as @username (docs/USERNAMES.md); null until chosen. */
+  username?: string | null;
+  /** When the username may change again (30 days after the last change); null when it may change now. */
+  usernameChangeableAt?: string | null;
 }
 
 export interface InterviewSlotRecord extends BaseRecord {
@@ -90,6 +99,10 @@ export interface SlotDTO {
   label: string;
   status: SlotStatus;
   bookingDeadlineUtc: string;
+  /** The confirmed booking's candidate as "@tony_dev" ("Booked" before they choose a username); null when free or a break. */
+  holderName: string | null;
+  /** True when the viewer holds a confirmed booking in this slot. */
+  heldByMe: boolean;
 }
 
 export interface BookingDTO {
@@ -159,10 +172,27 @@ export interface SlotSwitchRequestDTO {
   currentSlotLabel: string;
   targetSlotId: string | null;
   targetSlotLabel: string | null;
+  /** UTC start/end of the requester's slot and of the target slot (null when the slot is gone). */
+  currentSlotStartUtc: string | null;
+  currentSlotEndUtc: string | null;
+  targetSlotStartUtc: string | null;
+  targetSlotEndUtc: string | null;
   reason: string;
   status: SwitchRequestStatus;
   reviewNote: string;
   createdAt: string;
+  kind: SwitchRequestKind;
+  /** The booking a swap is asked of; null for an admin request. */
+  counterpartyBookingId: string | null;
+  /** "@tony_dev" for candidates (staff get the real name); null for an admin request. */
+  counterpartyName: string | null;
+  /** The requester as "@ram_k" ("Booked" without a username), for the counterparty's view. */
+  requesterShortName: string | null;
+  /** Staff list only: the usernames behind the names (docs/USERNAMES.md). */
+  requesterUsername?: string | null;
+  counterpartyUsername?: string | null;
+  /** Earlier of the two slots' booking cut-offs; null for an admin request. */
+  expiresAt: string | null;
 }
 
 export interface EvaluationRecord extends BaseRecord {
@@ -398,6 +428,7 @@ export type Permission =
   | 'waitlist.join_self'
   | 'switch_requests.approve'
   | 'switch_requests.create'
+  | 'switch_requests.respond'
   | 'ops.cr_manage'
   | 'ops.demos_manage'
   | 'reports.export'

@@ -11,7 +11,7 @@ export const LEGAL_INFO = {
   copyrightYear: 2026,
   /** ISO dates; shown as "26 December 2026". */
   effectiveDate: '2026-12-26',
-  lastUpdated: '2026-12-26',
+  lastUpdated: '2026-12-27',
   minimumAge: 18,
   governingLaw: 'the Province of Ontario and the federal laws of Canada that apply there',
 } as const;
