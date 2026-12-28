@@ -1,6 +1,7 @@
 import { Suspense, type ReactNode } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { SpeedInsights } from '@vercel/speed-insights/react';
 import { ErrorBoundary } from '@/components/feedback/ErrorBoundary';
 import { LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
@@ -89,6 +90,7 @@ export function App() {
           </DisplayZoneProvider>
         </AuthProvider>
       </QueryClientProvider>
+      <SpeedInsights />
     </ErrorBoundary>
   );
 }
