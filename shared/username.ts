@@ -3,7 +3,13 @@
  * The Worker (api/src/routes/me.ts) and the local adapter both use these rules and messages.
  */
 
-export const USERNAME_RULES_TEXT = '3–20 characters: letters, digits and _, starting with a letter.';
+/** Short, like most platforms (X/Twitter allows 15). Names already held that are longer stay valid. */
+export const USERNAME_MIN_LENGTH = 3;
+export const USERNAME_MAX_LENGTH = 15;
+
+export const USERNAME_RULES_TEXT = '3–15 characters: letters, digits and _, starting with a letter.';
+
+export const BRAND_NAME_MESSAGE = "A brand name on its own can't be a username. Add your own touch, like k8s_ram.";
 
 export const USERNAME_TAKEN_MESSAGE = 'That username is taken.';
 export const USERNAME_REQUIRED_MESSAGE = 'Choose a username before booking.';
@@ -31,6 +37,47 @@ const RESERVED = new Set([
   'another_candidate',
 ]);
 
+/**
+ * Tool and company names that may be part of a username (k8s_ram, github_ram) but not the whole of it, so no one
+ * looks like an official account. Compared after removing underscores and trailing digits (git_hub, docker42).
+ */
+const BRANDS = new Set([
+  'github',
+  'gitlab',
+  'bitbucket',
+  'kubernetes',
+  'k8s',
+  'docker',
+  'terraform',
+  'hashicorp',
+  'helm',
+  'ansible',
+  'jenkins',
+  'argocd',
+  'prometheus',
+  'grafana',
+  'datadog',
+  'openshift',
+  'redhat',
+  'linux',
+  'aws',
+  'amazon',
+  'azure',
+  'microsoft',
+  'gcp',
+  'google',
+  'cloudflare',
+  'vercel',
+  'oracle',
+  'ibm',
+]);
+
+/** True when the name is only a brand, ignoring case, underscores and trailing digits. */
+export function isBareBrandName(u: string): boolean {
+  const core = normalizeUsername(u).toLowerCase().replace(/_/g, '').replace(/\d+$/, '');
+  return BRANDS.has(core);
+}
+
 export function normalizeUsername(raw: string): string {
   return typeof raw === 'string' ? raw.trim() : '';
 }
@@ -48,11 +95,15 @@ export function isReservedUsername(u: string): boolean {
 export function validateUsername(raw: string, current?: string | null): string | null {
   const u = normalizeUsername(raw);
   if (!u) return 'Choose a username.';
-  if (u.length < 3 || u.length > 20) return 'Usernames are 3–20 characters.';
+  // The name already held (any casing) is grandfathered: a later, stricter rule never locks someone out of it.
+  const keepsName = u.toLowerCase() === current?.toLowerCase();
+  if (u.length < USERNAME_MIN_LENGTH || (u.length > USERNAME_MAX_LENGTH && !keepsName)) {
+    return 'Usernames are 3–15 characters.';
+  }
   if (!/^[A-Za-z]/.test(u)) return 'Usernames must start with a letter.';
   if (!/^[A-Za-z0-9_]+$/.test(u)) return 'Usernames can use only letters, digits and _.';
-  const keepsName = u.toLowerCase() === current?.toLowerCase();
   if (!keepsName && isReservedUsername(u)) return 'That username is reserved. Choose another.';
+  if (!keepsName && isBareBrandName(u)) return BRAND_NAME_MESSAGE;
   return null;
 }
 

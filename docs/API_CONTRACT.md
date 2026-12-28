@@ -78,6 +78,7 @@ Error:
 ### Usernames (migration 0014)
 
 - `PUT /api/me/username` `{ username }` (any authenticated) returns the updated `UserDTO`. Errors: `VALIDATION_ERROR` (format or reserved), `CONFLICT` (taken, or changed within 30 days, with the date).
+- `GET /api/me/username/suggestions` (any authenticated) returns `{ suggestions: string[] }`: six lowercase ideas (up to three with the first name), none taken in any casing. Usernames are 3–15 characters; bare brand names are refused (`VALIDATION_ERROR`).
 - `POST /api/users/:id/clear-username` (Founder only, `users.clear_username`) sets the username to null and returns the `UserDTO`; `username_changed_at` is kept. Errors: `FORBIDDEN`, `NOT_FOUND`, `CONFLICT` (no username, merged account, or a race). Audited `users.clearUsername` (CRITICAL).
 - `UserDTO` carries `username` (null until chosen) and `usernameChangeableAt` (null = can change now). The current user's values come from `GET /auth/session` and `POST /auth/verify-otp`; there is no `GET /api/me`.
 - `bookings.create`, `bookings.reschedule`, `waitlist.join` and `switchRequests.create` by a candidate without one: `409 USERNAME_REQUIRED`.

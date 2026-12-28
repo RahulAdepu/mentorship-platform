@@ -174,10 +174,10 @@ export async function signIn(email: string, timezone = 'Asia/Kolkata'): Promise<
   return client;
 }
 
-/** A valid username from an address: letters, digits and _, starting with a letter, at most 20. */
+/** A valid username from an address: letters, digits and _, starting with a letter, at most 15 (docs/USERNAMES.md). */
 function usernameFor(email: string): string {
   const base = email.split('@')[0]!.replace(/[^A-Za-z0-9_]/g, '_');
-  return (/^[A-Za-z]/.test(base) ? base : `u${base}`).slice(0, 20).padEnd(3, '_');
+  return (/^[A-Za-z]/.test(base) ? base : `u${base}`).slice(0, 15).padEnd(3, '_');
 }
 
 // ── Local D1 (simulating the passage of time) ───────────────────────────────
