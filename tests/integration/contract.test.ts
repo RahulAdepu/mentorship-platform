@@ -574,7 +574,7 @@ describe('API contract: local backend peer slot swaps', () => {
     const user = ok(await api.inviteUser(founder, { email, fullName, role }));
     const token = await login(email);
     // The local part is the username: ram@… is @ram, tony.stark@… is @tony_stark.
-    if (role === 'CANDIDATE') ok(await api.setUsername(token, email.split('@')[0]!.replace(/\./g, '_')));
+    if (role === 'CANDIDATE') ok(await api.setUsername(token, email.split('@')[0]!.replace(/\./g, '_').slice(0, 15)));
     return { id: user.id, email, token };
   }
 
@@ -1047,7 +1047,7 @@ describe('API contract: local backend usernames', () => {
   });
 
   it('refuses bad formats and reserved names with the Worker messages', async () => {
-    expect(error(await api.setUsername(ram.token, 'ab'))).toBe('VALIDATION_ERROR: Usernames are 3–20 characters.');
+    expect(error(await api.setUsername(ram.token, 'ab'))).toBe('VALIDATION_ERROR: Usernames are 3–15 characters.');
     expect(error(await api.setUsername(ram.token, '1tony'))).toBe(
       'VALIDATION_ERROR: Usernames must start with a letter.',
     );

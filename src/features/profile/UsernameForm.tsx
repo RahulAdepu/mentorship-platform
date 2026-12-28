@@ -2,10 +2,10 @@ import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useAuth } from '@/features/auth/AuthContext';
-import { useSetUsername } from '@/hooks/useProfile';
+import { useSetUsername, useUsernameSuggestions } from '@/hooks/useProfile';
 import { getErrorMessage } from '@/lib/errorMessages';
 import type { UserDTO } from '@/types/domain';
-import { USERNAME_RULES_TEXT, validateUsername } from '../../../shared/username';
+import { USERNAME_MAX_LENGTH, USERNAME_RULES_TEXT, validateUsername } from '../../../shared/username';
 
 /**
  * The username field and save button (docs/USERNAMES.md), used by the first-time screen and My profile.
@@ -24,6 +24,7 @@ export function UsernameForm({
 }) {
   const { token } = useAuth();
   const save = useSetUsername(token);
+  const ideas = useUsernameSuggestions(token, !disabled);
   const [value, setValue] = useState(current);
   const [error, setError] = useState<string | null>(null);
   // Nothing to complain about until the field differs from the saved name.
@@ -51,12 +52,50 @@ export function UsernameForm({
         autoComplete="off"
         autoCapitalize="none"
         spellCheck={false}
+        // A longer name someone already holds (from before the 15 limit) must still fit.
+        maxLength={Math.max(USERNAME_MAX_LENGTH, current.length)}
         disabled={disabled}
         onChange={(e) => {
           setValue(e.target.value);
           setError(null);
         }}
       />
+      {!disabled && ideas.data && ideas.data.suggestions.length > 0 && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <p id="username-ideas" className="text-xs font-medium text-ink-muted">
+              Ideas: tap one to use it, or type your own
+            </p>
+            <Button variant="ghost" size="sm" isLoading={ideas.isFetching} onClick={() => void ideas.refetch()}>
+              More ideas
+            </Button>
+          </div>
+          <div role="group" aria-labelledby="username-ideas" className="flex flex-wrap gap-2">
+            {ideas.data.suggestions.map((idea) => {
+              const active = value.trim() === idea;
+              return (
+                <button
+                  key={idea}
+                  type="button"
+                  aria-pressed={active}
+                  aria-label={`Use @${idea}`}
+                  onClick={() => {
+                    setValue(idea);
+                    setError(null);
+                  }}
+                  className={`inline-flex min-h-[36px] items-center rounded-full border px-3 text-sm font-medium transition-colors ${
+                    active
+                      ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200'
+                      : 'border-transparent bg-surface-muted text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  @{idea}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <Button type="submit" disabled={disabled} isLoading={save.isPending}>
         {submitLabel}
       </Button>

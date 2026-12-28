@@ -295,6 +295,9 @@ export class D1ApiAdapter implements ApiAdapter {
   setUsername(_token: string, username: string) {
     return this.put<UserDTO>('/api/me/username', { username });
   }
+  suggestUsernames(_token: string) {
+    return this.get<{ suggestions: string[] }>('/api/me/username/suggestions');
+  }
   listIdentityAudit(_token: string) {
     return this.get<AuditEventDTO[]>('/api/users/audit');
   }

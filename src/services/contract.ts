@@ -481,6 +481,8 @@ export interface ApiAdapter {
   syncTimezone(token: string, payload: SyncTimezonePayload): Promise<ApiResult<TimezoneSyncDTO>>;
   /** Choose or change the name other candidates see (PUT /api/me/username, docs/USERNAMES.md). */
   setUsername(token: string, username: string): Promise<ApiResult<UserDTO>>;
+  /** Six username ideas, none taken (GET /api/me/username/suggestions, docs/USERNAMES.md). */
+  suggestUsernames(token: string): Promise<ApiResult<{ suggestions: string[] }>>;
   listIdentityAudit(token: string): Promise<ApiResult<AuditEventDTO[]>>;
   /** Filtered, paged audit log (GET /api/users/audit with query parameters). */
   searchAudit(token: string, query: AuditQuery): Promise<ApiResult<AuditPageDTO>>;

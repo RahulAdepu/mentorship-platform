@@ -45,6 +45,31 @@ describe('Choose your username gate', () => {
     expect(await screen.findByLabelText(/email address/i)).toBeInTheDocument();
   });
 
+  it('offers six DevOps-style ideas, three with the first name; a tap fills the field; More ideas reshuffles', async () => {
+    await signIn('kavya.rao@example.com');
+    await gate();
+    const group = await screen.findByRole('group', { name: 'Ideas: tap one to use it, or type your own' });
+    const chips = () => within(group).getAllByRole('button');
+    expect(chips()).toHaveLength(6);
+    const first = chips().map((b) => b.textContent!);
+    expect(first.slice(0, 3).every((t) => t.includes('kavya'))).toBe(true);
+    for (const t of first) expect(t).toMatch(/^@[a-z][a-z0-9_]{2,14}$/);
+
+    fireEvent.click(chips()[1]!);
+    expect(username()).toHaveValue(first[1]!.slice(1));
+    expect(chips()[1]).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    const before = new Set(first);
+    for (let i = 0; i < 3 && chips().every((b) => before.has(b.textContent!)); i++) {
+      fireEvent.click(screen.getByRole('button', { name: 'More ideas' }));
+      await vi.waitFor(() => expect(chips().some((b) => !before.has(b.textContent!))).toBe(true));
+    }
+    expect(chips()).toHaveLength(6);
+    // The picked idea stays in the field while new ideas appear.
+    expect(username()).toHaveValue(first[1]!.slice(1));
+  });
+
   it('hints the format, shows server errors, then lands on the candidate home', async () => {
     await signIn('kavya.rao@example.com');
     await gate();

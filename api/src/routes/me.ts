@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { and, eq, isNull, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { Env, ActorInfo } from '../env';
 import { AppError } from '../lib/errors';
 import { readJsonObject } from '../lib/body';
@@ -18,6 +18,7 @@ import {
   usernameTooSoonMessage,
   validateUsername,
 } from '../../../shared/username';
+import { pickUsernameSuggestions, usernameSuggestionPool } from '../../../shared/username-suggestions';
 
 type HonoEnv = { Bindings: Env; Variables: { requestId: string; actor: ActorInfo } };
 
@@ -132,6 +133,32 @@ export function meRoutes() {
     }
     const user = await db.select().from(schema.users).where(eq(schema.users.id, actor.id)).get();
     return ok(c, { user: toUserDTO(user!), applied });
+  });
+
+  /**
+   * GET /api/me/username/suggestions: six DevOps-flavoured ideas (docs/USERNAMES.md "Suggestions"), up to three
+   * with the caller's first name. Names already taken (any case) are left out, so a pick fails only on a race.
+   */
+  app.get('/username/suggestions', async (c) => {
+    const actor = c.get('actor');
+    const db = getDb(c.env.DB);
+    const me = await db
+      .select({ fullName: schema.users.fullName })
+      .from(schema.users)
+      .where(eq(schema.users.id, actor.id))
+      .get();
+    if (!me) throw new AppError('NOT_FOUND', 'User not found.');
+    const pool = usernameSuggestionPool(me.fullName);
+    const lowered = [...pool.named, ...pool.random].map((n) => n.toLowerCase());
+    const takenRows = lowered.length
+      ? await db
+          .select({ name: sql<string>`lower(${schema.users.username})` })
+          .from(schema.users)
+          .where(inArray(sql`lower(${schema.users.username})`, lowered))
+          .all()
+      : [];
+    const taken = new Set(takenRows.map((r) => r.name));
+    return ok(c, { suggestions: pickUsernameSuggestions(pool, taken) });
   });
 
   /**

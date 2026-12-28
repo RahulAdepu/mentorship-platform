@@ -35,6 +35,16 @@ test.describe('Usernames', () => {
     await expect(page.getByRole('button', { name: 'Book slot' })).toHaveCount(0);
 
     const field = page.getByRole('textbox', { name: 'Username' });
+    // Six ideas from the real Worker, three with the first name; a tap fills the field (docs/USERNAMES.md).
+    const ideas = page.getByRole('group', { name: 'Ideas: tap one to use it, or type your own' }).getByRole('button');
+    await expect(ideas).toHaveCount(6);
+    const firstIdea = (await ideas.first().textContent())!;
+    expect(firstIdea).toContain('dina');
+    await ideas.first().click();
+    await expect(field).toHaveValue(firstIdea.slice(1));
+    await page.getByRole('button', { name: 'More ideas' }).click();
+    await expect(ideas).toHaveCount(6);
+
     await field.fill('1dina');
     await expect(page.getByText('Usernames must start with a letter.')).toBeVisible();
     // Taken, whatever the casing.

@@ -112,7 +112,7 @@ describe('Candidate usernames', () => {
     });
 
     it('refuses bad formats and reserved names with the shared messages', async () => {
-      expect(await errorOf(await setUsername(ram, 'ab'))).toBe('400 VALIDATION_ERROR: Usernames are 3–20 characters.');
+      expect(await errorOf(await setUsername(ram, 'ab'))).toBe('400 VALIDATION_ERROR: Usernames are 3–15 characters.');
       expect(await errorOf(await setUsername(ram, '1tony'))).toBe(
         '400 VALIDATION_ERROR: Usernames must start with a letter.',
       );
@@ -437,6 +437,63 @@ describe('Candidate usernames', () => {
         '409 CONFLICT: This account was merged into another account and can no longer be changed.',
       );
       expect(await me(ram)).toMatchObject({ username: null });
+    });
+  });
+
+  describe('GET /api/me/username/suggestions', () => {
+    const suggestions = async (token: string) => {
+      const res = await req(token, '/api/me/username/suggestions');
+      expect(res.status).toBe(200);
+      return (await json<{ suggestions: string[] }>(res)).data.suggestions;
+    };
+
+    it('gives six valid, short ideas, three with the first name', async () => {
+      const ideas = await suggestions(ram);
+      expect(ideas).toHaveLength(6);
+      expect(new Set(ideas).size).toBe(6);
+      expect(ideas.slice(0, 3).every((n) => n.includes('ram'))).toBe(true);
+      for (const n of ideas) expect(n).toMatch(/^[a-z][a-z0-9_]{2,14}$/);
+    });
+
+    it('never suggests a name that is taken, in any casing', async () => {
+      const first = await suggestions(ram);
+      let i = 0;
+      for (const name of first) {
+        await addCandidate(`usr_taken0000${i++}`, `taken${i}@test.com`, 'Taken Person', name.toUpperCase());
+      }
+      for (let round = 0; round < 5; round++) {
+        const again = await suggestions(ram);
+        expect(again).toHaveLength(6);
+        expect(again.filter((n) => first.includes(n))).toEqual([]);
+      }
+    });
+
+    it('a picked suggestion saves', async () => {
+      const [idea] = await suggestions(tony);
+      expect((await setUsername(tony, idea)).status).toBe(200);
+      expect(await me(tony)).toMatchObject({ username: idea });
+    });
+
+    it('needs a signed-in user', async () => {
+      expect((await app.request('/api/me/username/suggestions')).status).toBe(401);
+    });
+  });
+
+  describe('length limit and brand names', () => {
+    it('refuses new names over 15 characters but keeps a longer name someone already holds', async () => {
+      expect(await errorOf(await setUsername(ram, 'a'.repeat(16)))).toBe(
+        '400 VALIDATION_ERROR: Usernames are 3–15 characters.',
+      );
+      await exec(`UPDATE users SET username = 'ram_kumar_devops1' WHERE id = ?`, RAM);
+      expect((await setUsername(ram, 'Ram_Kumar_DevOps1')).status).toBe(200);
+      expect(await me(ram)).toMatchObject({ username: 'Ram_Kumar_DevOps1' });
+    });
+
+    it('refuses a bare brand name but allows one inside a name', async () => {
+      expect(await errorOf(await setUsername(ram, 'GitHub'))).toBe(
+        "400 VALIDATION_ERROR: A brand name on its own can't be a username. Add your own touch, like k8s_ram.",
+      );
+      expect((await setUsername(ram, 'github_ram')).status).toBe(200);
     });
   });
 });

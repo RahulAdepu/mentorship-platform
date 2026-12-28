@@ -39,6 +39,21 @@ export function useSetUsername(token: string | null) {
   });
 }
 
+/**
+ * Username ideas for the form (docs/USERNAMES.md "Suggestions"). Kept until "More ideas" refetches, so the chips
+ * do not reshuffle under the person while they read them.
+ */
+export function useUsernameSuggestions(token: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: ['username-suggestions'],
+    queryFn: () => apiClient.suggestUsernames(token!).then(unwrap),
+    enabled: !!token && enabled,
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
 export function useUpdateProfile(token: string | null) {
   const qc = useQueryClient();
   return useMutation({

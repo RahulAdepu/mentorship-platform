@@ -20,6 +20,7 @@ import {
   usernameTooSoonMessage,
   validateUsername,
 } from '../../../shared/username';
+import { pickUsernameSuggestions, usernameSuggestionPool } from '../../../shared/username-suggestions';
 import { chooseInterviewer } from '../../../shared/auto-assign';
 import { rangesOverlap } from '../../../shared/interviewers';
 import { SLOT_BOOKED_MESSAGE, formatIstRange, validateSlotTimeEdit } from '../../../shared/slot-edit';
@@ -1454,6 +1455,19 @@ export abstract class LocalCoreAdapter {
       after: { timezone },
     });
     return { ok: true, requestId, data: { user: { ...updated }, applied: true } };
+  }
+
+  /** Mirrors GET /api/me/username/suggestions (api/src/routes/me.ts): six ideas, none taken in any casing. */
+  async suggestUsernames(token: string): Promise<ApiResult<{ suggestions: string[] }>> {
+    const requestId = createRequestId();
+    const actor = this.resolveActor(token);
+    if (!actor) {
+      return { ok: false, requestId, error: { code: 'UNAUTHORIZED', message: 'Authentication required.' } };
+    }
+    const taken = new Set<string>();
+    for (const u of this.users.values()) if (u.username) taken.add(u.username.toLowerCase());
+    const suggestions = pickUsernameSuggestions(usernameSuggestionPool(actor.fullName), taken);
+    return { ok: true, requestId, data: { suggestions } };
   }
 
   /** Mirrors PUT /api/me/username (api/src/routes/me.ts): same rules, same messages. */
