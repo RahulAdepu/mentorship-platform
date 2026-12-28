@@ -18,7 +18,7 @@ another time.
    and sees the request on his home page and on the Slot switches tab, with **Accept** and **Decline**.
    Accepting swaps both bookings in one atomic step. No administrator is involved.
 4. **Ask an administrator for a different slot.** This is the existing switch request. An administrator can now
-   approve it into *any* free slot, not only the one the candidate asked for. That covers the case where the slot
+   approve it into _any_ free slot, not only the one the candidate asked for. That covers the case where the slot
    Ram asked for is taken.
 
 ## Non-goals

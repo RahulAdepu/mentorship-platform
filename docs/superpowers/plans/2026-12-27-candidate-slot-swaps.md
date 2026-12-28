@@ -77,6 +77,7 @@ Expiry: a PENDING swap whose `expiresAt` has passed is returned as `EXPIRED`, an
 ### Task 1: One seat per slot
 
 **Files:**
+
 - Create: `migrations/0013_one_seat_per_slot.sql`
 - Modify: `api/src/db/schema.ts` (capacity default 1), `api/src/routes/settings.ts:76`, `api/src/routes/slots.ts:401-406`, `src/services/adapters/localCoreAdapter.ts` / `localDevAdapter.ts` (same capacity rule), `src/features/booking/ScheduleManagerPage.tsx` (remove "Default capacity / slot" input and +/- capacity buttons; show "1 seat"), `docs/SCHEDULE_SETTINGS.md`, `docs/GLOSSARY.md` (Seats row)
 - Test: `api/src/routes/settings.test.ts`, `api/src/routes/slot-edit.test.ts`, `tests/integration/contract.test.ts`
@@ -90,6 +91,7 @@ Expiry: a PENDING swap whose `expiresAt` has passed is returned as `EXPIRED`, an
 ### Task 2: Holder name on booked slots
 
 **Files:**
+
 - Create: `shared/display-name.ts`, `tests/unit/display-name.test.ts`
 - Modify: `api/src/routes/slots.ts` (`GET /`: left join CONFIRMED bookings + users; `toSlotDTO` gains `holderName`, `heldByMe` from `actor.id`), `src/types/domain.ts`, local adapters (slot listing), `src/features/booking/CandidateBookingPage.tsx` (FULL slot not mine shows "Booked by {holderName}"; `isMine` uses `slot.heldByMe || activeBooking?.slotId === slot.id`)
 - Test: `api/src/routes/slots.test.ts`, `tests/integration/contract.test.ts`
@@ -103,6 +105,7 @@ Expiry: a PENDING swap whose `expiresAt` has passed is returned as `EXPIRED`, an
 ### Task 3: Peer swap requests (Worker)
 
 **Files:**
+
 - Modify: `api/src/routes/bookings.ts` (create with `kind`, `GET incoming`, `POST respond`, DTO fields, expiry; `closeBookingStmts` at ~line 245 also EXPIRES PENDING rows where `counterparty_booking_id = booking.id`), every other place that closes or moves a CONFIRMED booking (search `status: 'CANCELLED'`, `status: 'RESCHEDULED'` in `api/src/routes/*.ts`, `api/src/services/*.ts`) gets the same cleanup through one helper `closeOpenRequestsStmts(db, bookingId, now)` exported from `bookings.ts` (or a new `api/src/services/switch-requests.ts`), `api/src/services/system-emails.ts` (`swap.requested`, `swap.declined`), `api/src/services/notifications.ts` if templates are registered there, `api/src/middleware/rbac.ts` (`switch_requests.respond` for CANDIDATE, FOUNDER, CO_FOUNDER)
 - Test: create `api/src/routes/slot-swaps.test.ts`
 
@@ -119,6 +122,7 @@ Accept: actor must own the counterparty booking (else FORBIDDEN). Status PENDING
 ### Task 4: Admin approves into any free slot
 
 **Files:**
+
 - Modify: `api/src/routes/admin.ts` (`review`: optional `targetSlotId` overrides `entry.targetSlotId`; it must be a free OPEN interview slot in the future, else SLOT_FULL. Store the chosen slot in `targetSlotId`. Refuse kind SWAP with CONFLICT "Candidates settle swaps themselves." The list includes `kind` and short names)
 - Test: `api/src/routes/slot-swaps.test.ts` (add) or the existing admin test file
 
@@ -129,6 +133,7 @@ Accept: actor must own the counterparty booking (else FORBIDDEN). Status PENDING
 ### Task 5: Local adapter, contract, hooks
 
 **Files:**
+
 - Modify: `src/services/contract.ts`, `src/services/adapters/d1Adapter.ts`, `src/services/adapters/localCoreAdapter.ts`, `src/services/adapters/localDevAdapter.ts`, `src/hooks/useBookings.ts`, `src/hooks/useAdmin.ts` (review payload), `src/features/shared/format.ts` (`EXPIRED: 'Expired'`, `APPROVED` reads "Done" only for swaps; keep the existing words otherwise)
 - Test: `tests/integration/contract.test.ts`, `tests/unit/d1-adapter.test.ts`
 
@@ -141,6 +146,7 @@ The local adapter mirrors Tasks 2–4 with the same errors and messages.
 ### Task 6: Candidate and admin screens
 
 **Files:**
+
 - Modify: `src/features/booking/CandidateBookingPage.tsx` (on a FULL slot held by someone else, while the viewer has an active booking: **Request swap** button → modal "Ask {holderName} to swap" with a required note (3–300 chars) → `createSwitchRequest({kind:'SWAP'})`; success text "Swap request sent to {holderName}."; when the viewer already has an open request the button reads "Request pending" and is disabled), `src/features/candidate/CandidateDashboardPage.tsx` (incoming swap card: "{requesterShortName} wants to swap: your {currentSlot} for their {targetSlot}" with **Accept** / **Decline** and confirm dialog), `src/features/candidate/CandidateHistoryPage.tsx` (Slot switches tab: incoming list with the same actions; outgoing list shows kind: "Swap with Tony S." / "Admin request"; the form copy says an admin can arrange a different time), `src/features/admin/BookingsPage.tsx` (approve dialog with a "Move to" select of free slots, defaulting to the requested slot when it is free; swaps shown read-only, no buttons)
 - Test: `tests/unit/` new `slot-swap-ui.test.tsx` (render booking page with local adapter: "Booked by" text, Request swap opens modal), `e2e/full/04-candidate-booking.spec.ts` (new test: second candidate requests swap with Asha, Asha accepts from home, both slots swapped)
 
@@ -151,6 +157,7 @@ The local adapter mirrors Tasks 2–4 with the same errors and messages.
 ### Task 7: Docs and privacy
 
 **Files:**
+
 - Create: `docs/SLOT_SWAPS.md` (what candidates see, the swap flow, admin requests, rules and edge cases from the spec, one-seat rule and the 0013 migration note, API routes, emails)
 - Modify: `src/features/legal/documents.tsx:368` → "Candidates do not see other candidates' information, except the first name and last initial of whoever holds a booked slot, so they can ask to swap.", plus the matching assertion in `tests/unit/legal.test.tsx` if it checks this text; `docs/GLOSSARY.md` (Swap request, Expired, Switch request now covers admin requests), `docs/RBAC_MATRIX.md` (`switch_requests.respond`), `docs/API_CONTRACT.md` (new routes)
 
