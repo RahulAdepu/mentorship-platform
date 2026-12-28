@@ -51,6 +51,7 @@ export type Permission =
   | 'audit.view'
   | 'notifications.manage'
   | 'users.merge'
+  | 'users.clear_username'
   | 'ops.backups_view'
   | 'ops.backups_run';
 

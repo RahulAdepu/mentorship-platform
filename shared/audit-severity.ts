@@ -29,6 +29,8 @@ export const AUDIT_ACTION_SEVERITY = {
   'user.founder_bootstrap': 'CRITICAL',
   // Two accounts merged into one (docs/ACCOUNT_MERGE.md): irreversible, moves another person's data
   'users.merge': 'CRITICAL',
+  // A founder removed someone's username (docs/USERNAMES.md): changes what every candidate sees
+  'users.clearUsername': 'CRITICAL',
   // Platform-wide settings, exports and admin overrides
   'settings.update': 'CRITICAL',
   'reports.export': 'CRITICAL',

@@ -375,4 +375,68 @@ describe('Candidate usernames', () => {
       expect((await usernameOf(TONY)).username).toBeNull();
     });
   });
+
+  describe('POST /api/users/:id/clear-username (founder only)', () => {
+    const clear = (token: string, id: string) => req(token, `/api/users/${id}/clear-username`, 'POST');
+
+    it('clears the username, frees the name, shows "Booked" and records a CRITICAL audit entry', async () => {
+      await setUsername(tony, 'rude_name');
+      await book(tony, SLOT_1);
+      const res = await clear(founder, TONY);
+      expect(res.status).toBe(200);
+      expect((await json<Me>(res)).data).toMatchObject({ id: TONY, username: null });
+      expect(await me(tony)).toMatchObject({ username: null });
+      const { text, slot } = await slotHolder(ram, SLOT_1);
+      expect(slot.holderName).toBe('Booked');
+      expect(text).not.toContain('rude_name');
+      const audit = await t.db
+        .prepare(
+          `SELECT action, severity, summary, diff_sanitized FROM audit_logs WHERE action = 'users.clearUsername'`,
+        )
+        .first<{ action: string; severity: string; summary: string; diff_sanitized: string }>();
+      expect(audit).toMatchObject({
+        severity: 'CRITICAL',
+        summary: 'Cleared the username @rude_name of tony@test.com',
+      });
+      expect(JSON.parse(audit!.diff_sanitized)).toEqual({
+        before: { username: 'rude_name' },
+        after: { username: null },
+      });
+      // Anyone may take the name again; the person must choose before booking again.
+      expect((await setUsername(ram, 'rude_name')).status).toBe(200);
+    });
+
+    it('keeps the 30-day clock: the person picks a new name now but cannot change it again early', async () => {
+      const recent = new Date(Date.now() - 2 * DAY).toISOString();
+      await exec(`UPDATE users SET username = 'tony_one', username_changed_at = ? WHERE id = ?`, recent, TONY);
+      expect((await clear(founder, TONY)).status).toBe(200);
+      expect((await setUsername(tony, 'tony_two')).status).toBe(200);
+      const again = await setUsername(tony, 'tony_three');
+      expect(again.status).toBe(409);
+      expect((await json<null>(again)).error?.message).toBe(
+        usernameTooSoonMessage(new Date(Date.parse(recent) + 30 * DAY).toISOString()),
+      );
+    });
+
+    it('refuses co-founders, candidates, accounts without a username and merged accounts', async () => {
+      const now = new Date().toISOString();
+      await exec(
+        `INSERT INTO users (id, email, full_name, role, email_verified, status, timezone, created_at, updated_at)
+         VALUES ('usr_cofounder01', 'co@test.com', 'Co Founder', 'CO_FOUNDER', 1, 'ACTIVE', 'Asia/Kolkata', ?, ?)`,
+        now,
+        now,
+      );
+      const co = await insertSession(t.db, 'usr_cofounder01', SECRET);
+      await setUsername(tony, 'tony_dev');
+      expect(await errorOf(await clear(co, TONY))).toMatch(/^403 FORBIDDEN/);
+      expect(await errorOf(await clear(ram, TONY))).toMatch(/^403 FORBIDDEN/);
+      expect(await errorOf(await clear(founder, RAM))).toBe('409 CONFLICT: This account has no username to clear.');
+      expect(await errorOf(await clear(founder, 'usr_nobody0001'))).toMatch(/^404 NOT_FOUND/);
+      await exec(`UPDATE users SET merged_into_id = ? WHERE id = ?`, RAM, TONY);
+      expect(await errorOf(await clear(founder, TONY))).toBe(
+        '409 CONFLICT: This account was merged into another account and can no longer be changed.',
+      );
+      expect(await me(ram)).toMatchObject({ username: null });
+    });
+  });
 });

@@ -466,6 +466,8 @@ export interface ApiAdapter {
   resendInvite(token: string, userId: string): Promise<ApiResult<InviteUserResultDTO>>;
   /** Removes a pending invite (never an account with history). */
   revokeInvite(token: string, userId: string): Promise<ApiResult<{ id: string; removed: true }>>;
+  /** Founder only: remove a username; the person chooses a new one before booking (docs/USERNAMES.md). */
+  clearUsername(token: string, userId: string): Promise<ApiResult<UserDTO>>;
   updateUserDetails(token: string, payload: UpdateUserDetailsPayload): Promise<ApiResult<UserDTO>>;
   getUserDetail(token: string, userId: string): Promise<ApiResult<UserDetailDTO>>;
   updateUserRole(token: string, payload: UpdateUserRolePayload): Promise<ApiResult<UserDTO>>;

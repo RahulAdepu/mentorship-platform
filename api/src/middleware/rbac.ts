@@ -27,6 +27,8 @@ const PERMISSION_MAP: Record<Permission, Role[]> = {
   'notifications.manage': ['FOUNDER', 'CO_FOUNDER'],
   // Merging two accounts (docs/ACCOUNT_MERGE.md): Founder only, irreversible.
   'users.merge': ['FOUNDER'],
+  // Clearing an offensive username (docs/USERNAMES.md): Founder only; the person chooses a new one.
+  'users.clear_username': ['FOUNDER'],
   // Database backups (docs/BACKUPS.md): admins see them; only the Founder starts one by hand.
   'ops.backups_view': ['FOUNDER', 'CO_FOUNDER'],
   'ops.backups_run': ['FOUNDER'],

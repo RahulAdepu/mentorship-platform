@@ -302,6 +302,28 @@ describe('Users page', () => {
     expect(await screen.findByText('Revoked the invite for temp@example.com.')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByLabelText('Role for temp@example.com')).not.toBeInTheDocument());
   });
+
+  it('a founder clears a username from the drawer after confirming', async () => {
+    await openUsersPage();
+    await show('candidate@example.com');
+    fireEvent.click(within(rowFor('candidate@example.com')).getByRole('button', { name: 'Details' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Ananya Verma' });
+    expect(await within(drawer).findByText('@ananya_v')).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Clear username' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Clear the username @ananya_v?' });
+    expect(within(confirm).getByText(/must choose one at their next visit/)).toBeInTheDocument();
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Clear username' }));
+    expect(
+      await screen.findByText(
+        'Cleared the username of candidate@example.com. They will choose a new one at their next visit.',
+      ),
+    ).toBeInTheDocument();
+    expect(await within(drawer).findByText('Not chosen yet')).toBeInTheDocument();
+    expect(within(drawer).queryByRole('button', { name: 'Clear username' })).not.toBeInTheDocument();
+    expect(
+      await within(drawer).findByText('Cleared the username @ananya_v of candidate@example.com'),
+    ).toBeInTheDocument();
+  });
 });
 
 describe('demo backend mirrors the Worker for large lists and edge cases', () => {

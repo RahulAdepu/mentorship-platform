@@ -19,6 +19,7 @@ const ADDED_AFTER_0010 = new Set([
   'request.denied',
   'request.submitted',
   'users.merge',
+  'users.clearUsername',
   'ops.backup',
   'ops.backupManual',
 ]);
