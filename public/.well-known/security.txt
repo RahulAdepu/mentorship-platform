@@ -3,5 +3,5 @@
 Contact: https://github.com/RahulAdepu
 Expires: 2027-12-25T23:59:59.000Z
 Preferred-Languages: en
-Canonical: https://mentorship-platform-gilt.vercel.app/.well-known/security.txt
+Canonical: https://slots.arvostra.com/.well-known/security.txt
 Policy: https://github.com/RahulAdepu/mentorship-platform/blob/main/docs/SECURITY.md

@@ -32,7 +32,7 @@ graph LR
 | Email    | Resend, from `noreply@mail.arvostra.com`; queue delivered by a cron trigger every 5 minutes    |
 | Hosting  | Vercel (frontend, proxies `/api`, `/auth`, `/health` to the Worker) + Cloudflare Workers (API) |
 
-- Frontend: https://mentorship-platform-gilt.vercel.app
+- Frontend: https://slots.arvostra.com
 - Staging API Worker: https://mentorship-api-staging.adepurahul04.workers.dev
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details.

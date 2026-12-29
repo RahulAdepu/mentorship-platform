@@ -12,7 +12,7 @@ Browser ──▶ Vercel (static SPA from dist/)
             Resend (email from noreply@mail.arvostra.com)
 ```
 
-- **Frontend:** React 18 + TypeScript + Vite + Tailwind/shadcn, TanStack Query for data fetching. Hosted on Vercel at `https://mentorship-platform-gilt.vercel.app`. Uses `HashRouter`.
+- **Frontend:** React 18 + TypeScript + Vite + Tailwind/shadcn, TanStack Query for data fetching. Hosted on Vercel at `https://slots.arvostra.com`. Uses `HashRouter`.
 - **API:** Cloudflare Worker (`api/src/`), Hono routes under `/health`, `/auth` and `/api/*`, Drizzle ORM over D1. Staging Worker: `https://mentorship-api-staging.adepurahul04.workers.dev`.
 - **Same origin:** `vercel.json` rewrites `/api/*`, `/auth/*` and `/health` to the Worker, so the browser only talks to the Vercel origin and the `SameSite=Lax` HttpOnly session cookie works. The frontend is built with `VITE_API_MODE=d1` and no `VITE_API_URL` (an absolute `http(s)` URL is accepted but would make the cookie cross-site; anything else is ignored and the app falls back to same-origin). Locally, `vite.e2e.config.ts` proxies the same paths to a local Worker.
 - **Database:** Cloudflare D1. Schema in `api/src/db/schema.ts`; SQL migrations in `migrations/`, applied with `wrangler d1 migrations apply`.

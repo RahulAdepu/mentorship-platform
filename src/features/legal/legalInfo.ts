@@ -7,7 +7,7 @@ export const LEGAL_INFO = {
   githubUrl: 'https://github.com/RahulAdepu',
   githubLabel: 'github.com/RahulAdepu',
   serviceName: 'Mentorship Interview Platform',
-  siteUrl: 'https://mentorship-platform-gilt.vercel.app',
+  siteUrl: 'https://slots.arvostra.com',
   copyrightYear: 2026,
   /** ISO dates; shown as "26 December 2026". */
   effectiveDate: '2026-12-26',

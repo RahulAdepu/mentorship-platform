@@ -15,7 +15,7 @@ handled personally by the developer.
 
 No email address is published on purpose. The machine-readable contact is
 [`/.well-known/security.txt`](../public/.well-known/security.txt) (RFC 9116), served at
-<https://mentorship-platform-gilt.vercel.app/.well-known/security.txt>.
+<https://slots.arvostra.com/.well-known/security.txt>.
 
 Please include: what you found, the affected URL or API route, steps to reproduce, the impact you expect, and
 your GitHub handle if you would like credit.
@@ -34,14 +34,14 @@ This is an unpaid project: there is no bug bounty.
 ## Supported versions
 
 Only the version currently deployed (the `main` branch, production at
-<https://mentorship-platform-gilt.vercel.app> and its API on Cloudflare Workers) receives security fixes. Older
+<https://slots.arvostra.com> and its API on Cloudflare Workers) receives security fixes. Older
 commits and forks are not supported.
 
 ## Scope
 
 In scope:
 
-- The web app at `mentorship-platform-gilt.vercel.app` and its `/api` and `/auth` routes (Cloudflare Worker).
+- The web app at `slots.arvostra.com` and its `/api` and `/auth` routes (Cloudflare Worker).
 - Authentication (one-time codes, Google sign-in, sessions), access requests, role-based access control, and
   any way to read or change another user's data.
 - Secrets or personal data exposed in this repository.

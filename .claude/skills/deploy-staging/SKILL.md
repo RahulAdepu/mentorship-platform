@@ -5,7 +5,7 @@ description: Ship changes of the mentorship platform to staging - run every pre-
 
 # Deploy to staging
 
-- Frontend: `https://mentorship-platform-gilt.vercel.app` (Vercel's GitHub integration builds `main` with `vercel.json`).
+- Frontend: `https://slots.arvostra.com` (Vercel's GitHub integration builds `main` with `vercel.json`).
 - API: Worker `mentorship-api-staging` at `https://mentorship-api-staging.adepurahul04.workers.dev`, D1 database `mentorship-staging`.
 - `vercel.json` rewrites `/api/*`, `/auth/*`, `/health` to the staging Worker, so the browser uses one origin (session cookie is `SameSite=Lax`). Vercel env: `VITE_API_MODE=d1` and **no** `VITE_API_URL` (an invalid value is ignored and falls back to same-origin, but leave it absent).
 
@@ -61,7 +61,7 @@ Repeat until both CI and Deploy Staging show `"status": "completed"` and `"concl
 ## 4. Smoke tests through Vercel
 
 ```bash
-B=https://mentorship-platform-gilt.vercel.app
+B=https://slots.arvostra.com
 curl -s -o /dev/null -w "%{http_code}\n" "$B/health"                         # 200
 curl -s -o /dev/null -w "%{http_code}\n" "$B/api/settings"                   # 401 (no session)
 curl -s -o /dev/null -w "%{http_code}\n" -X POST "$B/auth/request-otp" \
